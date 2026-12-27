@@ -4,7 +4,9 @@
  * "can't make it" on the gig, which shows admins "Find a deputy" as for any gig.
  */
 import React, { useState } from 'react';
-import { Check } from '@/app/components/icons';
+import { BottomAction } from '@/app/components/bw/BottomAction';
+import { AboveButton } from '@/app/components/bw/AboveButton';
+import { SkeletonRows } from '@/app/components/ui/EmptyState';
 import { PillButton } from '@/app/components/bw/Form';
 import { BwSheet } from '@/app/components/bw/Screen';
 import { DotCheckbox } from '@/app/components/ui/DotCheckbox';
@@ -112,15 +114,17 @@ export const ResidencyAnswerBar: React.FC<ResidencyAnswerBarProps> = ({ seriesId
       className="flex flex-col gap-2.5 [@media(max-height:480px)_and_(min-width:640px)]:flex-row [@media(max-height:480px)_and_(min-width:640px)]:items-center [@media(max-height:480px)_and_(min-width:640px)]:gap-5"
       data-testid="residency-answer"
     >
-      <div className="flex flex-col gap-1.5 min-w-0 flex-1">
-        <h2 className="bw-label-md">{t('Are you in for the residency?')}</h2>
-        <p className="bw-body-sm opacity-80">{t('Answer once for every night. You can still change a single night later.')}</p>
+      <div className="flex flex-col gap-1.5 min-w-0 flex-1 empty:hidden">
+        <AboveButton>
+          <h2 className="bw-label-md">{t('Are you in for the residency?')}</h2>
+          <p className="bw-body-sm opacity-80">{t('Answer once for every night. You can still change a single night later.')}</p>
+        </AboveButton>
+        {/* It answers the tap: beside the buttons at every text size. */}
         {!picking && movedNote}
       </div>
       {/* Side by side when both labels fit, else one above the other: never past the button's edge. */}
       <div className="flex flex-wrap gap-2 [@media(max-height:480px)_and_(min-width:640px)]:flex-col [@media(max-height:480px)_and_(min-width:640px)]:shrink-0">
         <PillButton variant="primary" size="md" fullWidth={false} className="flex-1 min-w-max [@media(max-height:480px)_and_(min-width:640px)]:flex-none" onClick={() => send([])} disabled={busy}>
-          <Check className="w-4 h-4" />
           {t("I'm in for all nights")}
         </PillButton>
         <PillButton variant="white" size="md" fullWidth={false} className="flex-1 min-w-max [@media(max-height:480px)_and_(min-width:640px)]:flex-none" onClick={openPicker} disabled={busy}>
@@ -137,7 +141,7 @@ export const ResidencyAnswerBar: React.FC<ResidencyAnswerBarProps> = ({ seriesId
           <div className="flex flex-col gap-4">
             <p className="bw-body-md text-muted-foreground">{t('Tick them: the band finds a sub for those. You play all the others.')}</p>
             {nights === null && !error ? (
-              <p className="bw-body-md text-muted-foreground">{t('Loading…')}</p>
+              <SkeletonRows look="plain" count={3} lead="box" />
             ) : (
               <ul className="flex flex-col divide-y divide-border">
                 {(nights ?? []).map((n) => (
@@ -156,13 +160,7 @@ export const ResidencyAnswerBar: React.FC<ResidencyAnswerBarProps> = ({ seriesId
               </p>
             )}
             {movedNote}
-            <PillButton loading={busy} disabled={!nights?.length} onClick={() => send([...cant])}>
-              {cant.size === 0
-                ? t("I'm in for all nights")
-                : cant.size === 1
-                  ? t("Save: I can't make 1 night")
-                  : t("Save: I can't make {n} nights", { n: cant.size })}
-            </PillButton>
+            <BottomAction words={cant.size === 0 ? t("I'm in") : t('Save')} about={cant.size === 0 ? t('For all the nights') : cant.size === 1 ? t("I can't make 1 night") : t("I can't make {n} nights", { n: cant.size })} spoken={cant.size === 0 ? t("I'm in for all nights") : cant.size === 1 ? t("Save: I can't make 1 night") : t("Save: I can't make {n} nights", { n: cant.size })} loading={busy} disabled={!nights?.length} onClick={() => send([...cant])} />
           </div>
         </BwSheet>
       )}

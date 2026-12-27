@@ -100,14 +100,14 @@ export function occurrenceOn<T extends Repeating>(event: T, date?: string | null
 
 /**
  * The day an event is next on, from `from` (292's bw_event_next_day): its own date, or the next
- * one of its repeats. A series with none left keeps its first date, so it reads as past.
+ * one of its repeats, not deleted on its own. A series with none left keeps its first date, so it reads as past.
  */
 export function nextDayOf(
   event: { event_date?: string | null; is_recurring?: boolean | null; recurrence_rule?: unknown } | null | undefined,
   from: string,
 ): string | null {
   const first = event?.event_date ?? null;
-  if (!event?.is_recurring || !first || dayOf(first) >= from) return first;
+  if (!event?.is_recurring || !first || (dayOf(first) >= from && !skippedDates(event.recurrence_rule).has(dayOf(first)))) return first;
   return occurrenceOn({ date: first, is_recurring: true, recurrence_rule: event.recurrence_rule }, null, from)?.date ?? first;
 }
 
@@ -127,6 +127,17 @@ export function occursOn(event: Repeating, date: string | null | undefined): boo
   const after = Number(rule.count) > 0 ? Number(rule.count) : 1100;
   const [y, m, d] = day.split('-').map(Number);
   return repeatDates(base, rule, new Date(y, m - 1, d), after).some((x) => ymd(x) === day);
+}
+
+/** The days it is on from `from` to `to` (both included): its own, and each of its repeats not deleted. */
+export function daysOf(event: Repeating, from: string, to: string): string[] {
+  const base = dayOf(event.date).slice(0, 10);
+  if (!DAY.test(base) || base > to) return [];
+  const rule = event.recurrence_rule as Record<string, any> | null | undefined;
+  const own = base >= from && !(event.is_recurring && skippedDates(rule).has(base)) ? [base] : [];
+  if (!event.is_recurring || !rule) return own;
+  const [y, m, d] = to.split('-').map(Number);
+  return [...own, ...repeatDates(base, rule, new Date(y, m - 1, d), 1100, from).map(ymd).filter((day) => day >= from && day <= to)];
 }
 
 /**

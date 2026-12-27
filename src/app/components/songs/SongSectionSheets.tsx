@@ -8,10 +8,11 @@ import { userMessage } from '@/lib/userError';
 import { getBandGenres, type Song } from '@/lib/services/songs';
 import { genresOf, parseGenres } from '@/lib/songGenres';
 import { saveSongEdit, type SongEditPatch } from '@/lib/songEdit';
+import type { SongField } from '@/lib/setlistChanges';
 import type { SongDetails } from '@/lib/songDetailsSuggestion';
 import { TempoKeyTools } from '@/app/components/rehearsal/TempoKeyTools';
 import { KeyField } from './KeyField';
-import { BpmField } from './BpmField';
+import { BPM_IN_ROW, BpmField } from './BpmField';
 import { DurationField } from './DurationField';
 
 /*
@@ -100,7 +101,7 @@ function useSectionSave(song: Song, onSaved: (song: Song) => void, onClose: () =
   const run = async (
     patch: SongEditPatch,
     /** after: runs once saved; the song it returns (if any) is the one handed back (a status written there). */
-    opts?: { lyricsBase?: string | null; chartBase?: unknown; after?: (saved: Song) => Promise<Song | void> | Song | void },
+    opts?: { lyricsBase?: string | null; chartBase?: unknown; tell?: (fields: SongField[]) => void; after?: (saved: Song) => Promise<Song | void> | Song | void },
   ) => {
     const mine = opening.current;
     const same = () => opening.current === mine;
@@ -142,7 +143,9 @@ export const SongInfoSheet: React.FC<{
   /** Values to start from instead of the song's (a member's key / tempo / length suggestion). */
   initial?: SongDetails | null;
   overline?: string;
-}> = ({ song, open, onClose, onSaved, onSetStatus, initial, overline }) => {
+  /** The band isn't told by the save: called with what changed, to tell it later. */
+  onTell?: (fields: SongField[]) => void;
+}> = ({ song, open, onClose, onSaved, onSetStatus, initial, overline, onTell }) => {
   const t = useT();
   const [title, setTitle] = React.useState('');
   const [artist, setArtist] = React.useState('');
@@ -199,6 +202,7 @@ export const SongInfoSheet: React.FC<{
     void save.run(
       { title, artist, key, bpm, durationSeconds: duration ?? 0, genres: allGenres },
       {
+        tell: onTell,
         // The status is written by the repertoire (its own write and notices); the song handed back
         // carries it, or the page and the list would put the old one back (Codex final audit 12-18, #17).
         after: async (saved) => {
@@ -216,7 +220,7 @@ export const SongInfoSheet: React.FC<{
       <PillField label={t('Original artist')} value={artist} onChange={(e) => setArtist(e.target.value)} autoComplete="off" />
       <div className="grid grid-cols-3 gap-2 items-start">
         <KeyField label={t('Key')} value={key} onChange={setKey} />
-        <BpmField value={bpm} onChange={setBpm} />
+        <BpmField className={BPM_IN_ROW} value={bpm} onChange={setBpm} />
         <DurationField seconds={duration} onChange={setDuration} />
       </div>
       <TempoKeyTools tapless bpm={bpm} onBpm={(v) => setBpm(v.slice(0, 3))} audioFile={null} storedAudio={song.audio_url || undefined} canTranspose={false} moved={0} onTranspose={() => {}} />

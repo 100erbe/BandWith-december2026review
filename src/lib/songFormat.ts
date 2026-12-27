@@ -5,10 +5,11 @@
  * reads it word by word for the chord editor, and checks it against the
  * song's iReal chart and key. Pure: no React, no network.
  */
+import type { BandMarks } from './songPage/bandMarks';
 import type { SongScore } from './score/parts';
-import { chordLabel, type ChartSection, type SongChart } from './ireal';
+import { chordLabel, keyLabel, type ChartSection, type SongChart } from './ireal';
 import { chordRow, chordRowText, isChordToken, parseJsonLyrics, parseLyrics, sungVowels, withRowChords, type ChordRowPart, type LyricsSection } from './lyrics';
-import { foldSemitones, parseKey, pitchClass, transposeLyrics, prefersFlats } from './transpose';
+import { foldSemitones, parseKey, pitchClass, transposeChart, transposeLyrics, prefersFlats } from './transpose';
 import { instrumentKeys } from './instruments';
 import { lyricHeading } from './lyricHeading';
 import { chordTokenSymbol } from './musicSymbols';
@@ -179,7 +180,7 @@ export function isBareChordLine(line: string): boolean {
   return tokens.length > 1 || tokens[0].length > 1 || /\s{2,}/.test(line) || /^\s/.test(line);
 }
 
-const isHeading = (line: string) => /^\s{0,3}#{1,6}\s+\S/.test(line) || /^\s*\[([^\]]{1,40})\]\s*$/.test(line) && !isChordToken(line.trim().slice(1, -1));
+const isHeading = (line: string) => /^\s{0,3}#{1,6}\s+\S/.test(line) || /^\s*\[([^[\]]{1,40})\]\s*$/.test(line) && !isChordToken(line.trim().slice(1, -1));
 
 /**
  * "C    G" over "Paper boats on the river" → "[C]Paper boats on the [G]river":
@@ -220,12 +221,23 @@ export function mergeChordLine(chords: string, lyric: string): string {
   return out.trimEnd();
 }
 
-/** "[Am] word" → "[Am]word": a chord before a space belongs to the next word. Chord-only lines stay. */
+/**
+ * "[Am] word" → "[Am]word": a chord before a space belongs to the next word;
+ * right after a word, the space goes before it ("Hold[Am] on" → "Hold [Am]on":
+ * two words never become one). Chord-only lines stay.
+ */
 export function attachChords(line: string): string {
   const words = line.replace(BRACKET, (all, c: string) => (isChordToken(c) ? '' : all)).trim();
   if (!words) return line.trimEnd();
   return line
-    .replace(/\[([^\]\s]{1,16})\]\s+(?=[^\s[])/g, (all, c: string) => (isChordToken(c) ? `[${c}]` : all))
+    .replace(/((?:\[[^\]\s]{1,16}\])+)(\s+)(?=[^\s[])/g, (all: string, run: string, gap: string, at: number) => {
+      const marks = run.match(BRACKET) ?? [];
+      let first = marks.length;
+      while (first > 0 && isChordToken(marks[first - 1].slice(1, -1))) first--;
+      if (first === marks.length) return all;
+      const chords = marks.slice(first).join('');
+      return first || (at > 0 && /\S/.test(line[at - 1])) ? marks.slice(0, first).join('') + gap + chords : chords;
+    })
     .trimEnd();
 }
 
@@ -301,8 +313,9 @@ const MAJOR_QUALITY = ['M', 'm', 'm', 'M', 'M', 'm', 'd'];
 const triad = (chord: string): { pc: number; q: 'M' | 'm' | 'd' } | null => {
   const id = chordIdentity(chord);
   if (!id) return null;
-  const pc = Number(id.match(/^\d+/)![0]);
-  const rest = id.replace(/^\d+/, '');
+  // "A7" is 9 and then "7", never 97: the note is read from the chord, the rest after its digits.
+  const pc = pitchClass(chord.replace(/♭/g, 'b').replace(/♯/g, '#').match(/^[A-G][b#]?/)![0])!;
+  const rest = id.slice(String(pc).length);
   const q = /^dim|^m7b5/.test(rest) ? 'd' : /^m(?!aj)/.test(rest) ? 'm' : 'M';
   return { pc, q };
 };
@@ -366,6 +379,31 @@ const keyName = (pc: number, minor: boolean) => {
 };
 
 /**
+ * The key a song with none can be offered: only when its chords say one and no
+ * other. Almost all are that key's own, it starts or ends on its home chord,
+ * and where two keys share the chords (C G Am Em) it does both. Null: not
+ * clear, and nothing is said.
+ */
+export function soundsLike(lyrics: string | null | undefined): string | null {
+  // Every time one is played: which comes first and which closes the song says the most.
+  const all = [...(lyrics || '').matchAll(BRACKET)].map((m) => m[1]).filter((c) => c !== 'N.C.' && isChordToken(c)).map(triad).filter(Boolean) as { pc: number; q: 'M' | 'm' | 'd' }[];
+  if (new Set(all.map((x) => `${x.pc}${x.q}`)).size < 3) return null;
+  const ends = [all[0], all[all.length - 1]];
+  const found: { pc: number; minor: boolean; own: number; ends: number }[] = [];
+  for (let tonic = 0; tonic < 12; tonic++)
+    for (const minor of [false, true]) {
+      const pc = minor ? (tonic + 9) % 12 : tonic;
+      const home = ends.filter((c) => c.pc === pc && c.q === (minor ? 'm' : 'M')).length;
+      // A minor key's own fifth is often major (E7 in Am).
+      const own = all.filter((c) => MAJOR_QUALITY[MAJOR_STEPS.indexOf((c.pc - tonic + 12) % 12)] === c.q || (minor && c.q === 'M' && c.pc === (pc + 7) % 12)).length / all.length;
+      if (own >= 0.85) found.push({ pc, minor, own, ends: home });
+    }
+  const homes = found.filter((k) => k.ends > 0);
+  const sure = homes.length === 1 && new Set(found.map(majorTonic)).size === 1 ? homes : homes.filter((k) => k.ends === 2);
+  return sure.length === 1 ? keyName(sure[0].pc, sure[0].minor) : null;
+}
+
+/**
  * Do the inline chords agree with the song's key (or, without one, the
  * chart's)? Null when they do, or when it can't be told.
  */
@@ -379,6 +417,21 @@ export function checkKey(lyrics: string | null | undefined, songKey: string | nu
   const minor = expectedKey.minor;
   const foundPc = minor ? (majorTonic(guess) + 9) % 12 : majorTonic(guess);
   return { found: keyName(foundPc, minor), expected: keyName(expectedKey.pc, minor), semitones: shift };
+}
+
+/**
+ * The words are in the song's key and the chart isn't: how far to move the
+ * chart. Only when moving it brings its chords closer to those on the words:
+ * a chart may say a key and be written in another.
+ */
+export function checkChartKey(lyrics: string | null | undefined, songKey: string | null | undefined, chart: SongChart | null | undefined): KeyCheck | null {
+  const song = parseKey(songKey);
+  const own = parseKey(chart?.key?.replace(/-$/, 'm'));
+  if (!chart || !song || !own) return null;
+  const semitones = foldSemitones(majorTonic(song) - majorTonic(own));
+  const off = chordsMissingFromChart(lyrics, chart).length;
+  if (!semitones || !off || chordsMissingFromChart(lyrics, transposeChart(chart, semitones)).length >= off) return null;
+  return { found: keyLabel(chart.key) ?? keyName(own.pc, own.minor), expected: keyName(song.pc, song.minor), semitones };
 }
 
 /** The lyrics' chords moved to the song's key (the KeyCheck proposal). */
@@ -439,7 +492,7 @@ export function normalizeLyrics(raw: string | null | undefined): string {
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trimEnd();
-    const h = lyricHeading(line) || line.match(/^\s*\[([^\]]{1,40})\]\s*$/);
+    const h = lyricHeading(line) || line.match(/^\s*\[([^[\]]{1,40})\]\s*$/);
     if (h && !(line.trim().startsWith('[') && isChordToken(h[1]))) {
       out.push(`# ${canonicalSectionName(h[1])}`);
       continue;
@@ -670,7 +723,7 @@ export function textSections(lyrics: string): TextSection[] {
   const out: TextSection[] = [];
   let cur: TextSection = { name: null, heading: -1, lines: [] };
   lines.forEach((line, i) => {
-    const h = lyricHeading(line) || line.match(/^\s*\[([^\]]{1,40})\]\s*$/);
+    const h = lyricHeading(line) || line.match(/^\s*\[([^[\]]{1,40})\]\s*$/);
     if (h && !isChordToken(h[1])) {
       if (cur.name != null || cur.lines.length) out.push(cur);
       cur = { name: h[1].trim(), heading: i, lines: [] };
@@ -786,7 +839,17 @@ export interface SongContent {
   score?: string | null;
   /** Its digital score, with a part per player (320): the Score view, before the uploaded one. */
   digital?: SongScore | null;
+  /** What the band wrote on it (songs.band_marks, songPage/bandMarks.ts). */
+  marks?: BandMarks | null;
 }
+
+/**
+ * Has this song something to read: words, chords, a digital score, or only a PDF or photos? The one
+ * answer for Live, the gig's page and Home (`chart`: also songs.chord_chart as stored).
+ */
+export const hasSomethingToRead = (song: { lyrics?: string | null; chart?: unknown; score?: string | null; digital?: unknown } | null | undefined): boolean =>
+  !!song &&
+  (!!song.lyrics?.trim() || !!song.score || !!song.digital || (!!song.chart && typeof song.chart === 'object' && Array.isArray((song.chart as { sections?: unknown }).sections)));
 
 /** Which views a song can show. */
 export function availableViews(song: SongContent): SongView[] {

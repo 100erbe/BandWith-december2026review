@@ -60,7 +60,7 @@ export const plansTexts: AreaText['articles'] = [
   {
     id: "plan-screen",
     title: "Ver o plano da sua banda",
-    summary: "O cartão do plano no topo do menu mostra aos admins o plano da banda; toque nele para ver o que a banda usa e o que você pode fazer em seguida. Os membros o veem como uma linha.",
+    summary: "O cartão do plano na página Banda mostra aos admins o plano da banda; toque nele para ver o que a banda usa e o que você pode fazer em seguida. Os membros o veem como uma linha.",
     roles: ["admin", "member"],
     kind: "task",
     keywords: ["plano", "ajustes", "configurações", "uso", "medidor", "armazenamento usado", "eventos com clientes", "admins", "assinatura"],
@@ -69,7 +69,7 @@ export const plansTexts: AreaText['articles'] = [
       {
         type: "steps",
         items: [
-          "Abra o menu (a última aba). Os admins veem o cartão escuro **O plano da sua banda** logo abaixo do perfil, com o plano da banda em que estão. Os membros veem, em vez disso, uma linha em **Configurações**: o plano da banda e que o admin cuida dele.",
+          "Abra **Banda** (a última aba). Os admins veem o cartão escuro **O plano da sua banda** depois das coisas deles, com o plano da banda em que estão. Os membros veem, em vez disso, uma linha depois das coisas deles: o plano da banda e que o admin cuida dele.",
           "Toque no cartão. Para um admin de uma banda Free, ele mostra **Mudar para Pro**.",
         ],
       },
@@ -80,7 +80,7 @@ export const plansTexts: AreaText['articles'] = [
         items: [
           "O nome da banda, o plano (**Free**, **Pro** ou **Bandleader**) e uma linha sobre ele: os dias que faltam de um teste, até quando dura um plano oferecido pela BandWith, ou quem paga.",
           "Para os admins, **O que sua banda usa**: **Eventos com clientes este mês**, **Admins** e **Armazenamento**, cada um com um medidor. O medidor fica vermelho quando a banda passa do número.",
-          "Quando a banda pode testar o Pro: **Experimente o Pro grátis por … dias** ([[pro-trial]]).",
+          "Quando a banda pode testar o Pro: **Testar o Pro grátis por … dias** ([[pro-trial]]).",
           "Quando dá para escolher um plano aqui: **Escolher Pro para esta banda** e, para um admin de duas ou mais bandas, **Escolher Bandleader** ([[choose-a-plan]]).",
           "Para um admin de duas ou mais bandas: o cartão **Bandleader** ([[bandleader-plan]]).",
           "Para uma banda fundadora: o cartão **Banda fundadora** ([[founding-band]]).",
@@ -117,16 +117,16 @@ export const plansTexts: AreaText['articles'] = [
         rows: [
           ["Eventos com clientes este mês", "**Sem espaço para um novo evento com cliente este mês**. O orçamento ou o contrato fica como rascunho. Revisões, reenvios e os documentos seguintes do mesmo show nunca contam de novo."],
           ["Armazenamento", "**O armazenamento da banda está cheio**. Os arquivos que já estão lá continuam disponíveis para ler, tocar e baixar; um novo envio espera por espaço."],
-          ["Admins", "**Sem espaço para outro admin**. Em **Membros da banda**, **Tornar admin** fica apagado, com o número de admins para os quais o plano tem espaço."],
-          ["Bandas Free que você administra", "**Uma banda Free por conta**. Para administrar outra banda, passe uma das suas para o Pro, ou deixe que outra pessoa a crie e convide você."],
+          ["Admins", "**Sem espaço para outro admin**. Em **Membros**, **Tornar admin** fica apagado, com o número de admins para os quais o plano tem espaço."],
+          ["Bandas Free que você administra", "Uma banda Free por conta. Para administrar outra banda, passe uma das suas para o Pro, ou deixe que outra pessoa a crie e convide você."],
           ["Histórico dos gráficos", "**Estatísticas** mostra os últimos dias que o plano inclui, com uma linha que diz isso. As exportações e o resumo do dinheiro nunca são cortados."],
         ],
       },
       {
         type: "roles",
         rows: [
-          { role: "admin", text: "O painel tem **Ver seu plano** e **Agora não**, e **Experimente o Pro grátis por … dias** quando a banda pode testar o Pro." },
-          { role: "member", text: "O painel mostra o nome do admin, por exemplo “Alex Kim, o admin, cuida do plano.”, com um botão para mandar uma mensagem, e **OK**." },
+          { role: "admin", text: "O painel tem **Ver seu plano** e **Agora não**, e **Testar o Pro** quando a banda pode testar o Pro." },
+          { role: "member", text: "O painel mostra o nome do admin, por exemplo “Alex Kim, o admin, cuida do plano.”, com um botão para mandar uma mensagem, e **Fechar**." },
         ],
       },
       { type: "note", tone: "tip", text: "O painel nunca abre por cima do Live nem da Cabine. Uma contagem que se renova a cada mês recomeça no primeiro dia do mês da banda." },
@@ -144,11 +144,11 @@ export const plansTexts: AreaText['articles'] = [
       {
         type: "steps",
         items: [
-          "Abra **Ajustes e conta › Plano**.",
-          "Em **Experimente o Pro grátis por … dias**, toque em **Começar o teste**. A banda passa para o Pro na hora.",
+          "Abra **Banda › Plano**.",
+          "Em **Testar o Pro grátis por … dias**, toque em **Testar o Pro**. A banda passa para o Pro na hora.",
         ],
       },
-      { type: "p", text: "Um painel de limite também oferece o teste: toque ali em **Experimente o Pro grátis por … dias**." },
+      { type: "p", text: "Um painel de limite também oferece o teste: toque ali em **Testar o Pro**." },
       {
         type: "list",
         items: [
@@ -172,7 +172,7 @@ export const plansTexts: AreaText['articles'] = [
       {
         type: "steps",
         items: [
-          "Abra **Ajustes e conta › Plano** na banda que precisa do plano.",
+          "Abra **Banda › Plano** na banda que precisa do plano.",
           "Em **Escolher Pro para esta banda** (ou **Escolher Bandleader**), toque no botão mensal ou no anual. Cada um mostra seu preço; na web o anual também diz quanto você economiza. Impostos, se houver, aparecem antes de pagar. Enquanto o preço carrega, os botões dizem **Mensal** e **Anual**.",
           "Pague na janela que abre. O preço e os eventuais impostos aparecem ali antes de você pagar.",
           "De volta ao app, o plano muda em poucos instantes.",
@@ -183,7 +183,6 @@ export const plansTexts: AreaText['articles'] = [
         rows: [
           { devices: ["web"], text: "O pagamento é um checkout seguro no navegador. Os recibos chegam por e-mail." },
           { devices: ["phone", "tablet"], text: "O pagamento passa pela sua conta da App Store ou do Google Play. Abaixo dos botões: quando o plano se renova, **Termos de Serviço**, **Política de Privacidade** e **Restaurar compras** (para um plano comprado em outro aparelho com a mesma conta da loja)." },
-          { devices: ["android"], text: "O app instalado a partir de bandwith.fun não tem loja: **Ver os planos na web** abre os planos no navegador." },
         ],
       },
       {

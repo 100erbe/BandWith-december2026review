@@ -4,7 +4,7 @@
  */
 import { parseLocalDate } from '@/lib/dates';
 
-import { intlLocale, getLocale, t } from '@/lib/i18n';
+import { dateName, intlLocale, getLocale, t } from '@/lib/i18n';
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** "19:30:00" / "7:30" → "19:30" (24h). Empty string when there is no time. */
@@ -56,7 +56,7 @@ const validDate = (dateStr?: string | null): Date | null => {
 export const formatDayShort = (dateStr?: string | null): string => {
   const d = validDate(dateStr);
   if (!d) return '';
-  return d.toLocaleDateString(intlLocale(), { weekday: 'short', month: 'short', day: 'numeric' });
+  return dateName(d, { weekday: 'short', month: 'short', day: 'numeric' });
 };
 
 /** "2026-12-19" → "SATURDAY". */
@@ -78,7 +78,7 @@ export const formatStampShort = (iso?: string | null): string => {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  return d.toLocaleDateString(intlLocale(), { month: 'short', day: 'numeric' });
+  return dateName(d, { month: 'short', day: 'numeric' });
 };
 
 /** "€1,250" / "1250" / 1250 → 1250 (0 when not a number). */
@@ -87,23 +87,6 @@ export const parseAmount = (value?: string | number | null): number => {
   const n = typeof value === 'number' ? value : parseFloat(String(value).replace(/[^0-9.]/g, ''));
   return Number.isFinite(n) ? n : 0;
 };
-
-/**
- * Length between two "HH:MM" times in hours (crossing midnight counts as the
- * next day). null when either time is missing.
- */
-export const durationHours = (start?: string | null, end?: string | null): number | null => {
-  const s = start?.match(/^(\d{1,2}):(\d{2})/);
-  const e = end?.match(/^(\d{1,2}):(\d{2})/);
-  if (!s || !e) return null;
-  const a = parseInt(s[1], 10) * 60 + parseInt(s[2], 10);
-  let b = parseInt(e[1], 10) * 60 + parseInt(e[2], 10);
-  if (b <= a) b += 24 * 60;
-  return Math.round(((b - a) / 60) * 10) / 10;
-};
-
-/** "3" / "2.5" — hours without a trailing ".0". */
-export const formatHours = (h: number): string => (Number.isInteger(h) ? String(h) : h.toFixed(1));
 
 /** Whole days from today until `dateStr` (negative once past). null when unknown. */
 export const daysUntil = (dateStr?: string | null, now: Date = new Date()): number | null => {

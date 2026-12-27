@@ -1,5 +1,8 @@
 import { gsap } from 'gsap';
 import { clock12 } from '../../core/time';
+import { dayLabel, DEMO, longDay } from '../../content/demoDates';
+
+const WHEN = dayLabel(DEMO.gig);
 
 /**
  * Try it on the People page: Leo's phone (admin) and Ivo M.'s (deputy), built
@@ -21,11 +24,11 @@ export const initialPeople = (): PeopleState => ({ sheet: false, req: null, note
 
 /** What Leo reads under Ivo's name (DEPUTY_STATUS_LABEL). */
 export const LEO_STATUS: Record<ReqStatus, string> = {
-  pending: 'Asked · no answer yet', available: 'Available', maybe: 'Will confirm later', unavailable: 'Can’t make it', cancelled: 'Request cancelled',
+  pending: 'Asked · no answer yet', available: 'Accepted', maybe: 'Will confirm later', unavailable: 'Can’t make it', cancelled: 'Request canceled',
 };
 /** What Ivo reads on his request. */
 export const IVO_STATUS: Record<ReqStatus, string> = {
-  pending: 'Waiting for your answer', available: 'You said yes', maybe: 'You’ll confirm later', unavailable: 'You said you can’t', cancelled: 'Request withdrawn',
+  pending: 'Waiting for your answer', available: 'You’re booked', maybe: 'You’ll confirm later', unavailable: 'You said you can’t', cancelled: 'Request withdrawn',
 };
 /** The admins' notification title (084). */
 export const ADMIN_PUSH: Record<Answer, string> = { available: 'Ivo M. is available', maybe: 'Ivo M. will confirm later', unavailable: 'Ivo M. can’t make it' };
@@ -78,11 +81,11 @@ function leoHtml(s: PeopleState, copied: boolean) {
     ? `<section class="pds pds--dep" aria-label="Find a sub"><span class="pds__grab"></span>` +
       `<div class="pds__top"><div><p class="pds__over">Replacing Lena P. · Keys</p><h3 class="pds__t">Find a sub</h3></div>` +
       `<button type="button" class="pds__x" data-k="close" data-act="close" aria-label="Close Find a sub">${ico('x')}</button></div>` +
-      `<p class="pds__p">Send a request for Hudson Valley Wedding · Sat, Nov 21, 2026. It opens WhatsApp, Messages or Mail with the details and a link: the sub answers in one tap, no app needed, and you get a notification. Subs on BandWith get it in the app.</p>` +
+      `<p class="pds__p">Send a request for Hudson Valley Wedding · ${WHEN}. It opens WhatsApp, Messages or Mail with the details and a link: the sub answers in one tap, no app needed, and you get a notification. Subs on BandWith get it in the app.</p>` +
       `<ul class="pdd" aria-label="Subs">${ivo}${luca}</ul></section>`
     : '';
   return `<div class="pdp__screen">` +
-    `<div class="pdg"><p class="pdp__kick"><span class="pdp__dot"></span>Gig · Sat, Nov 21</p><p class="pdp__title">Hudson Valley Wedding</p><p class="pdp__sub">Glenwood Manor · Rhinebeck, NY</p></div>` +
+    `<div class="pdg"><p class="pdp__kick"><span class="pdp__dot"></span>Gig · ${WHEN}</p><p class="pdp__title">Hudson Valley Wedding</p><p class="pdp__sub">Glenwood Manor · Rhinebeck, NY</p></div>` +
     `<section class="pds pds--line" aria-label="Lineup · 5"${s.sheet ? ' inert' : ''}><span class="pds__grab"></span><h3 class="pds__h">Lineup · 5</h3><ul class="pdl">${rows}</ul>${asked}</section>` +
     sheet + `</div>`;
 }
@@ -91,19 +94,19 @@ function ivoHtml(s: PeopleState, draft: string) {
   const head = `<div class="pdv__head"><h3 class="pdv__h">Sub gigs</h3><span class="pdv__help" aria-hidden="true">?</span></div>` +
     `<p class="pdv__line">Bands that call you as a sub: Velvet Static</p>`;
   if (!s.req) return `<div class="pdp__screen pdp__screen--ivo">${head}<p class="pdv__empty">No requests right now. When a band asks you to play, it shows up here and you get a notification.</p></div>`;
-  const rows: [string, string][] = [['Date', 'Saturday, November 21'], ['Load-in', '3:00 PM'], ['Soundcheck', '4:30 PM'], ['Show', '8:30 PM'], ['Venue', 'Glenwood Manor'], ['City', 'Rhinebeck, NY']];
+  const rows: [string, string][] = [['Date', longDay(DEMO.gig)], ['Load-in', '3:00 PM'], ['Soundcheck', '4:30 PM'], ['Show', '8:30 PM'], ['Venue', 'Glenwood Manor'], ['City', 'Rhinebeck, NY']];
   if (addressShown(s)) rows.push(['Address', '14 Orchard Rd']);
   rows.push(['Role', 'Keys'], ['Fee offered', '$180']);
   const dl = rows.map(([k, v]) => `<dt>${k}</dt><dd${k === 'Address' ? ' class="is-addr"' : ''}>${v}</dd>`).join('');
   const answers = showAnswers(s)
     ? `<div class="pdr__ans"><p class="pdr__can">Can you make it?</p><label class="pdr__msg"><span>Message to the band (optional)</span>` +
       `<textarea data-pd-draft rows="2" maxlength="140" placeholder="e.g. I can bring my own amp">${esc(draft)}</textarea></label>` +
-      btn('yes', 'answer', 'pdb--lime pdb--full', 'Yes', ' data-a="available"') + btn('maybe', 'answer', 'pdb--line pdb--full', 'Not sure yet', ' data-a="maybe"') +
-      btn('no', 'answer', 'pdb--line pdb--full', 'No, I can’t', ' data-a="unavailable"') +
+      btn('yes', 'answer', 'pdb--lime pdb--full', 'I’m in', ' data-a="available"') + btn('maybe', 'answer', 'pdb--line pdb--full', 'Not sure yet', ' data-a="maybe"') +
+      btn('no', 'answer', 'pdb--line pdb--full', 'I can’t', ' data-a="unavailable"') +
       (s.editing ? btn('ecancel', 'uncancel', 'pdlink', 'Cancel') : '') + `</div>`
     : open(s) ? `${s.note ? `<p class="pdr__q">“${esc(s.note)}”</p>` : ''}${btn('change', 'change', 'pdlink', 'Change your answer')}` : '';
   const after = addressShown(s) && !s.editing
-    ? `<div class="pdr__go">${btn('maps', 'ext', 'pdb--line', `${ico('map-pin')}Open in Maps`)}${btn('cal', 'ext', 'pdb--line', `${ico('calendar')}Add to calendar`)}` +
+    ? `<div class="pdr__go">${btn('maps', 'ext', 'pdb--line', `${ico('map-pin')}Directions`)}${btn('cal', 'ext', 'pdb--line', `${ico('calendar')}Add to calendar`)}` +
       `${btn('gcal', 'ext', 'pdb--ghost', 'Google Calendar')}${btn('sub', 'ext', 'pdb--ghost', 'Subscribe to my gigs')}</div>`
     : '';
   const card = `<article class="pdr" aria-label="Hudson Valley Wedding · Velvet Static"><p class="pdr__band">Velvet Static</p><p class="pdr__t">Hudson Valley Wedding</p>` +
@@ -112,7 +115,7 @@ function ivoHtml(s: PeopleState, draft: string) {
 }
 
 const EXT: Record<string, string> = {
-  maps: 'In the app, Open in Maps shows Glenwood Manor, 14 Orchard Rd, Rhinebeck, NY.',
+  maps: 'In the app, Directions shows the way to Glenwood Manor, 14 Orchard Rd, Rhinebeck, NY.',
   cal: 'In the app, Add to calendar saves the gig with the address.',
   gcal: 'In the app, Google Calendar opens the gig ready to save.',
   sub: 'Subscribe to my gigs adds a calendar feed of Ivo’s confirmed gigs with Velvet Static. It follows every change.',
@@ -255,11 +258,11 @@ export function initPeopleDemo(root: HTMLElement | null, reduce: boolean) {
       s = ask(s); render();
       if (before) { msg = 'Already sent a moment ago: the same request goes out at most once every 2 minutes.'; }
       else if (recap) {
-        push(ivo, 'You’re confirmed: Hudson Valley Wedding', 'Hudson Valley Wedding · Sat, Nov 21 · Glenwood Manor, Rhinebeck, NY');
+        push(ivo, 'You’re confirmed: Hudson Valley Wedding', `Hudson Valley Wedding · ${WHEN} · Glenwood Manor, Rhinebeck, NY`);
         send('Recap in the app', 'You’re confirmed: Hudson Valley Wedding', true, ivo, 'Ivo’s phone: the recap');
         say('Leo sent Ivo the recap in the app'); msg = 'Ivo gets “You’re confirmed: Hudson Valley Wedding”.';
       } else {
-        push(ivo, 'Velvet Static: can you play?', 'Hudson Valley Wedding · Sat, Nov 21 · Glenwood Manor, Rhinebeck, NY');
+        push(ivo, 'Velvet Static: can you play?', `Hudson Valley Wedding · ${WHEN} · Glenwood Manor, Rhinebeck, NY`);
         send('Request in the app', 'Velvet Static: can you play?', true, ivo, 'Ivo’s phone: new request');
         say('Leo asked <b>Ivo M.</b> in the app · <b>Asked · no answer yet</b>');
         msg = 'Ivo gets a notification. His request shows the date, times, venue, city, role and fee offered. No street address yet: it comes with a yes.';
@@ -269,12 +272,12 @@ export function initPeopleDemo(root: HTMLElement | null, reduce: boolean) {
       const a = b.dataset.a as Answer;
       s = answer(s, a, draft); draft = s.note; render();
       ivo.querySelector<HTMLElement>('[data-k="change"]')?.focus({ preventScroll: true });
-      const body = `Hudson Valley Wedding · Sat, Nov 21${s.note ? ` · "${s.note}"` : ''}`;
+      const body = `Hudson Valley Wedding · ${WHEN}${s.note ? ` · "${s.note}"` : ''}`;
       push(leo, ADMIN_PUSH[a], body);
-      send(a === 'available' ? 'Yes' : a === 'maybe' ? 'Not sure yet' : 'No, I can’t', ADMIN_PUSH[a], false, leo, `Leo’s phone: ${LEO_STATUS[a]}`);
+      send(a === 'available' ? 'I’m in' : a === 'maybe' ? 'Not sure yet' : 'I can’t', ADMIN_PUSH[a], false, leo, `Leo’s phone: ${LEO_STATUS[a]}`);
       say(`Ivo answered · Leo reads <b>${LEO_STATUS[a]}</b>`);
       if (a === 'available') {
-        msg = 'Leo gets “Ivo M. is available”. Ivo now sees the street address, 14 Orchard Rd, with Open in Maps.';
+        msg = 'Leo gets “Ivo M. is available”. Ivo now sees the street address, 14 Orchard Rd, with Directions.';
         const dd = ivo.querySelector('.is-addr');
         reveal(ivo, '.is-addr');
         if (dd && !reduce) gsap.fromTo(dd, { backgroundColor: 'rgba(213,251,70,.55)' }, { backgroundColor: 'rgba(213,251,70,0)', duration: 1.6, delay: 0.3 });
@@ -291,9 +294,9 @@ export function initPeopleDemo(root: HTMLElement | null, reduce: boolean) {
       ivo.querySelector<HTMLElement>('[data-k="change"]')?.focus({ preventScroll: true });
     } else if (act === 'cancel') {
       s = cancelRequest(s); render();
-      push(ivo, 'Velvet Static no longer needs you', 'Hudson Valley Wedding · Sat, Nov 21: the request was withdrawn.');
+      push(ivo, 'Velvet Static no longer needs you', `Hudson Valley Wedding · ${WHEN}: the request was withdrawn.`);
       send('Request withdrawn', 'Velvet Static no longer needs you', true, ivo, 'Ivo’s phone: withdrawn');
-      say('Leo cancelled the request · Ivo reads <b>Request withdrawn</b>');
+      say('Leo canceled the request · Ivo reads <b>Request withdrawn</b>');
       msg = 'Ivo gets “Velvet Static no longer needs you”. Leo can ask again.';
       leo.querySelector<HTMLElement>('[data-k="ask"]')?.focus({ preventScroll: true });
     } else if (act === 'copy') {

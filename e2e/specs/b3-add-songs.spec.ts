@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type App } from '../fixtures';
-import { openRepertoire, songAction, songPage } from '../support/songs';
+import { addLine, editorPart, openRepertoire, openSongOptions, openSuggest, songAction, songEditor, songPage, wordsBox } from '../support/songs';
 import { back } from '../support/flows';
 
 /**
@@ -46,35 +46,46 @@ const otherAdminAdds = (app: App, title: string, line: string) =>
 const lyricsNow = (app: App, title: string) =>
   app.page.evaluate((t) => (globalThis as unknown as { __bwDemoDb: () => DemoDb }).__bwDemoDb().songs.find((s) => s.title === t)!.lyrics as string, title);
 
+/** Add song: the editor's own page, empty (Repertoire 2.0; the sheet with the three ways to start before). */
 async function openAddSong(app: App, opened = false) {
   if (!opened) await openRepertoire(app);
-  await app.page.getByRole('button', { name: app.t('Add song'), exact: true }).filter({ visible: true }).first().click();
+  await app.page.getByRole('button', { name: new RegExp(`^${app.t('Add song')}`) }).filter({ visible: true }).first().click();
   await app.settle();
-  return dialog(app, app.t('Add song', { context: 'title' }));
+  return app.page.getByTestId('song-add-page');
 }
 
+/** Several songs at once, from iReal Pro: a row of Add song. */
 async function irealList(app: App, search: string, opened = false) {
-  const sheet = await openAddSong(app, opened);
-  await sheet.getByRole('button', { name: new RegExp(`^${app.t('From iReal Pro')}`) }).click();
+  const add = await openAddSong(app, opened);
+  await add.getByRole('button', { name: new RegExp(`^${app.t('Several songs from iReal Pro')}`) }).click();
   await app.settle();
+  const sheet = dialog(app, app.t('Several songs from iReal Pro'));
   await sheet.getByRole('textbox', { name: app.t('Search the forum') }).fill(search);
   await sheet.getByLabel(app.t('iReal Pro link')).fill(PLAYLIST);
   await app.settle();
   return sheet;
 }
 
+/** The editor's X: in its head on a phone and a tablet, in the side rail on the Duo, so it is looked for on the whole page. */
+const closeEditor = (app: App) => app.page.getByRole('button', { name: app.t('Close the editor'), exact: true }).filter({ visible: true }).first().click();
+
 test.describe('Adding songs (admin)', () => {
   test.use({ role: 'admin' });
 
-  test('@smoke 43: Add song first asks how to start; the rest is in More options', async ({ app }) => {
-    const sheet = await openAddSong(app);
-    await expect(sheet.getByRole('button', { name: new RegExp(`^${app.t('Write it')}`) })).toBeVisible();
-    await expect(sheet.getByRole('button', { name: new RegExp(`^${app.t('From iReal Pro')}`) })).toBeVisible();
-    await expect(sheet.getByRole('button', { name: new RegExp(`^${app.t('From a file')}`) })).toBeVisible();
-    await expect(sheet.getByRole('button', { name: app.t('More options'), exact: true })).toBeVisible();
-    await expect(sheet.getByLabel(app.t('Key'))).toHaveCount(0);
-    await app.check('Add song: how to start');
+  // "How do you start?" is gone: a title is enough from the first screen. Write it is the page itself, From a file
+  // is Import (in Lyrics & chords), From iReal Pro is a row. The rest is one tap away, or in view on a big screen.
+  test('@smoke 43: Add song asks only for a title; every way in is on the same page', async ({ app }) => {
+    const add = await openAddSong(app);
+    await expect(add.getByRole('textbox', { name: app.t('Title'), exact: true })).toBeFocused();
+    await expect(add.getByText(app.t('Only the title is needed.'))).toBeVisible();
+    await expect(add.getByRole('button', { name: new RegExp(`^${app.t('Several songs from iReal Pro')}`) })).toHaveCount(1);
+    const more = add.locator('button[data-more]');
+    if (await more.count()) await expect(add.getByRole('group', { name: app.t('Status') })).toHaveCount(0);
+    else await expect(add.getByRole('group', { name: app.t('Status') })).toBeVisible();
+    await app.check('Add song: the title is enough');
     await shot(app, '43');
+    await add.locator('[data-editor-tabs] [data-tab="words"]').click();
+    await expect(add.getByRole('button', { name: app.t('Import', { context: 'verb' }), exact: true })).toBeVisible();
   });
 
   test('@smoke 44: several songs of a playlist, the ones named like the search ticked, imported together', async ({ app }) => {
@@ -94,7 +105,7 @@ test.describe('Adding songs (admin)', () => {
 
   test('@smoke 305: a playlist opens whole, never "No songs match"', async ({ app }) => {
     const sheet = await irealList(app, 'Ferry Lights');
-    await expect(sheet.getByText(app.t('No songs match.'))).toHaveCount(0);
+    await expect(sheet.locator('[data-no-match]').getByRole('heading')).toHaveCount(0);
     for (const t of ['Harbor Lights', 'Autumn in Queens', 'Night Train to Yonkers']) await expect(sheet.getByRole('checkbox', { name: new RegExp(`^${t}`) }).first()).toBeVisible();
     await app.check('iReal Pro playlist, whole');
     await shot(app, '305');
@@ -152,9 +163,13 @@ test.describe('Adding songs (admin)', () => {
     const view = app.page.getByRole('dialog', { name: app.t('Suggestions') });
     await view.getByRole('button', { name: /Paper Boats/ }).first().click();
     await view.getByRole('button', { name: app.t('Accept with changes'), exact: true }).click();
-    const box = view.getByRole('textbox', { name: new RegExp(app.t('Text after your changes')) });
-    await box.fill(`${await box.inputValue()}\nOne more line from the admin`);
-    await back(app);
+    // The song's own editor, on what was suggested, with Accept where Save is.
+    const editor = view.getByTestId('song-editor');
+    await expect(editor.getByRole('button', { name: app.t('Accept with these changes'), exact: true })).toBeVisible();
+    await addLine(app, editor, 'One more line from the admin');
+    const box = wordsBox(editor, app);
+    const leave = () => closeEditor(app);
+    await leave();
     await expect(app.page.getByText(app.t('Keep your edits?'))).toBeVisible();
     await app.check('Keep your edits?');
     await shot(app, '61');
@@ -163,8 +178,12 @@ test.describe('Adding songs (admin)', () => {
 
     // The list read fails: it says so, with Try again, never "Nothing to review".
     await app.page.evaluate(() => ((window as unknown as { __bwDemoReads?: Record<string, string> }).__bwDemoReads = { song_suggestions: 'fail' }));
-    await back(app);
+    await leave();
     await app.page.getByRole('button', { name: app.t('Discard'), exact: true }).click();
+    await app.settle();
+    // Discarded: back on the suggestion, still to answer.
+    await expect(view.getByRole('button', { name: app.t('Accept'), exact: true })).toBeVisible();
+    await back(app);
     await app.settle();
     await back(app);
     await app.settle();
@@ -243,50 +262,60 @@ test.describe('Adding songs (admin)', () => {
 test.describe('Suggesting a change (member)', () => {
   test.use({ role: 'member' });
 
-  test('@smoke 58: every tab goes together; closing asks first', async ({ app }) => {
+  const leave = async (app: App) => {
+    await closeEditor(app);
+    await app.settle();
+    await expect(songEditor(app)).toHaveCount(0);
+  };
+
+  test('@smoke 58: the song’s own editor; closed, the draft is kept; sent, everything goes together and the song stays', async ({ app }) => {
     await openRepertoire(app);
-    await songAction(app, 'Paper Boats', 'Suggest a change');
-    const sheet = app.page.getByRole('dialog').filter({ hasText: app.t('Suggest to the band') }).last();
-    const lyrics = sheet.getByRole('textbox', { name: new RegExp(app.t('Lyrics with chords')) });
-    await lyrics.fill(`${await lyrics.inputValue()}\nEvery horn a bit louder`);
-    await sheet.getByRole('button', { name: new RegExp(`^${app.t('Note for the band')}`) }).click();
-    await sheet.getByRole('textbox', { name: new RegExp(app.t('Note for the whole band')) }).fill('We end on the chorus twice');
-    await expect(sheet.getByRole('button', { name: app.t('Send {count} changes', { count: 2 }) })).toBeVisible();
-    await sheet.getByRole('button', { name: app.t('Close'), exact: true }).first().click();
-    await expect(app.page.getByRole('button', { name: app.t('Keep as a draft') })).toBeVisible();
-    await app.check('Suggest a change: leave question');
+    const editor = await openSuggest(app, 'Paper Boats');
+    const send = editor.getByRole('button', { name: new RegExp(`^${app.t('Send to the admin')}$`) });
+    await expect(send).toHaveAttribute('aria-disabled', 'true');
+    // As the song reads: nobody sees brackets.
+    expect(await wordsBox(editor, app).inputValue()).not.toMatch(/\[[A-G]/);
+    const before = (await app.readDb()).songs.find((s) => s.title === 'Paper Boats')!.lyrics;
+    await addLine(app, editor, 'Every horn a bit louder');
+    await editorPart(app, 'details');
+    await editor.getByRole('textbox', { name: new RegExp(app.t('Note for the whole band')) }).fill('We end on the chorus twice');
+    await app.check('Suggest a change: Details');
     await shot(app, '58');
-    await app.page.getByRole('button', { name: app.t('Keep as a draft') }).click();
-    await app.settle();
+    await leave(app);
+    await expect(app.page.getByText(app.t('Draft kept. Not sent yet.')).filter({ visible: true }).first()).toBeVisible();
     await expect(songPage(app)).toBeVisible();
-    await songPage(app).getByRole('button', { name: app.t('Options'), exact: true }).click();
-    await app.page.getByRole('dialog').filter({ visible: true }).last().getByRole('button', { name: app.t('Suggest a change'), exact: true }).click();
+
+    await openSongOptions(app).then((o) => o.getByRole('button', { name: new RegExp(`^${app.t('Suggest a change')}`) }).click());
     await app.settle();
-    await expect(sheet.getByRole('textbox', { name: new RegExp(app.t('Lyrics with chords')) })).toHaveValue(/Every horn a bit louder/);
+    await expect(editor.getByText(app.t('Your draft is back. Not sent yet.'))).toBeVisible();
+    await expect(wordsBox(editor, app)).toHaveValue(/Every horn a bit louder/);
+    await app.check('Suggest a change: the draft is back');
+    await send.click();
+    await expect(app.page.getByText(app.t('Sent. The band’s song changes when an admin accepts it.')).filter({ visible: true }).first()).toBeVisible();
+    await expect(songEditor(app)).toHaveCount(0);
+    const db = await app.readDb();
+    const mine = db.song_suggestions.filter((x) => x.song_title === 'Paper Boats' && JSON.stringify(x.proposed).match(/Every horn a bit louder|We end on the chorus twice/));
+    expect(mine.map((x) => x.kind).sort()).toEqual(['lyrics', 'note']);
+    expect(db.songs.find((s) => s.title === 'Paper Boats')!.lyrics).toBe(before);
   });
 
   // Audit of #725, M4: the draft was gone without a word when the song had changed since.
-  test('@smoke 725-M4: the song changed since my draft: the draft is shown, to use or delete', async ({ app }) => {
+  test('@smoke 725-M4: the song changed since my draft: the draft is back, and it says what sending it does', async ({ app }) => {
     await openRepertoire(app);
-    await songAction(app, 'Paper Boats', 'Suggest a change');
-    const sheet = app.page.getByRole('dialog').filter({ hasText: app.t('Suggest to the band') }).last();
-    const lyrics = sheet.getByRole('textbox', { name: new RegExp(app.t('Lyrics with chords')) });
-    await lyrics.fill(`${await lyrics.inputValue()}\nEvery horn a bit louder`);
-    await sheet.getByRole('button', { name: app.t('Close'), exact: true }).first().click();
-    await app.page.getByRole('button', { name: app.t('Keep as a draft') }).click();
-    await app.settle();
+    const editor = await openSuggest(app, 'Paper Boats');
+    await addLine(app, editor, 'Every horn a bit louder');
+    await leave(app);
     await app.editDb((db) => {
       const song = db.songs.find((s) => s.title === 'Paper Boats')!;
       song.lyrics = `${song.lyrics}\nA line the admin just wrote`;
     });
     await openRepertoire(app);
-    await songAction(app, 'Paper Boats', 'Suggest a change');
-    const draft = sheet.getByRole('region', { name: app.t('Your draft') });
-    await expect(draft).toContainText('Every horn a bit louder');
-    await expect(draft.getByText(app.t('The song changed since you wrote this draft.'))).toBeVisible();
+    await openSuggest(app, 'Paper Boats');
+    await expect(wordsBox(editor, app)).toHaveValue(/Every horn a bit louder/);
+    await expect(editor.getByText(app.t('Your draft is back. The band changed the song since: sent like this, your version takes the place of the new one.'))).toBeVisible();
     await app.check('Suggest a change: a draft older than the song');
     await shot(app, '725-m4');
-    await draft.getByRole('button', { name: app.t('Use my draft') }).click();
-    await expect(lyrics).toHaveValue(/Every horn a bit louder/);
+    await editor.getByRole('button', { name: app.t('Discard'), exact: true }).click();
+    await expect(wordsBox(editor, app)).toHaveValue(/A line the admin just wrote/);
   });
 });

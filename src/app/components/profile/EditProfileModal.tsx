@@ -12,6 +12,8 @@ import { useLeaveGuard } from '@/app/components/bw/LeaveGuard';
 import { SaveStatus } from '@/app/components/bw/SaveStatus';
 import { requireWritten, useSaveAction } from '@/lib/saveAction';
 import { useSystemBack } from '@/lib/backStack';
+import { useLaptopPose } from '@/app/components/duo/FoldSplit';
+import { cn } from '@/app/components/ui/utils';
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -74,7 +76,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 }) => {
   const { user, profile, refreshProfile } = useAuth();
   const tr = useT();
-  
+  const laptop = useLaptopPose();
+
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [instrument, setInstrument] = useState('');
@@ -253,50 +256,134 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 
   const initials = personInitials({ full_name: fullName, email: user?.email });
 
+  const photo = (
+    <div className="flex flex-col gap-3">
+      <div className="relative w-[92px] h-[92px]">
+        {avatarUrl ? (
+          <img src={avatarUrl} alt={tr('Profile')} className="w-full h-full rounded-full object-cover" />
+        ) : (
+          <div className="w-full h-full rounded-full bg-accent text-accent-foreground flex items-center justify-center bw-h1">
+            {initials}
+          </div>
+        )}
+        <IconButton
+          label={tr('Upload photo')}
+          variant="filled"
+          size="sm"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploadingAvatar}
+          icon={uploadingAvatar ? <Loader2 className="animate-spin" /> : <Camera />}
+          className="absolute -bottom-1 -right-3"
+        />
+      </div>
+      <p className="bw-label-xs text-muted-foreground">{tr('Max 8 MB · JPG or PNG')}</p>
+    </div>
+  );
+  const photoError = error && <FormError>{error}</FormError>;
+  // To read, not to change.
+  const emailRead = (
+    <div className="flex flex-col gap-2">
+      <span className="bw-label-sm text-muted-foreground">{tr('Email')}</span>
+      {/* To read, not a field: a long address goes on the next line, never cut. */}
+      <p className="flex items-center gap-3 min-h-[52px] py-3 px-4 rounded-[26px] bg-foreground/[0.06] bw-body-lg text-muted-foreground">
+        <Lock className="w-5 h-5 shrink-0" aria-hidden />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{user?.email}</span>
+      </p>
+      <p className="bw-body-sm text-muted-foreground">{tr('Linked to your sign-in.')}</p>
+    </div>
+  );
+  const instruments = (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="bw-label-sm text-muted-foreground mb-2">{tr('Instruments / roles')}</legend>
+      <div className="flex flex-wrap gap-x-2 gap-y-4">
+        {INSTRUMENT_OPTIONS.map(({ value }) => {
+          const isSelected = value === 'Other' ? showOther : parts.includes(value);
+          return (
+            <Selector
+              key={value}
+              selected={isSelected}
+              onClick={() => toggleInstrument(value)}
+              icon={<InstrumentIcon instrumentId={value} className="w-3.5 h-3.5 shrink-0" aria-hidden />}
+            >
+              {value === 'Other' ? tr('Other…') : instrumentLabel[value] ?? value}
+            </Selector>
+          );
+        })}
+        {customParts.map((custom) => (
+          <Selector
+            key={`custom-${custom}`}
+            selected
+            ariaLabel={tr('Remove {name}', { name: custom })}
+            onClick={() => setParts(parts.filter((p) => p !== custom))}
+            icon={<X className="w-3 h-3 shrink-0" aria-hidden />}
+          >
+            {custom}
+          </Selector>
+        ))}
+      </div>
+      {showOther && (
+        <div className="flex items-end gap-2">
+          <PillField
+            label={tr('Other instrument')}
+            hideLabel
+            type="text"
+            value={otherText}
+            onChange={(e) => setOtherText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOther(); } }}
+            placeholder={tr('Enter instrument…')}
+            className="flex-1"
+          />
+          <PillButton variant="outline" fullWidth={false} onClick={addOther} disabled={!otherText.trim()}>
+            {tr('Add')}
+          </PillButton>
+        </div>
+      )}
+    </fieldset>
+  );
+
   return (
     <AnimatePresence>
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="bw-pane-detail bw-identity-detail fixed inset-0 z-[100] flex flex-col overflow-hidden bg-background text-foreground"
+        className="bw-pane-detail bw-pane-one bw-identity-detail bw-fold-form fixed inset-0 z-[100] flex flex-col overflow-hidden bg-background text-foreground"
       >
-        {/* ═══ HEADER (Figma: Identity / Edit profile — back + H2 title) ═══ */}
-        <header className="px-4 shrink-0 bg-background" style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
-          <div className="max-w-xl mx-auto w-full flex items-center gap-3 min-h-11">
-            <NavBackButton label={tr('Go back')} onClick={goBack} />
-            <h2 className="bw-h2 text-foreground truncate">{tr('Edit profile')}</h2>
-          </div>
-        </header>
+        {/* ═══ HEADER (Figma: Identity / Edit profile — back + H2 title) ═══
+            As Band details: on the Duo as a laptop the photo, the name as it is typed and the address are on the upright half,
+            under the title; every field and Save on the Deck, the same in each pose: the hinge moved while typing leaves the
+            keyboard up. Typing, the page scrolls as one. */}
+        <div className={cn('shrink-0 flex flex-col', laptop && 'max-h-[var(--bw-display-h)]')}>
+          <header className="px-4 shrink-0 bg-background" style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
+            <div className="max-w-xl mx-auto w-full flex items-center gap-3 min-h-11">
+              <NavBackButton label={tr('Go back')} onClick={goBack} />
+              <h2 className="bw-h2 text-foreground min-w-0 [overflow-wrap:anywhere]">{tr('Edit profile')}</h2>
+            </div>
+          </header>
+          {laptop && (
+            <div className="flex-1 min-h-0 overflow-y-auto px-4">
+              <div className="pt-6 pb-3 max-w-xl mx-auto w-full flex flex-col gap-6">
+                <div className="flex items-start gap-8">
+                  {photo}
+                  <div className="flex-1 min-w-0 flex flex-col gap-2">
+                    <p className="bw-h1 [overflow-wrap:anywhere]">{fullName.trim() || tr('Your full name')}</p>
+                    {parts.length > 0 && <p className="bw-body-md text-muted-foreground">{parts.map((p) => instrumentLabel[p] ?? p).join(', ')}</p>}
+                  </div>
+                </div>
+                {photoError}
+                {emailRead}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* ═══ CONTENT ═══ */}
-        <div className="flex-1 overflow-y-auto">
-          <div className="px-4 pt-6 pb-6 max-w-xl mx-auto w-full flex flex-col gap-6">
-            {/* Avatar */}
-            <div className="flex flex-col gap-3">
-              <div className="relative w-[92px] h-[92px]">
-                {avatarUrl ? (
-                  <img src={avatarUrl} alt={tr('Profile')} className="w-full h-full rounded-full object-cover" />
-                ) : (
-                  <div className="w-full h-full rounded-full bg-accent text-accent-foreground flex items-center justify-center bw-h1">
-                    {initials}
-                  </div>
-                )}
-                <input ref={fileInputRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={handleAvatarUpload} />
-                <IconButton
-                  label={tr('Upload photo')}
-                  variant="filled"
-                  size="sm"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploadingAvatar}
-                  icon={uploadingAvatar ? <Loader2 className="animate-spin" /> : <Camera />}
-                  className="absolute -bottom-1 -right-3"
-                />
-              </div>
-              <p className="bw-label-xs text-muted-foreground">{tr('Max 8 MB · JPG or PNG')}</p>
-            </div>
-
-            {error && <FormError>{error}</FormError>}
+        <div className="flex-1 overflow-y-auto px-4">
+          <div className={cn('max-w-xl mx-auto w-full flex flex-col', laptop ? 'pt-3 pb-3 gap-5' : 'pt-6 pb-6 gap-6')}>
+            {/* Kept here in every pose: the Duo folded while a photo is being chosen doesn't lose it. */}
+            <input ref={fileInputRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={handleAvatarUpload} />
+            {!laptop && photo}
+            {!laptop && photoError}
 
             <PillField
               label={tr('Full name')}
@@ -307,26 +394,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
               autoComplete="name"
             />
 
-            {/* Email (read-only) */}
-            <div className="flex flex-col gap-2">
-              <label htmlFor="edit-profile-email" className="bw-label-sm text-muted-foreground">
-                {tr('Email')}
-              </label>
-              <div className="flex items-center gap-3 h-[52px] px-4 rounded-full bg-foreground/[0.06] text-muted-foreground">
-                <Lock className="w-5 h-5 shrink-0" />
-                <input
-                  id="edit-profile-email"
-                  type="email"
-                  value={user?.email || ''}
-                  disabled
-                  aria-describedby="edit-profile-email-hint"
-                  className="flex-1 min-w-0 bg-transparent outline-none bw-body-lg text-muted-foreground cursor-not-allowed"
-                />
-              </div>
-              <p id="edit-profile-email-hint" className="bw-body-sm text-muted-foreground">
-                {tr('Linked to your sign-in.')}
-              </p>
-            </div>
+            {!laptop && emailRead}
 
             <PillField
               label={tr('Phone number')}
@@ -338,53 +406,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
               hint={tr('Your bands see your phone and bio.')}
             />
 
-            {/* Primary instrument */}
-            <fieldset className="flex flex-col gap-2">
-              <legend className="bw-label-sm text-muted-foreground mb-2">{tr('Instruments / roles')}</legend>
-              <div className="flex flex-wrap gap-2">
-                {INSTRUMENT_OPTIONS.map(({ value }) => {
-                  const isSelected = value === 'Other' ? showOther : parts.includes(value);
-                  return (
-                    <Selector
-                      key={value}
-                      selected={isSelected}
-                      onClick={() => toggleInstrument(value)}
-                      icon={<InstrumentIcon instrumentId={value} className="w-3.5 h-3.5 shrink-0" aria-hidden />}
-                    >
-                      {value === 'Other' ? tr('Other…') : instrumentLabel[value] ?? value}
-                    </Selector>
-                  );
-                })}
-                {customParts.map((custom) => (
-                  <Selector
-                    key={`custom-${custom}`}
-                    selected
-                    ariaLabel={tr('Remove {name}', { name: custom })}
-                    onClick={() => setParts(parts.filter((p) => p !== custom))}
-                    icon={<X className="w-3 h-3 shrink-0" aria-hidden />}
-                  >
-                    {custom}
-                  </Selector>
-                ))}
-              </div>
-              {showOther && (
-                <div className="flex items-end gap-2">
-                  <PillField
-                    label={tr('Other instrument')}
-                    hideLabel
-                    type="text"
-                    value={otherText}
-                    onChange={(e) => setOtherText(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOther(); } }}
-                    placeholder={tr('Enter instrument…')}
-                    className="flex-1"
-                  />
-                  <PillButton variant="outline" fullWidth={false} onClick={addOther} disabled={!otherText.trim()}>
-                    {tr('Add')}
-                  </PillButton>
-                </div>
-              )}
-            </fieldset>
+            {instruments}
 
             {/* Bio */}
             <label className="flex flex-col gap-2 p-4 rounded-[24px] bg-field border border-border focus-within:border-foreground transition-colors">
@@ -404,8 +426,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         <div className="shrink-0 px-4 pt-3 bg-background" style={{ paddingBottom: 'calc(var(--safe-bottom) + 16px)' }}>
           <div className="max-w-xl mx-auto w-full flex flex-col gap-2">
             <SaveStatus save={persist} />
-            <PillButton onClick={handleSave} loading={saving} variant="primary" icon={<Check className="w-[18px] h-[18px]" />}>
-              {tr('Save changes')}
+            <PillButton spoken={tr('Save changes')} onClick={handleSave} loading={saving} idle={!dirty && !persist.unsettled} icon={<Check className="w-[18px] h-[18px]" />}>
+              {tr('Save')}
             </PillButton>
           </div>
         </div>

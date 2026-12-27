@@ -8,8 +8,13 @@
  */
 import { FIT, FitText } from '@/app/components/bw/FitText';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AccText } from '@/app/components/ui/Accidentals';
-import { ChevronDown, ChevronLeft, ChevronRight, Minus, Pause, Play, Plus, Square, X } from '@/app/components/icons';
+import { semitoneLabel, transposeKey } from '@/lib/transpose';
+import { setShift } from '@/lib/songPage/setKeys';
+import { accidentals } from '@/lib/ireal';
+import { DotLine, KeyTag, drawnKey, useSetKeySpoken } from '@/app/components/songs/reading/SetKey';
+import { usePagesShown } from '@/lib/songPage/pagesShown';
+import { AccText, NoteText } from '@/app/components/ui/Accidentals';
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Minus, Pause, Play, Plus, X } from '@/app/components/icons';
 import { cn } from '@/app/components/ui/utils';
 import { useT } from '@/lib/i18n';
 import { haptic } from '@/lib/haptics';
@@ -18,9 +23,13 @@ import { setlistLine } from '@/lib/setlistAware';
 import { availableViews, type SongContent, type SongView } from '@/lib/songFormat';
 import type { TransportState } from '@/lib/liveTransport';
 import { songViewLabel } from '@/app/components/ui/SongViews';
+import { keepDarkPages, useDarkPages, usePageSize, useReadSize } from '@/lib/songPage/pageLook';
 import { peekSecondsLeft } from '@/lib/followPeek';
 import { FollowLeaderButtons, useChordAnticipation, useFollowFrame, useSimplifiedChords, type FollowTempo } from './StageFollow';
 import { usePersonalScope } from '@/app/components/songs/PersonalLayer';
+import { watchSize } from '@/lib/watchSize';
+import { useMediaQuery } from '@/app/hooks/useMediaQuery';
+import { useNoStrayTaps } from './useNoStrayTaps';
 
 const MONO: React.CSSProperties = { fontFamily: 'var(--font-mono)' };
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -30,6 +39,13 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 interface StripSong {
   id?: string;
   title: string;
+}
+
+/** The words of LiveStatus when it isn't who leads. `elsewhere`: the song shown isn't the one played, so where the band is in it isn't drawn. */
+export interface StripStatus {
+  text: string;
+  lit: boolean;
+  elsewhere?: boolean;
 }
 
 /**
@@ -46,14 +62,12 @@ function useContentWidth(ref: React.RefObject<HTMLElement | null>, mounted: bool
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const cs = getComputedStyle(el);
-    setWidth(el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0));
-    const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width;
-      if (w) setWidth(w);
+    return watchSize(el, () => {
+      const cs = getComputedStyle(el);
+      const now = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      // Out of sight it has none: as it was.
+      setWidth((was) => now || was);
     });
-    ro.observe(el);
-    return () => ro.disconnect();
   }, [ref, mounted]);
   return width;
 }
@@ -93,18 +107,75 @@ export const StageV2SectionBar: React.FC<{ follow: FollowTempo; accent: string; 
  * "04/12 SUPERSTITION  NEXT VALERIE ⌄  [Options]". While peeking: "Looking
  * 06/12 …" with Stay here; on your own: the "On your own" chip.
  */
-/** "Offline", "Offline · band via Bluetooth", "Offline · content from 21:40": small, always on the live screen. */
-export const OfflinePill: React.FC<{ text: string; className?: string }> = ({ text, className }) => (
-  <span
-    data-v2-offline
-    role="status"
-    className={cn('shrink-0 inline-flex items-center gap-1.5 min-h-6 max-w-full px-2.5 rounded-full border border-white/40 bw-label-xs normal-case text-white/80 whitespace-nowrap', className)}
-    style={MONO}
-  >
-    <span aria-hidden className="w-1.5 h-1.5 rounded-full shrink-0 bg-white/60" />
-    <span className="truncate">{text}</span>
-  </span>
-);
+/**
+ * Who leads, or "Offline" ("Offline · band via Bluetooth", "Offline · content from 21:40"), in the one place
+ * that is always there: when the signal drops only the words change, and the song under them stays where it is.
+ */
+/** A phone, or the closed Duo, on its side: the song's name and the transport stand beside the music (StageMode's own grid). */
+export const useSideways = () => useMediaQuery('(max-height: 520px) and (min-width: 600px)');
+
+export const LiveStatus: React.FC<{ text: string; offline: boolean; lit: boolean; accent: string; className?: string; room?: string; /** With `room`: its words at the left of it, right after what comes before (else at the right edge). */ start?: boolean; /** Never cut: it wraps. */ whole?: boolean }> = ({ text, offline, lit, accent, className, room, start, whole }) => {
+  // `start`: its words wrap in the room kept for them, so the row they are in never needs another line (iPad, 12-27: "Offline · content from 1:10 AM" moved the song 42 px).
+  const wraps = whole || (!!room && start);
+  const words = (
+    <>
+      <span aria-hidden className="w-2 h-2 rounded-full shrink-0" style={lit && !offline ? { backgroundColor: accent } : { boxShadow: 'inset 0 0 0 1.5px rgba(255,255,255,0.7)' }} />
+      <span className={cn('min-w-0', wraps ? 'text-balance' : 'truncate')}>{text}</span>
+    </>
+  );
+  return (
+    <span data-v2-status {...(offline ? { 'data-v2-offline': '' } : {})} className={cn('min-w-0 max-w-full bw-label-xs text-white/80', !wraps && 'whitespace-nowrap', room ? 'inline-grid items-center' : 'inline-flex items-center gap-1.5', className)} style={MONO}>
+      {room ? (
+        <>
+          {/* As wide as the longest of its words, so nothing wraps when they change; what is said stands at the right edge (`start`: at the left). */}
+          <span className={cn('items-center gap-1.5 [grid-area:1/1]', start ? 'flex w-0 min-w-full' : 'inline-flex min-w-0 max-w-full justify-self-end')}>{words}</span>
+          {/* `start`: as tall too, where even that wraps (200% text), so Play adds no line. */}
+          <span aria-hidden data-room={room} className={cn('invisible pl-3.5 [grid-area:1/1] after:content-[attr(data-room)]', start ? 'text-balance' : 'h-0 overflow-hidden whitespace-nowrap')} />
+        </>
+      ) : (
+        words
+      )}
+    </span>
+  );
+};
+
+/** What is said beside the song's name: "E♭m · 120 BPM", "D (+2) · 120 BPM" in another key for this setlist, "My key D · …" when I moved it. */
+export interface V2Facts {
+  shown: React.ReactNode;
+  said: string;
+  /** "D, 2 semitones up from C": only when the setlist plays it in another key. */
+  setKey?: string | null;
+}
+
+/** What Live says of a song beside its name, on every screen of the stage. `mine`: how far I moved it. */
+/** `count`: "Count-in · 100 BPM", in the tempo's place, for who has a Play (it has one line). */
+export function useSongFacts(song: { ownKey?: string; key?: string; bpm?: number; score?: Parameters<typeof usePagesShown>[0] } | undefined, keyHere: string | null, mine: number, count?: string) {
+  const t = useT();
+  const spoken = useSetKeySpoken();
+  const pagesShown = usePagesShown(song?.score);
+  const shownKey = keyHere ? transposeKey(keyHere, mine) : null;
+  const setKey = song?.ownKey && song.key ? spoken(song.ownKey, song.key) : null;
+  const bpm = count ?? (song?.bpm ? t('{bpm} BPM', { bpm: song.bpm }) : null);
+  // An uploaded page can't follow another key: which one it is printed in, right after the one being played.
+  const printedKey = song?.ownKey ?? keyHere;
+  const pages = pagesShown && printedKey && shownKey && setShift(shownKey, printedKey) ? t('Pages in {key}', { key: drawnKey(printedKey) }) : null;
+  const keySaid = !shownKey ? null : mine ? `${t('My key')} ${spoken(printedKey!, shownKey)}` : (setKey ?? accidentals(shownKey));
+  const facts: V2Facts | null = keySaid || bpm ? {
+    said: [keySaid, pages, bpm].filter(Boolean).join(' · '),
+    setKey,
+    // Each whole, on a second line when one isn't enough (German on a small phone).
+    shown: (
+      <DotLine
+        facts={[
+          shownKey && <React.Fragment key="key">{mine ? `${t('My key')} ` : ''}<KeyTag own={printedKey!} inSet={shownKey} /></React.Fragment>,
+          pages && <AccText key="pages" text={pages} />,
+          bpm,
+        ]}
+      />
+    ),
+  } : null;
+  return { facts, shownKey, printedKey };
+}
 
 export const StageV2Strip: React.FC<{
   songs: StripSong[];
@@ -117,14 +188,26 @@ export const StageV2Strip: React.FC<{
   onOptions?: () => void;
   /** Leave Live: a small X beside Options (audit 12-15 C-11, Exit was only inside the Options sheet). */
   onExit?: () => void;
+  /** The stage manager's own screen goes back to Live, it doesn't leave it: an arrow, in the same place. */
+  exitBack?: string;
+  /** What this screen is or does, in place of who leads (the stage manager: "Cued · not sent"). */
+  status?: StripStatus;
   follow: FollowTempo;
   accent: string;
-  /** Not connected: the pill's words (null online). */
+  /** Not connected: its words, in place of who leads (null online). */
   offline?: string | null;
+  /** The song on screen was removed from the setlist: said in place of who leads, so nothing under it moves. */
+  removed?: boolean;
+  /** This phone leads the band. */
+  leader?: boolean;
+  /** Who leads, when known. */
+  leaderName?: string | null;
+  facts?: V2Facts | null;
   className?: string;
-}> = ({ songs, index, skipped, mode, peekUntil, onStay, onSetlist, onOptions, onExit, follow, accent, offline, className }) => {
+}> = ({ songs, index, skipped, mode, peekUntil, onStay, onSetlist, onOptions, onExit, follow, accent, offline, removed, leader = false, leaderName, facts, exitBack, status, className }) => {
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
+  const sideways = useSideways();
   const line = setlistLine(songs, index, skipped);
   const titleLines = stripTitleLines(useContentWidth(root, !!line));
   if (!line) return null;
@@ -132,7 +215,7 @@ export const StageV2Strip: React.FC<{
   const where = `${pad2(line.position)}/${pad2(line.total)}`;
   return (
     <div ref={root} data-v2-strip className={cn('@container flex flex-col gap-2 shrink-0', className)}>
-      <div className="flex items-center gap-2 min-h-14">
+      <div className={cn('flex gap-2 min-h-14', sideways ? 'items-start' : 'items-center')}>
         {peeking && <PeekRing until={peekUntil!} accent={accent} size={36} />}
         <button
           type="button"
@@ -142,29 +225,26 @@ export const StageV2Strip: React.FC<{
           }}
           aria-label={t('{where} {title}. {next}. Open the setlist', {
             where,
-            title: line.title,
+            title: facts?.setKey ? `${line.title}, ${facts.setKey}` : line.title,
             next: line.next ? t('Next: {title}', { title: line.next.title }) : t('Last song'),
           })}
+          aria-description={facts?.said}
           className="flex-1 min-w-0 min-h-14 flex items-center gap-3 text-left"
         >
           <span className="flex flex-col min-w-0 flex-1">
-            {/* Above the title, like "Looking" (12-14: as a pill beside it, it took half the row
-                and the title broke inside a word on the closed Duo). */}
-            {mode === 'own' && (
-              <span data-v2-strip-own className="bw-label-xs text-white/70" style={MONO}>
-                {t('On your own')}
-              </span>
-            )}
-            {peeking && (
-              <span className="bw-label-xs" style={{ ...MONO, color: accent }}>
-                {t('Looking')} · {where}
-              </span>
-            )}
+            {/* Always here, above the title: a change of leader or of signal never moves the song. */}
+            <LiveStatus
+              text={offline ?? status?.text ?? (peeking ? `${t('Looking')} · ${where}` : removed ? t('Removed from the setlist') : leader ? t('Leading') : mode === 'own' ? t('On your own') : leaderName ? t('Following {name}', { name: leaderName }) : t('Following'))}
+              offline={!!offline}
+              lit={status ? status.lit : leader || mode === 'following' || !mode}
+              accent={accent}
+              whole={sideways || !!status?.elsewhere}
+            />
             {/* The title has priority: up to two lines; in a narrow strip (under 320 px, the
                 closed Duo on its side) the number goes above it so the title gets the width,
                 and a third line (stripTitleLines).
                 Whole words only: a long one makes the type smaller (12-14: "SEPTEMBE / R"). */}
-            <span className="flex items-baseline gap-2 min-w-0 @max-[320px]:flex-col @max-[320px]:items-stretch @max-[320px]:gap-0">
+            <span data-v2-number-title className="flex items-baseline gap-2 min-w-0 @max-[320px]:flex-col @max-[320px]:items-stretch @max-[320px]:gap-0">
               {!peeking && (
                 <span className="bw-num text-[15px] text-white/60 shrink-0" style={MONO}>
                   {where}
@@ -181,13 +261,22 @@ export const StageV2Strip: React.FC<{
             </span>
             {/* Under the title, so the title keeps the whole width. */}
             {!peeking && (
-              <span data-v2-strip-next className="flex items-center gap-1 min-w-0 bw-label-xs text-white/60" style={MONO}>
-                <span className="truncate">{line.next ? `${t('Next')} · ${line.next.title}` : t('Last song')}</span>
-                <ChevronDown className="w-4 h-4 shrink-0" aria-hidden />
+              <span className="flex flex-wrap items-center gap-x-3 min-w-0 bw-label-xs text-white/60" style={MONO}>
+                {facts && (
+                  <span data-v2-strip-facts data-v2-facts className="normal-case text-white min-w-0 max-w-full">
+                    {facts.shown}
+                  </span>
+                )}
+                <span data-v2-strip-next className="flex items-center gap-1 min-w-0 max-w-full">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{line.next ? `${t('Next', { context: 'song' })} · ${line.next.title}` : t('Last song')}</span>
+                  <ChevronDown className="w-4 h-4 shrink-0" aria-hidden />
+                </span>
               </span>
             )}
           </span>
         </button>
+        {/* On its side there is no room beside the title, but plenty under Options. */}
+        <div className={cn('flex items-center gap-2', sideways && 'flex-col')}>
         {peeking && onStay ? (
           <button
             type="button"
@@ -210,18 +299,19 @@ export const StageV2Strip: React.FC<{
               haptic.tap();
               onExit();
             }}
-            aria-label={t('Exit Live')}
+            aria-label={exitBack ?? t('Exit Live')}
             // Not in a narrow strip (under 320 px, the closed Duo on its side): there the title needs the
             // width (CI 12-16: "SUPERSTITIO / N"), and Exit Live stays in Options.
             data-v2-strip-exit
-            className="shrink-0 w-11 h-11 flex items-center justify-center rounded-full border border-white/40 text-white @max-[320px]:hidden"
+            className={cn('shrink-0 w-11 h-11 flex items-center justify-center rounded-full border border-white/40 text-white', !sideways && '@max-[320px]:hidden')}
           >
-            <X className="w-5 h-5" aria-hidden />
+            {exitBack ? <ArrowLeft className="w-5 h-5" aria-hidden /> : <X className="w-5 h-5" aria-hidden />}
           </button>
         )}
+        </div>
       </div>
-      {offline && <OfflinePill text={offline} className="self-start -mt-1" />}
-      <StageV2SectionBar follow={follow} accent={accent} />
+      <span role="status" className="sr-only">{offline ?? ''}</span>
+      {status?.elsewhere ? <div aria-hidden className="h-1" /> : <StageV2SectionBar follow={follow} accent={accent} />}
     </div>
   );
 };
@@ -245,7 +335,7 @@ export const OptionsButton: React.FC<{ onPress: () => void; className?: string }
 };
 
 /** Three sliders (the Options glyph), drawn: no icon of the set fits. */
-const OptionsGlyph = () => (
+export const OptionsGlyph = () => (
   <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
     <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
     <circle cx="16" cy="6" r="2" />
@@ -285,6 +375,9 @@ function useNow(ms: number) {
 
 // ── the transport ─────────────────────────────────────────────────────────
 
+/** The bar's calm buttons (Prev, Next, the stage manager's Stop). */
+export const BAR_SIDE = 'min-h-16 min-w-0 px-3 rounded-[28px] bg-white/10 text-white flex items-center justify-center gap-2 bw-button-sm @min-[440px]:text-[16px] disabled:opacity-40';
+
 /** Prev · state · Next (· Options on wide screens). */
 export const StageV2Transport: React.FC<{
   state: TransportState;
@@ -293,41 +386,80 @@ export const StageV2Transport: React.FC<{
   onPrev: () => void;
   onNext: () => void;
   onPlay: () => void;
-  onStop: () => void;
   /** Rehearsals: Pause; paused, Resume (from `place`) and From the top. */
   onPause?: () => void;
   onResume?: () => void;
   place?: string;
   onFollow: () => void;
   onStayOwn: () => void;
-  /** "Count-in · 100 BPM" under Play. */
+  /** Under Play, when it starts another song than the one on screen: which. */
   playHint?: string;
+  /** Play in one line: "Play", the stage manager's "Play in sync", and all it says out loud. */
+  play?: { label: string; spoken: string };
+  /** Beside the main button: Stop, to hold, for who leads and the stage manager. On a wide bar the four fill it, as wide as each other (the main one never less than its words); whatever it says, what is around it stays where it is. */
+  beside?: React.ReactNode;
+  /** In the place of the song before (the stage manager without sound: Pause stays in reach). */
+  prevAs?: React.ReactNode;
   /** Under Stop / Following: "Band follows", "Track + band". */
-  hint?: string;
+  hint?: React.ReactNode;
+  /** The leader's first name, as in the strip: "Leo leads" under Following. */
+  leaderName?: string | null;
   onOptions?: () => void;
   accent: string;
   className?: string;
   style?: React.CSSProperties;
-}> = ({ state, canPrev, canNext, onPrev, onNext, onPlay, onStop, onPause, onResume, place, onFollow, onStayOwn, playHint, hint, onOptions, accent, className, style }) => {
+}> = ({ state, canPrev, canNext, onPrev, onNext, onPlay, onPause, onResume, place, onFollow, onStayOwn, playHint, play, beside, prevAs, hint, leaderName, onOptions, accent, className, style }) => {
   const t = useT();
-  const side = 'min-h-16 min-w-0 px-3 rounded-[28px] bg-white/10 text-white flex items-center justify-center gap-2 bw-button-sm disabled:opacity-40';
   // Sized by its own width (a pane, a page of the Duo, the Deck), not the window's: under
   // 560 px Prev / Next are icons only (their names stay in aria-label) and the main button
   // gets the room; its hint wraps instead of being cut.
+  // The main button had the keyboard, and now says only what is true (Count-in, Playing): the keyboard goes on to Stop.
+  // (Not after a finger or a mouse: a pedal's key would then stop the song.)
+  const bar = useRef<HTMLDivElement>(null);
+  const keyed = useRef<Element | null>(null);
+  const pointed = useRef(false);
+  useLayoutEffect(() => {
+    if (state.kind !== 'going' || !keyed.current || keyed.current.isConnected) return;
+    if (document.activeElement && document.activeElement !== document.body) keyed.current = null;
+    const stop = bar.current?.querySelector<HTMLButtonElement>('[data-main-room] ~ button:not(:disabled)');
+    if (!keyed.current || !stop) return;
+    keyed.current = null;
+    stop.focus({ preventScroll: true });
+  });
   return (
-    <div data-v2-transport style={style} className={cn('@container shrink-0', className)}>
+    <div
+      ref={bar}
+      data-v2-transport
+      data-with-stop={beside ? '' : undefined}
+      data-paused={state.kind === 'paused' || undefined}
+      style={style}
+      // Over the song: a lit line that reaches under the bar never takes its taps.
+      className={cn('@container relative z-10 shrink-0', className)}
+      onPointerDownCapture={() => {
+        pointed.current = true;
+        keyed.current = null;
+      }}
+      onPointerUpCapture={() => (pointed.current = false)}
+      onFocusCapture={(e) => (keyed.current = !pointed.current && e.target.hasAttribute('data-state') ? e.target : null)}
+      onBlurCapture={() => {
+        keyed.current = null;
+        pointed.current = false;
+      }}
+    >
       <div
         className={cn(
           'grid gap-2 items-stretch',
           // Under 300 px (the closed Duo on its side) Prev / Next are 48 px (still over the 44 px
           // touch target) so the state's words fit: "AGUARDANDO" needed 74 px of 59 (Codex on #585).
           // With Options in the bar, from 380 px (the book pose: "FORTSETZEN" at 200% text).
-          onOptions
+          beside
+            ? cn('grid-cols-[repeat(4,minmax(min-content,1fr))] @min-[440px]:gap-1.5 @max-[440px]:grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] @max-[380px]:grid-cols-[3rem_minmax(0,1fr)_3rem]', onOptions && 'grid-cols-[repeat(4,minmax(min-content,1fr))_auto] @max-[440px]:grid-cols-[3.5rem_minmax(0,1fr)_3.5rem_auto] @max-[380px]:grid-cols-[3rem_minmax(0,1fr)_3rem_auto]', state.kind === 'paused' && '@min-[440px]:items-end')
+            : onOptions
             ? 'grid-cols-[1fr_minmax(0,2fr)_1fr_auto] @max-[560px]:grid-cols-[3.5rem_minmax(0,1fr)_3.5rem_auto] @max-[380px]:grid-cols-[3rem_minmax(0,1fr)_3rem_auto]'
             : 'grid-cols-[1fr_minmax(0,2fr)_1fr] @max-[560px]:grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] @max-[300px]:grid-cols-[3rem_minmax(0,1fr)_3rem]',
         )}
       >
-      <button
+      {prevAs ?? <button
         type="button"
         disabled={!canPrev}
         onClick={() => {
@@ -335,14 +467,16 @@ export const StageV2Transport: React.FC<{
           onPrev();
         }}
         aria-label={t('Previous song')}
-        className={side}
+        className={BAR_SIDE}
       >
         <ChevronLeft className="w-6 h-6 shrink-0" />
         <span className="@max-[560px]:hidden" style={MONO}>
           {t('Prev')}
         </span>
-      </button>
-      <StateButton state={state} onPlay={onPlay} onStop={onStop} onPause={onPause} onResume={onResume} place={place} onFollow={onFollow} onStayOwn={onStayOwn} playHint={playHint} hint={hint} accent={accent} />
+      </button>}
+      <MainCell beside={beside} play={play?.label} pause={!!onPause}>
+      <StateButton state={state} onPlay={onPlay} onPause={onPause} onResume={onResume} place={place} onFollow={onFollow} onStayOwn={onStayOwn} playHint={playHint} play={play} hint={hint} leaderName={leaderName} accent={accent} wrapSub={!!beside} />
+      </MainCell>
       <button
         type="button"
         disabled={!canNext}
@@ -351,7 +485,7 @@ export const StageV2Transport: React.FC<{
           onNext();
         }}
         aria-label={t('Next song')}
-        className={side}
+        className={BAR_SIDE}
       >
         <span className="@max-[560px]:hidden" style={MONO}>
           {t('Next')}
@@ -364,8 +498,47 @@ export const StageV2Transport: React.FC<{
   );
 };
 
+/**
+ * `data-one-row`: large text finds room for "Pause" elsewhere (wholeWords.ts), or Stop went under it as the song started (the Duo as a book).
+ * The main button, and what stands beside it in the same place. `play`: Play's words; they, "Count-in", "Playing" and (in the narrowest) "Pause" are
+ * all there, unseen, under what it says now: it is as wide and as tall for each, so Stop never moves. In the narrowest bars
+ * (the closed Duo on its side) Play's longest word may not fit beside Stop ("SYNCHRON"): Stop is then over it, in each state.
+ */
+const MainCell: React.FC<{ beside?: React.ReactNode; play?: string; pause?: boolean; children: React.ReactNode }> = ({ beside, play, pause, children }) => {
+  const t = useT();
+  if (!beside) return <>{children}</>;
+  const words = 'bw-button-sm @min-[440px]:text-[16px]';
+  return (
+    <div data-one-row className="min-w-0 flex @max-[300px]:flex-wrap-reverse items-stretch gap-2 @min-[440px]:contents">
+      <div data-main-room className="flex-[999_1_0%] min-w-0 @max-[300px]:min-w-min max-w-full grid items-stretch grid-cols-[minmax(min-content,1fr)] @max-[440px]:grid-cols-[minmax(0,1fr)] @max-[300px]:grid-cols-[minmax(min-content,1fr)] [&>*]:[grid-area:1/1]">
+        {children}
+        {play && (
+          <span aria-hidden data-play-room className="invisible min-w-0 flex items-center gap-2 px-3 @max-[300px]:px-2">
+            <Play className="w-6 h-6 shrink-0 @max-[300px]:hidden" />
+            <span data-play-words className={cn(words, '@min-[440px]:whitespace-nowrap')} style={MONO}>{play}</span>
+          </span>
+        )}
+        {pause && (
+          <span aria-hidden data-play-room className="invisible min-w-0 @min-[300px]:hidden flex items-center px-2">
+            <span className={words} style={MONO}>{t('Pause')}</span>
+          </span>
+        )}
+        {[t('Count-in'), t('Playing')].map((x) => (
+          <span key={x} aria-hidden data-play-room className={cn('invisible min-w-0 flex items-center justify-center', SAYS_ONLY)}>
+            <span className={words} style={MONO}>{x}</span>
+          </span>
+        ))}
+      </div>
+      {beside}
+    </div>
+  );
+};
+
+/** What the bar only says has no edge: in a narrow one its words have all the room. */
+const SAYS_ONLY = 'px-3 @max-[440px]:px-0 @max-[300px]:px-0 @max-[440px]:text-center @max-[300px]:hyphens-auto';
+
 /** The switch look on Following / Follow (a picture: the button itself is the switch). */
-const Toggle: React.FC<{ on: boolean; accent: string; className?: string }> = ({ on, accent, className }) => (
+export const Toggle: React.FC<{ on: boolean; accent: string; className?: string }> = ({ on, accent, className }) => (
   <span
     aria-hidden
     className={cn('relative shrink-0 w-11 h-7 rounded-full border-2', className)}
@@ -378,51 +551,83 @@ const Toggle: React.FC<{ on: boolean; accent: string; className?: string }> = ({
 const StateButton: React.FC<{
   state: TransportState;
   onPlay: () => void;
-  onStop: () => void;
   onPause?: () => void;
   onResume?: () => void;
   place?: string;
   onFollow: () => void;
   onStayOwn: () => void;
   playHint?: string;
-  hint?: string;
+  play?: { label: string; spoken: string };
+  hint?: React.ReactNode;
+  leaderName?: string | null;
   accent: string;
-}> = ({ state, onPlay, onStop, onPause, onResume, place, onFollow, onStayOwn, playHint, hint, accent }) => {
+  /** The second line wraps: its place is only as wide as its neighbours. */
+  wrapSub?: boolean;
+}> = ({ state, onPlay, onPause, onResume, place, onFollow, onStayOwn, playHint, play, hint, leaderName, accent, wrapSub = false }) => {
   const t = useT();
-  const base = 'min-h-16 min-w-0 rounded-[28px] flex items-center justify-center gap-3 @max-[560px]:gap-2 px-3 @max-[300px]:px-2 text-left';
+  const base = 'min-h-16 min-w-0 rounded-[28px] flex items-center justify-center gap-2 px-3 @max-[300px]:px-2 text-left';
   // `wrap`: the main words wrap between words instead of being cut ("WAITIN…" on the closed Duo on
   // its side, "Waiting for lead…" in the book pose); under 300 px the second line goes (the strip
   // above says it already). `subWhole`: Resume, and where it goes on from, never cut.
-  const words = (main: string, sub?: string, color?: string, wrap = false, subWhole = false) => (
+  const words = (main: string, sub?: React.ReactNode, color?: string, wrap = false, subWhole = false) => (
     <span className="flex flex-col min-w-0">
-      <span className={cn('bw-button-sm', wrap || subWhole ? 'whitespace-normal' : 'truncate')} style={{ ...MONO, color }}>
+      {/* `data-play-words`: "Play in sync", whole at the largest text (large-text.css). */}
+      <span data-play-words={wrap && state.kind === 'play' ? '' : undefined} className={cn('bw-button-sm @min-[440px]:text-[16px]', wrap || subWhole ? 'whitespace-normal' : 'truncate', wrap && state.kind === 'play' && '@min-[440px]:whitespace-nowrap')} style={{ ...MONO, color }}>
         {main}
       </span>
       {sub && (
-        <span className={cn('bw-label-xs opacity-70', subWhole ? 'whitespace-normal' : 'truncate @max-[560px]:whitespace-normal', wrap && '@max-[300px]:hidden')} style={MONO}>
+        <span className={cn('bw-label-xs @min-[440px]:text-[14px] opacity-70', subWhole || wrapSub ? 'whitespace-normal' : 'truncate @max-[560px]:whitespace-normal', wrap && '@max-[300px]:hidden')} style={MONO}>
           {sub}
         </span>
       )}
     </span>
   );
-  const press = (fn: () => void) => () => {
+  // Following, Follow and Back share one place, and Back turns into Following by itself: the second tap of a double one, or
+  // one a moment late, never puts anyone on their own. (Play and Stop have their own rule, StageMode: at a gig Stop always answers.)
+  const noStray = useNoStrayTaps(['following', 'follow', 'back', 'alone'].includes(state.kind) ? state.kind : 'leads');
+  const press = (fn: () => void) => (e: React.MouseEvent) => {
+    noStray(e);
+    if (e.defaultPrevented) return;
     haptic.tap();
     fn();
   };
+  const start = { className: 'text-black', style: { backgroundColor: accent } };
   switch (state.kind) {
-    case 'play':
+    case 'loading':
       return (
-        <button type="button" data-state="play" onClick={press(onPlay)} aria-label={t('Play: count in the band, then the song starts')} className={cn(base, 'text-black')} style={{ backgroundColor: accent }}>
-          {/* Under 300 px (the closed Duo on its side) the words get the room; the name stays in aria-label. */}
-          <Play className="w-6 h-6 shrink-0 @max-[300px]:hidden" />
-          {words(t('Play', { context: 'live' }), playHint)}
+        <button type="button" data-state="loading" aria-busy onClick={() => {}} className={cn(base, start.className)} style={start.style}>
+          <Loader2 className="w-6 h-6 shrink-0 animate-spin" aria-hidden />
+          {words(t('Loading…'))}
         </button>
       );
-    case 'stop':
+    case 'silent':
       return (
-        <button type="button" data-state="stop" data-count-stop={state.counting ? '' : undefined} onClick={press(onStop)} aria-label={state.counting ? t('Stop the count-in') : t('Stop the song for everyone')} className={cn(base, 'bg-white text-black')}>
-          <Square className="w-5 h-5 shrink-0 @max-[300px]:hidden" />
-          {words(t('Stop'), state.counting ? t('Count-in') : hint)}
+        <button type="button" data-state="silent" onClick={press(onPlay)} disabled={state.weak} aria-busy={state.going || undefined} className={cn(base, 'disabled:opacity-40', start.className)} style={start.style}>
+          {state.going ? <Loader2 className="w-6 h-6 shrink-0 animate-spin @max-[560px]:hidden" aria-hidden /> : <Play className="w-6 h-6 shrink-0 @max-[560px]:hidden" aria-hidden />}
+          {words(t('Back in sync'), undefined, undefined, true)}
+        </button>
+      );
+    case 'inSync':
+      return (
+        <span role="status" data-state="inSync" className={cn(base, 'text-white', SAYS_ONLY)}>
+          <Check className="w-6 h-6 shrink-0" aria-hidden />
+          {words(t('In sync'), undefined, undefined, true)}
+        </span>
+      );
+    case 'going':
+      // Stop is the button, in its own place; here only what is true.
+      return (
+        <span role="status" data-state="going" className={cn(base, 'text-white', SAYS_ONLY)}>
+          {words(state.counting ? t('Count-in') : t('Playing'), state.counting ? undefined : hint, undefined, true)}
+        </span>
+      );
+    case 'play':
+      return (
+        <button type="button" data-state="play" onClick={press(onPlay)} aria-label={play?.spoken ?? t('Play: count in the band, then the song starts')} className={cn(base, start.className)} style={start.style}>
+          {/* Under 300 px (the closed Duo on its side) the words get the room; the name stays in aria-label. */}
+          <Play className="w-6 h-6 shrink-0 @max-[300px]:hidden" />
+          {/* In a narrow bar it wraps at the dot: never "120" on one line and "BPM" on the next. */}
+          {words(play?.label ?? t('Play', { context: 'live' }), playHint?.replace(' BPM', '\u00a0BPM'), undefined, !!play)}
         </button>
       );
     case 'pause':
@@ -437,28 +642,28 @@ const StateButton: React.FC<{
         // Side by side where Resume's longest word fits whole (its min-content width, also at 200%
         // text); else From the top goes over it (the book pose, where Options takes room too:
         // "RES…"): Resume stays where Pause was, so a second tap never starts the song again.
-        // Under 300 px (the closed Duo on its side) it has its own row over them all, and a word
-        // too long for the room (200% text) breaks with a hyphen.
-        <div className="flex flex-wrap-reverse items-stretch gap-2 min-w-0 @max-[300px]:contents">
+        // Under 300 px (the closed Duo on its side) a word too long for the room (200% text) breaks
+        // with a hyphen; in a narrow bar at large text Stop, off, leaves its room (large-text.css).
+        <div className="flex flex-wrap-reverse items-stretch gap-2 @max-[300px]:gap-y-0 min-w-0">
           <button
             type="button"
             data-state="paused"
             onClick={press(() => onResume?.())}
             aria-label={place ? t('Resume from {place}, counted in', { place }) : t('Resume')}
-            className={cn(base, 'flex-[999_1_0%] min-w-auto max-w-full py-2 text-black break-words @max-[300px]:hyphens-auto')}
-            style={{ backgroundColor: accent }}
+            className={cn(base, 'flex-[999_1_0%] min-w-auto max-w-full py-2 @min-[440px]:py-0 break-words', start.className)}
+            style={start.style}
           >
             <Play className="w-6 h-6 shrink-0 @max-[560px]:hidden" />
-            {words(t('Resume'), place, undefined, false, true)}
+            {words(t('Resume'), place && <NoteText text={place} />, undefined, false, true)}
           </button>
-          <button type="button" data-from-top onClick={press(onPlay)} className="flex-[1_1_7rem] @max-[560px]:flex-[1_1_5rem] max-w-full min-h-12 @max-[300px]:order-first @max-[300px]:col-span-full px-3 @max-[560px]:px-2 rounded-[28px] border border-white/40 text-white bw-label-xs text-center" style={MONO}>
+          <button type="button" data-from-top onClick={press(onPlay)} className="flex-[1_1_7rem] @max-[560px]:flex-[1_1_5rem] max-w-full min-h-12 px-3 @max-[560px]:px-2 rounded-[28px] border border-white/40 text-white bw-label-xs @min-[440px]:text-[14px] text-center" style={MONO}>
             {t('From the top')}
           </button>
         </div>
       );
     case 'leading':
       return (
-        <div data-state="leading" role="status" className={cn(base, 'border-2 text-white')} style={{ borderColor: `${accent}80` }}>
+        <div data-state="leading" role="status" className={cn(base, 'text-white')}>
           {words(t('Leading'), hint ?? t('The band follows you'), accent)}
         </div>
       );
@@ -475,13 +680,13 @@ const StateButton: React.FC<{
           style={{ borderColor: `${accent}99` }}
         >
           <Toggle on accent={accent} className="@max-[560px]:hidden" />
-          {words(t('Following'), hint ?? t('The leader leads'), accent)}
+          {words(t('Following'), hint ?? (leaderName ? t('{name} leads', { name: leaderName }) : t('The leader leads')), accent)}
         </button>
       );
     case 'alone':
-      // No leader on the channel or linked: nothing is followed, Prev / Next move this phone.
+      // No leader on the channel or linked: nothing is followed, Prev / Next move this phone. A fact: no outline, it isn't a button.
       return (
-        <div data-state="alone" role="status" className={cn(base, 'border-2 border-white/40 text-white')}>
+        <div data-state="alone" role="status" className={cn(base, 'text-white')}>
           {words(t('Waiting for leader'), t('On your own'), undefined, true)}
         </div>
       );
@@ -508,7 +713,7 @@ const StateButton: React.FC<{
   }
 };
 
-const BackNow: React.FC<{ until: number; onFollow: () => void; accent: string }> = ({ until, onFollow, accent }) => {
+const BackNow: React.FC<{ until: number; onFollow: (e: React.MouseEvent) => void; accent: string }> = ({ until, onFollow, accent }) => {
   const t = useT();
   const now = useNow(250);
   const seconds = peekSecondsLeft({ mode: 'peeking', until }, now);
@@ -545,10 +750,10 @@ export interface OptionsSheetProps {
   onClose: () => void;
   /** My notes' switch and buttons (inside the song's PersonalLayerScope). */
   notes?: React.ReactNode;
-  /** The stage manager's "Play audio here" while this device isn't playing. */
+  /** The stage manager's row, off or on: always the first thing, for the one who needs it (Dec 27; it was the last of a long list). */
   regia?: React.ReactNode;
-  /** The Regia is on: its row (full screen, Turn off) opens the sheet, seen without scrolling (gate 2). */
-  regiaFirst?: boolean;
+  /** The views are in sight on the screen itself (the stage manager's, on a tablet and a computer). */
+  viewsOut?: boolean;
   /** The leader's Hold / Tap tempo while the song runs. */
   leaderTools?: React.ReactNode;
   song: SongContent;
@@ -557,10 +762,12 @@ export interface OptionsSheetProps {
   /** Big chords is offered when the song has chords to follow. */
   bigChords: boolean;
   size: { value: number; min: boolean; max: boolean; step: (d: 1 | -1) => void };
-  transpose?: { semitones: number; set: (n: number) => void; label: string | null } | null;
+  transpose?: { semitones: number; set: (n: number) => void; label: string | null; /** How far that key is from the song's own. */ by: number } | null;
   follow: FollowTempo;
   /** "Internet", "Bluetooth": what links this phone to the band now. */
   connection: { internet: boolean; bluetooth: boolean };
+  /** What is wrong with the link to the band, whole, with its button. */
+  connectionSays?: React.ReactNode;
   /** Rehearsal tools: the click and the count-in options. */
   onClick?: (() => void) | null;
   onCountIn?: (() => void) | null;
@@ -569,22 +776,57 @@ export interface OptionsSheetProps {
   /** Live v2 (S3), admins: the order played ("Chorus · Verse · Chorus"), and the sheet that changes it. */
   arrangement?: { words: string; open: () => void } | null;
   onExit: () => void;
+  /** "Back to Live", from the stage manager's own screen. */
+  exitLabel?: string;
   accent: string;
 }
+
+/** A row of Options. */
+export const OPTIONS_ROW = 'w-full flex items-center justify-between gap-3 min-h-14 border-b border-white/10 text-left';
+/** …its name, and the line under it. */
+export const OptionsWords: React.FC<{ name: string; says?: React.ReactNode }> = ({ name, says }) => (
+  <span className="flex flex-col min-w-0">
+    <span className="bw-body">{name}</span>
+    {says && (
+      <span className="bw-label-xs text-white/60" style={MONO}>
+        {says}
+      </span>
+    )}
+  </span>
+);
+
+/** A row of Options that is all switch, for a tap in the dark. */
+export const OptionsSwitch: React.FC<{ on: boolean; onChange: () => void; name: string; says?: React.ReactNode; label?: string; accent: string }> = ({ on, onChange, name, says, label, accent }) => (
+  <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={onChange} className={OPTIONS_ROW}>
+    <OptionsWords name={name} says={says} />
+    <Toggle on={on} accent={accent} />
+  </button>
+);
 
 export const StageV2Options: React.FC<OptionsSheetProps> = (p) => {
   const t = useT();
   const [anticipation, setAnticipation] = useChordAnticipation();
   const [simple, setSimple] = useSimplifiedChords();
+  // A PDF or photos: the letters are the paper's, so what changes is the page.
+  const { paper, ...page } = useReadSize(p.song, p.view, p.size);
+  const pageSize = usePageSize(paper);
+  const darkPages = useDarkPages();
   const views: V2View[] = [...availableViews(p.song), ...(p.bigChords ? (['big'] as const) : [])];
   const viewLabel = (v: V2View) => (v === 'big' ? t('Big chords') : songViewLabel(v, t));
-  const row = 'flex items-center justify-between gap-3 min-h-14 border-b border-white/10';
+  const row = OPTIONS_ROW;
   const round = 'w-14 h-14 flex items-center justify-center rounded-full bg-white/10 text-white disabled:opacity-30';
   const regiaBlock = p.regia ? (
-    <div data-v2-options-regia className="py-2 border-b border-white/10">
+    <div data-v2-options-regia className="flex flex-col">
       {p.regia}
     </div>
   ) : null;
+  // On its side the sheet is some 150 px of settings: pinned, Exit Live would take half of them. It is the last one there.
+  const sideways = useSideways();
+  const exit = (
+    <button type="button" onClick={p.onExit} className="w-full min-h-14 rounded-[20px] border border-white/40 text-white bw-button-sm" style={MONO}>
+      {p.exitLabel ?? t('Exit Live')}
+    </button>
+  );
   // Built on BwSheet (Part U's shared sheet family can restyle it later).
   return (
     <BwSheet
@@ -593,16 +835,12 @@ export const StageV2Options: React.FC<OptionsSheetProps> = (p) => {
       title={t('Options')}
       tone="dark"
       zIndex={140}
-      footer={
-        <button type="button" onClick={p.onExit} className="w-full min-h-14 rounded-[20px] border border-white/40 text-white bw-button-sm" style={MONO}>
-          {t('Exit Live')}
-        </button>
-      }
+      footer={sideways ? undefined : exit}
     >
       <div data-v2-options-sheet className="flex flex-col gap-1 text-white">
-        {regiaBlock && p.regiaFirst && regiaBlock}
-        {views.length > 1 && (
-          <div role="radiogroup" aria-label={t('Song view')} className="grid gap-1 p-1 rounded-[20px] bg-white/5" style={{ gridTemplateColumns: `repeat(${views.length}, minmax(0, 1fr))` }}>
+        {regiaBlock}
+        {views.length > 1 && !p.viewsOut && (
+          <div role="radiogroup" aria-label={t('Song view')} data-v2-views className="flex flex-wrap gap-1 p-1 rounded-[20px] bg-white/5">
             {views.map((v) => (
               <button
                 key={v}
@@ -613,7 +851,8 @@ export const StageV2Options: React.FC<OptionsSheetProps> = (p) => {
                   haptic.tap();
                   p.onView(v);
                 }}
-                className={cn('min-h-14 rounded-[16px] bw-label-xs px-1', p.view === v ? 'bg-white text-black' : 'text-white/70')}
+                // The same width each, never narrower than its longest word ("AKKORDCHART" on a 320 px phone): then the last ones go on a second row.
+                className={cn('flex-1 basis-0 min-w-min min-h-14 rounded-[16px] bw-label-xs px-1', p.view === v ? 'bg-white text-black' : 'text-white/70')}
                 style={MONO}
               >
                 {viewLabel(v)}
@@ -621,7 +860,31 @@ export const StageV2Options: React.FC<OptionsSheetProps> = (p) => {
             ))}
           </div>
         )}
-        <div className={row}>
+        {paper ? (
+          <>
+            <div data-step-row className={row}>
+              <span className="flex flex-col min-w-0">
+                <span className="bw-body">{t('Page size')}</span>
+                <span className="bw-label-xs text-white/60" style={MONO}>
+                  {t('Or two fingers on the page')}
+                </span>
+              </span>
+              <span className="flex items-center gap-3">
+                <button type="button" disabled={page.min} onClick={() => page.step(-1)} aria-label={t('Smaller page')} className={round}>
+                  <Minus className="w-5 h-5" />
+                </button>
+                <span className="bw-num min-w-12 text-center" aria-live="polite" style={MONO}>
+                  {Math.round(pageSize * 100)}%
+                </span>
+                <button type="button" disabled={page.max} onClick={() => page.step(1)} aria-label={t('Bigger page')} className={round}>
+                  <Plus className="w-5 h-5" />
+                </button>
+              </span>
+            </div>
+            <OptionsSwitch on={darkPages} onChange={() => keepDarkPages(!darkPages)} name={t('Dark pages')} says={t('White on black, for the stage')} accent={p.accent} />
+          </>
+        ) : (
+        <div data-step-row className={row}>
           <span className="bw-body">{t('Text size')}</span>
           <span className="flex items-center gap-3">
             <button type="button" disabled={p.size.min} onClick={() => p.size.step(-1)} aria-label={t('Smaller text')} className={round}>
@@ -635,15 +898,21 @@ export const StageV2Options: React.FC<OptionsSheetProps> = (p) => {
             </button>
           </span>
         </div>
+        )}
         {p.transpose && (
-          <div className={row}>
-            <span className="bw-body">{t('Transpose')}</span>
+          <div data-step-row className={row}>
+            <span className="flex flex-col min-w-0">
+              <span className="bw-body">{t('My key')}</span>
+              <span className="bw-label-xs text-white/60" style={MONO}>
+                {t('Only for you')}
+              </span>
+            </span>
             <span className="flex items-center gap-3">
               <button type="button" onClick={() => p.transpose!.set(p.transpose!.semitones - 1)} aria-label={t('Down a semitone')} className={round}>
                 <Minus className="w-5 h-5" />
               </button>
               <span className="bw-num min-w-12 text-center" style={MONO}>
-                <AccText text={[p.transpose.label, p.transpose.semitones > 0 ? `+${p.transpose.semitones}` : String(p.transpose.semitones)].filter(Boolean).join(' · ')} />
+                <AccText text={[p.transpose.label, semitoneLabel(p.transpose.by)].filter(Boolean).join(' ')} />
               </span>
               <button type="button" onClick={() => p.transpose!.set(p.transpose!.semitones + 1)} aria-label={t('Up a semitone')} className={round}>
                 <Plus className="w-5 h-5" />
@@ -652,11 +921,11 @@ export const StageV2Options: React.FC<OptionsSheetProps> = (p) => {
           </div>
         )}
         {p.arrangement && (
-          <button type="button" onClick={p.arrangement.open} className={cn(row, 'text-left')}>
+          <button type="button" onClick={p.arrangement.open} className={row}>
             <span className="flex flex-col min-w-0">
               <span className="bw-body">{t('Arrangement')}</span>
               <span className="bw-label-xs text-white/60 truncate" style={MONO}>
-                {p.arrangement.words}
+                <NoteText text={p.arrangement.words} />
               </span>
             </span>
             <ChevronRight className="w-5 h-5 shrink-0 text-white/60" />
@@ -664,21 +933,13 @@ export const StageV2Options: React.FC<OptionsSheetProps> = (p) => {
         )}
         {p.follow.v2 && p.follow.canFollow && (
           <>
-            <button type="button" role="switch" aria-checked={p.follow.on} onClick={() => p.follow.setOn(!p.follow.on)} className={cn(row, 'text-left')}>
-              <span className="flex flex-col">
-                <span className="bw-body">{t('Moving highlight')}</span>
-                <span className="bw-label-xs text-white/60" style={MONO}>
-                  {t('Lights up the chord to play now')}
-                </span>
-              </span>
-              <Toggle on={p.follow.on} accent={p.accent} />
-            </button>
-            <div className={row}>
+            <OptionsSwitch on={p.follow.on} onChange={() => p.follow.setOn(!p.follow.on)} name={t('Moving highlight')} says={t('Lights up the chord to play now')} accent={p.accent} />
+            <div data-step-row className={row}>
               <span className="bw-body">{t('Show the next chord')}</span>
               <span role="radiogroup" aria-label={t('Show the next chord')} className="flex gap-1 p-1 rounded-full bg-white/5">
                 {(
                   [
-                    ['off', t('Off')],
+                    ['off', t('Off', { context: 'choice' })],
                     ['half', t('½ beat')],
                     ['one', t('1 beat')],
                   ] as const
@@ -697,26 +958,19 @@ export const StageV2Options: React.FC<OptionsSheetProps> = (p) => {
                 ))}
               </span>
             </div>
-            <button type="button" role="switch" aria-checked={simple} onClick={() => setSimple(!simple)} className={cn(row, 'text-left')}>
-              <span className="flex flex-col">
-                <span className="bw-body">{t('Simplified chords')}</span>
-                <span className="bw-label-xs text-white/60" style={MONO}>
-                  {t('Hides passing chords, a beat or shorter')}
-                </span>
-              </span>
-              <Toggle on={simple} accent={p.accent} />
-            </button>
+            <OptionsSwitch on={simple} onChange={() => setSimple(!simple)} name={t('Simplified chords')} says={t('Hides passing chords, a beat or shorter')} accent={p.accent} />
           </>
         )}
-        <div className={row}>
+        <div data-step-row className={row}>
           <span className="bw-body">{t('Connection')}</span>
-          <span className="flex gap-2 bw-label-xs" style={MONO}>
+          <span className="flex flex-wrap justify-end gap-2 bw-label-xs" style={MONO}>
             <Dot on={p.connection.internet} accent={p.accent} label={t('Internet')} />
             <Dot on={p.connection.bluetooth} accent={p.accent} label={t('Bluetooth')} />
           </span>
         </div>
+        {p.connectionSays}
         {(p.onClick || p.onCountIn) && (
-          <div className={row}>
+          <div data-step-row className={row}>
             <span className="bw-label-xs text-white/60" style={MONO}>
               {t('For rehearsals')}
             </span>
@@ -740,13 +994,10 @@ export const StageV2Options: React.FC<OptionsSheetProps> = (p) => {
             {p.notes}
           </div>
         )}
-        {regiaBlock && !p.regiaFirst && regiaBlock}
         {p.full && (
-          <button type="button" role="switch" aria-checked={p.full.on} onClick={p.full.toggle} className={cn(row, 'text-left')}>
-            <span className="bw-body">{t('Full screen')}</span>
-            <Toggle on={p.full.on} accent={p.accent} />
-          </button>
+          <OptionsSwitch on={p.full.on} onChange={p.full.toggle} name={t('Full screen')} accent={p.accent} />
         )}
+        {sideways && <div className="pt-3">{exit}</div>}
       </div>
     </BwSheet>
   );
@@ -758,7 +1009,7 @@ const Dot: React.FC<{ on: boolean; accent: string; label: string }> = ({ on, acc
   <span className={cn('inline-flex items-center gap-1.5 min-h-9 px-3 rounded-full border', on ? 'text-white' : 'text-white/40 border-white/20')} style={on ? { borderColor: `${accent}80` } : undefined}>
     <span aria-hidden className="w-2 h-2 rounded-full" style={{ backgroundColor: on ? accent : 'rgba(255,255,255,0.3)' }} />
     {label}
-    <span className="sr-only">{on ? ` · ${t('On')}` : ` · ${t('Off')}`}</span>
+    <span className="sr-only">{on ? ` · ${t('On', { context: 'connection' })}` : ` · ${t('Off', { context: 'connection' })}`}</span>
   </span>
   );
 };

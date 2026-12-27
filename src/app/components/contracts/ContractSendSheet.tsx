@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Eye, Link, Mail, MessageCircle, Send } from '@/app/components/icons';
 import { BwSheet } from '@/app/components/bw/Screen';
+import { BottomAction } from '@/app/components/bw/BottomAction';
 import { PillButton, PillField, FormError } from '@/app/components/bw/Form';
 import { SendChannels, type SendChannel } from '@/app/components/bw/SendChannels';
 import { DocLanguagePicker } from '@/app/components/bw/DocLanguagePicker';
@@ -16,9 +17,9 @@ import { buildLinkMessage, buildSendMessage, contractFileName, isRider, isValidE
 
 /**
  * 12-20 #167: a contract (or rider) goes out like a quote. The send screen
- * opens on the ways to send it (Email first, Copy link, WhatsApp), the
- * preview of the PDF under them, the client's language and the message
- * below. Only Email needs the client's address: WhatsApp and Copy link
+ * opens with Send at its bottom (by email, to the client: as in Final balance) and
+ * the other ways in the page (Copy link, WhatsApp), the preview of the PDF
+ * under them, the client's language and the message below. Only Email needs the client's address: WhatsApp and Copy link
  * don't ask for it.
  *
  * Same layout and words as the quote's send screen (QuoteShareModal,
@@ -56,6 +57,8 @@ export interface ContractSendSheetProps {
   contractLink?: (contract: Contract, lang: Locale) => Promise<{ data: string | null; error: Error | null }>;
   /** Review M1: BandWith emails the client the link (the address saved on the contract first). */
   emailContract?: (contract: Contract, to: string, lang: Locale) => Promise<{ ok: boolean; code?: string; marked?: boolean }>;
+  /** 2.0: the client accepted another price than the contract says. */
+  accepted?: React.ReactNode;
   /** Dec 22: fee, date and venue as the document says them, over the ways to send it. */
   gets?: string;
   /** What its gig says now and the document doesn't. */
@@ -95,7 +98,7 @@ const canShareFiles = (): boolean => {
   }
 };
 
-export const ContractSendSheet: React.FC<ContractSendSheetProps> = ({ contract, bandName, onClose, makePdf, checkSend, markSent, onCopyRiderLink, contractLink, emailContract, emailedAndMarked, gets, changed, onSeeChanges }) => {
+export const ContractSendSheet: React.FC<ContractSendSheetProps> = ({ contract, bandName, onClose, makePdf, checkSend, markSent, onCopyRiderLink, contractLink, emailContract, emailedAndMarked, gets, changed, accepted, onSeeChanges }) => {
   const t = useT();
   const [email, setEmail] = useState('');
   const [lang, setLang] = useState<Locale>('en');
@@ -387,15 +390,14 @@ export const ContractSendSheet: React.FC<ContractSendSheetProps> = ({ contract, 
     setBusy(null);
   };
 
+  /** The other ways to send it; the email is the button at the bottom. */
   const channels: SendChannel[] = contract && byLink
     ? [
-        { id: 'email', label: t('Email'), icon: <Mail className="w-[18px] h-[18px]" />, onClick: () => void sendLink('email'), loading: busy === 'email', disabled: !!busy && busy !== 'email' },
         { id: 'link', label: t('Copy link'), icon: <Link className="w-[18px] h-[18px]" />, onClick: () => void sendLink('copy'), loading: busy === 'link', disabled: !!busy && busy !== 'link' },
         { id: 'whatsapp', label: t('WhatsApp'), icon: <MessageCircle className="w-[18px] h-[18px]" />, onClick: () => void sendLink('whatsapp'), loading: busy === 'whatsapp', disabled: !!busy && busy !== 'whatsapp' },
       ]
     : contract
     ? [
-        { id: 'email', label: t('Email'), icon: <Mail className="w-[18px] h-[18px]" />, onClick: () => void send('email'), loading: busy === 'email', disabled: !!busy && busy !== 'email' },
         ...(isRider(contract) && onCopyRiderLink
           ? [{
               id: 'link',
@@ -422,21 +424,36 @@ export const ContractSendSheet: React.FC<ContractSendSheetProps> = ({ contract, 
       title={recipient ? t('Send to {name}', { name: recipient }) : t('Send to client')}
       zIndex={120}
       footer={
-        contract && (handedTo || emailedNotMarked) ? (
+        !contract ? undefined : (
           <div className="flex flex-col gap-2">
+            {error && <FormError>{error}</FormError>}
+            {handedTo || emailedNotMarked ? (
+            <>
             <PillButton icon={<Send className="w-[18px] h-[18px]" />} loading={busy === 'confirm'} onClick={confirmSent}>
               {t('Mark as sent')}
             </PillButton>
             <PillButton variant="outline" className="border-sheet-foreground text-sheet-foreground" disabled={!!busy} onClick={close}>
               {emailedNotMarked ? t('Close') : t('Not sent yet')}
             </PillButton>
+            </>
+            ) : (
+              <BottomAction
+                tells
+                words={t('Send')}
+                about={isValidEmail(email) ? t('By email to {name}', { name: email.trim() }) : t('Enter the client email address.')}
+                spoken={t('Send by email')}
+                icon={<Mail />}
+                loading={busy === 'email'}
+                disabled={!online || (!!busy && busy !== 'email')}
+                onClick={() => void (byLink ? sendLink('email') : send('email'))}
+              />
+            )}
           </div>
-        ) : undefined
+        )
       }
     >
       {contract && message && (
         <div className="flex flex-col gap-4" data-testid="contract-send">
-          {error && <FormError>{error}</FormError>}
           {emailedNotMarked ? null : handedTo ? (
             <p className="bw-body-md text-sheet-foreground/85 [overflow-wrap:anywhere]">
               {handedTo === 'email'
@@ -462,9 +479,10 @@ export const ContractSendSheet: React.FC<ContractSendSheetProps> = ({ contract, 
                 <p className="bw-body-md text-sheet-foreground [overflow-wrap:anywhere]" data-testid="send-gets">
                   <span className="sr-only">{`${t('What the client gets')}: `}</span>
                   {gets}
-                  <span className="block bw-body-sm text-sheet-foreground/85">{isValidEmail(email) ? t('Email goes to {email}', { email: email.trim() }) : t('No email yet. A link works too.')}</span>
+                  {!isValidEmail(email) && <span className="block bw-body-sm text-sheet-foreground/85">{t('No email yet. A link works too.')}</span>}
                 </p>
               )}
+              {accepted}
               {!!changed?.length && (
                 <ChangedCard light={false} title={t('This contract doesn’t match its gig.')} lines={changed}>
                   <PillButton size="md" variant="outline" fullWidth={false} className="border-sheet-foreground text-sheet-foreground h-auto min-h-11 py-2 whitespace-normal" onClick={onSeeChanges} disabled={!!busy}>
@@ -477,7 +495,10 @@ export const ContractSendSheet: React.FC<ContractSendSheetProps> = ({ contract, 
                   {t('Sending needs internet: you’re offline. The document stays here, ready to send.')}
                 </p>
               )}
-              <SendChannels label={t('How to send it')} channels={online ? channels : channels.map((c) => ({ ...c, disabled: true }))} />
+              <div className="flex flex-col gap-2">
+                <h3 className="bw-label-sm text-sheet-foreground/70">{t('Other ways')}</h3>
+                <SendChannels label={t('How to send it')} channels={online ? channels : channels.map((c) => ({ ...c, disabled: true }))} />
+              </div>
               <PillButton
                 variant="ghost"
                 className="text-sheet-foreground"
@@ -489,7 +510,6 @@ export const ContractSendSheet: React.FC<ContractSendSheetProps> = ({ contract, 
                 {t('Preview the PDF')}
               </PillButton>
               <PillField
-                tone="sheet"
                 label={t('Client email')}
                 type="email"
                 inputMode="email"
@@ -498,10 +518,10 @@ export const ContractSendSheet: React.FC<ContractSendSheetProps> = ({ contract, 
                 placeholder="events@venue.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                hint={byLink ? t('BandWith emails the client a link to the contract, with the PDF on its page.') : t('Needed for Email only.')}
+                hint={byLink ? t('BandWith emails the client a link to the contract, with the PDF on its page.') : t('Only Send needs an email address.')}
                 error={email.trim() && !isValidEmail(email) ? t('Enter a valid email address.') : null}
               />
-              <DocLanguagePicker tone="sheet" value={lang} onChange={setLang} labelClassName="text-sheet-foreground/70" />
+              <DocLanguagePicker value={lang} onChange={setLang} labelClassName="text-sheet-foreground/70" />
               <div className="flex flex-col gap-1 p-4 rounded-[16px] min-w-0 bg-sheet-foreground/[0.08]">
                 <p className="bw-label-sm text-sheet-foreground/70">{t('Message')}</p>
                 <p className="whitespace-pre-wrap bw-body-md [overflow-wrap:anywhere]" lang={lang}>

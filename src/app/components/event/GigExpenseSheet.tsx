@@ -312,8 +312,8 @@ export const GigExpenseSheet: React.FC<{
         <div className="flex flex-col gap-2">
           {!online && <p className="bw-body-sm text-muted-foreground text-center">{t('Needs internet: you’re offline.')}</p>}
           <SaveStatus save={persist} />
-          <PillButton variant="primary" onClick={save} disabled={total <= 0 || !online || deleting} loading={persist.saving}>
-            {expense ? t('Save') : total > 0 ? t('Add {amount}', { amount: formatMoney(total) }) : t('Add expense')}
+          <PillButton spoken={expense ? undefined : total > 0 ? t('Add {amount}', { amount: formatMoney(total) }) : t('Add expense')} variant="primary" onClick={save} idle={!!expense && !dirty && !persist.unsettled} disabled={total <= 0 || !online || deleting} loading={persist.saving}>
+            {expense ? t('Save') : t('Add')}
           </PillButton>
           {expense && onDelete && (
             <PillButton
@@ -329,8 +329,8 @@ export const GigExpenseSheet: React.FC<{
         </div>
       }
     >
-      <div className="dark flex flex-col gap-4">
-        <div className="flex flex-wrap gap-2" role="group" aria-label={t('Kind of expense')}>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap gap-x-2 gap-y-4" role="group" aria-label={t('Kind of expense')}>
           {GIG_EXPENSE_CATEGORIES.map((c) => (
             <Selector key={c} size="sm" selected={category === c} onClick={() => pickCategory(c)}>
               {labels[c]}

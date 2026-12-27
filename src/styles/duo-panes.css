@@ -52,17 +52,6 @@
   min-height: 100%;
   padding-right: var(--bw-rail-w);
 }
-/* A top bar that only holds Back: Back sits in the side column, under the
-   clock (Figma "Open · BRAND | Auth / Sign in": Back 36pt at y 80). The top
-   bar keeps its height. */
-[data-bw-two-pane] .bw-auth-trailing .bw-duo-rail-back {
-  position: fixed;
-  z-index: 5;
-  top: calc(var(--safe-top, 0px) + 76px);
-  right: max(0px, calc((var(--bw-rail-w) - 44px) / 2));
-  margin: 0;
-}
-
 /* The menu down the left edge: the docked nav of a landscape tablet or desktop
    (tablet.css), or the Duo's rail when the system column is on the left. The
    leading page's width counts from the window's edge, so whatever is placed on
@@ -157,8 +146,10 @@
    Sheets and pickers open on the trailing page next to their form; when the
    form itself is on the trailing page, it moves to the leading page while the
    picker is open (Figma "Open · New gig / 2 Date & venue | Picker / Date",
-   "Picker / Time", "Songs library | Song picker"). */
-[data-bw-two-pane]:not([data-bw-wide]) body:has(.bw-picker[data-state="open"]) .bw-pane-detail {
+   "Picker / Time", "Songs library | Song picker"). A page with nothing in it
+   (`data-bw-pane-empty`) stays: moved, it would cover the list the picker was
+   opened from. */
+[data-bw-two-pane]:not([data-bw-wide]) body:has(.bw-picker[data-state="open"]) .bw-pane-detail:not([data-bw-pane-empty]) {
   left: 0 !important;
   right: auto !important;
   width: var(--bw-pane-leading-w) !important;
@@ -166,7 +157,7 @@
 }
 /* The leading page starts under the rail when the system column is on the
    left (Duo open, turned the other way): keep the moved page clear of it. */
-[data-bw-two-pane][data-bw-rail-edge="left"]:not([data-bw-wide]) body:has(.bw-picker[data-state="open"]) .bw-pane-detail {
+[data-bw-two-pane][data-bw-rail-edge="left"]:not([data-bw-wide]) body:has(.bw-picker[data-state="open"]) .bw-pane-detail:not([data-bw-pane-empty]) {
   padding-left: var(--bw-rail-w) !important;
 }
 
@@ -241,6 +232,75 @@
 /* Money flow opened: the totals fill the Display, the list starts on the Deck (no row across the fold). */
 [data-bw-posture="tabletop"] .bw-totals-on-display {
   min-height: calc(var(--bw-deck-top, 0px) - var(--safe-top, 0px) - 88px);
+}
+
+/* A quote: its colour, name and price hold the Display and stay, the rows and buttons scroll on the Deck under it,
+   so none is ever cut by the hinge (the list: .bw-expanded-page). Keyboard up: one plain scroll. */
+:root[data-bw-posture="tabletop"]:not([data-keyboard="open"]) .bw-quote-page {
+  scroll-padding-top: calc(var(--bw-deck-top) + 8px);
+}
+:root[data-bw-posture="tabletop"]:not([data-keyboard="open"]) .bw-quote-page > header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: var(--bw-deck-top);
+  /* The band at the hinge: the page's own colour. */
+  border-bottom: calc(var(--bw-deck-top) - var(--bw-display-h)) solid var(--color-background);
+  overflow-y: auto;
+}
+/* Back and More lie over the Display's top, inside the quote's colour: they take no height of their own there. */
+:root[data-bw-posture="tabletop"]:not([data-keyboard="open"]) .bw-quote-page > .bw-quote-top {
+  height: 0;
+  z-index: 21;
+}
+:root[data-bw-posture="tabletop"]:not([data-keyboard="open"]) .bw-quote-page > .bw-quote-top > div {
+  background: inherit;
+}
+:root[data-bw-posture="tabletop"]:not([data-keyboard="open"]) .bw-quote-page > header > div {
+  flex: 1 0 auto;
+  padding-top: calc(var(--wizard-header-pt, max(var(--safe-top), 44px)) + 60px);
+  padding-bottom: 20px;
+}
+/* Back and More are in the rail: the day starts at the top, as on the gig's page. */
+:root[data-bw-rail-host][data-bw-posture="tabletop"]:not([data-keyboard="open"]) .bw-quote-page > header > div {
+  padding-top: calc(var(--wizard-header-pt, max(var(--safe-top), 44px)) + 12px);
+}
+/* Only the day steps aside for the clock: the name, the price and what the client said run the full width. */
+:root[data-bw-rail-host][data-bw-posture="tabletop"] .bw-quote-page > header {
+  padding-inline: 0;
+}
+:root[data-bw-rail-host][data-bw-posture="tabletop"] .bw-quote-page > header > div {
+  margin-inline: auto !important;
+}
+:root[data-bw-rail-host][data-bw-posture="tabletop"][data-bw-status-edge="left"] .bw-quote-page .bw-quote-day {
+  padding-inline-start: max(0px, calc(var(--bw-status-clear-left, 0px) - 1rem));
+}
+/* What the client said, or where the quote is, rests at the Display's foot, over the buttons that answer it. */
+.bw-quote-said {
+  margin-top: auto;
+}
+.bw-quote-said > div > div {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.bw-quote-said .text-muted-foreground {
+  color: inherit;
+}
+:root[data-bw-posture="tabletop"]:not([data-keyboard="open"]) .bw-quote-page > .bw-quote-sheet {
+  margin-top: 0;
+  border-radius: 0;
+}
+
+/* Repertoire on the page of an open book: a little less air over the list, so its first song is on the screen (670 of 669 px). */
+[data-bw-posture="book"]:not([data-bw-wide]) .bw-hub-list:has(> .bw-rep-list) {
+  gap: 8px;
+  padding-top: 4px;
+}
+[data-bw-posture="book"]:not([data-bw-wide]) .bw-rep-list {
+  gap: 8px;
+  padding-top: 0;
 }
 
 /* ── Part U · U1.5 (d) hubs as a book (designs a/19 a/23) ───────────────

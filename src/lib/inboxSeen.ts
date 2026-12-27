@@ -1,4 +1,4 @@
-import { seenAs, type InboxRow, type Seen } from './inboxClear';
+import { atLeast, seenAs, type InboxRow, type Seen } from './inboxClear';
 
 /**
  * The notifications opened or dealt with on this phone that the server may not
@@ -13,9 +13,22 @@ interface Entry {
   at: string;
   /** Asks for an answer? Missing: the row wasn't in the list (opened by its push). */
   asks?: boolean;
+  /** The row can get more news in place: which were seen (heldAt, inboxClear.ts). */
+  held?: string;
   /** Saved: gone once a list asked for later has arrived. */
   saved?: number;
 }
+
+export interface SeenRow {
+  id: string;
+  asks?: boolean;
+  how?: Seen;
+  held?: string;
+}
+
+/** More came into the row after what was seen of it: it is new again. */
+const moreSince = (held: string | undefined, now: string | undefined): boolean =>
+  !!held && !!now && held !== now && Date.parse(now) >= Date.parse(held);
 
 const KEY = 'bw.inboxSeen.';
 const CAP = 300;
@@ -42,7 +55,8 @@ function store(userId: string): void {
   // Over what is there: another tab's taps, not saved yet, stay.
   const all = onDisk(userId);
   for (const [id, e] of entriesOf(userId)) {
-    if (all.get(id)?.how === 'done' && e.how === 'opened') continue; // Answered there.
+    const there = all.get(id);
+    if (there && there.how !== e.how && atLeast(there.how, e.how)) continue; // Opened or answered there.
     if (e.saved !== undefined) all.delete(id);
     else all.set(id, e);
   }
@@ -55,23 +69,23 @@ function store(userId: string): void {
   }
 }
 
-/** Opened, or dealt with: from now on, whatever an older list says. An answer is never taken back by a later look. */
-export function noteSeen(userId: string, rows: readonly { id: string; asks?: boolean }[], how: Seen, at = new Date().toISOString()): void {
+/** Seen, opened or dealt with (`how`, or a row's own): from now on, whatever an older list says. */
+export function noteSeen(userId: string, rows: readonly SeenRow[], every: Seen, at = new Date().toISOString()): void {
   const map = entriesOf(userId);
-  for (const { id, asks } of rows) {
+  for (const { id, asks, how = every, held } of rows) {
     const had = map.get(id);
-    if (had && (had.how === 'done' || had.how === how)) continue;
-    map.set(id, { how, at: had?.at ?? at, ...(asks === undefined ? {} : { asks }) });
+    if (had && atLeast(had.how, how) && !moreSince(had.held, held)) continue;
+    map.set(id, { how, at: had?.at ?? at, ...(asks === undefined ? {} : { asks }), ...(held ? { held } : {}) });
   }
   store(userId);
 }
 
 /** The rows as this phone knows them. */
-export function withSeen<T extends InboxRow>(userId: string, rows: readonly T[]): T[] {
+export function withSeen<T extends InboxRow & { created_at?: string }>(userId: string, rows: readonly T[]): T[] {
   const map = entriesOf(userId);
   return rows.map((n) => {
     const e = map.get(n.id);
-    return e ? seenAs(n, e.how, e.at) : n;
+    return e && !moreSince(e.held, n.created_at) ? seenAs(n, e.how, e.at) : n;
   });
 }
 
@@ -82,12 +96,12 @@ export const seenIds = (userId: string): string[] => [...entriesOf(userId).keys(
 export const unsavedSeen = (userId: string): Array<{ id: string } & Entry> =>
   [...entriesOf(userId)].filter(([, e]) => e.saved === undefined).map(([id, e]) => ({ id, ...e }));
 
-/** These are saved, as `how` (dealt with meanwhile: that still has to go). */
-export function markSaved(userId: string, ids: readonly string[], how: Seen, now = Date.now()): void {
+/** These are saved, as `how` (dealt with meanwhile, or seen again with more in it: that still has to go). */
+export function markSaved(userId: string, ids: readonly string[], how: Seen, held?: string, now = Date.now()): void {
   const map = entriesOf(userId);
   for (const id of ids) {
     const e = map.get(id);
-    if (e && e.how === how) map.set(id, { ...e, saved: now });
+    if (e && e.how === how && e.held === held) map.set(id, { ...e, saved: now });
   }
   store(userId);
 }

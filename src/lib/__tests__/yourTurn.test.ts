@@ -1,14 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { possibleGigs, yourTurn, type YourTurnInput } from '../yourTurn';
+import { mayStillPlay, nextTurnChange, coveredKey, possibleGigs, yourTurn, type YourTurnInput } from '../yourTurn';
+import { groupQuotes, quoteTurn, type QuoteSignals } from '../quoteTurn';
+import type { OwingClient } from '../moneyOverview';
 
 /**
  * Part U (U2.1): Home's "Your turn" merges what waits on the person into one
  * list, answers others wait on first, each with one action.
  */
 const ME = 'u-me';
+const TODAY = '2026-11-28';
 const base = (over: Partial<YourTurnInput> = {}): YourTurnInput => ({
-  today: '2026-11-28',
-  now: new Date('2026-11-28T12:00:00Z'),
+  today: TODAY,
+  now: new Date(2026, 10, 28, 18),
   userId: ME,
   isAdmin: true,
   events: [],
@@ -25,7 +28,27 @@ const gig = (id: string, date: string, extra: Record<string, unknown> = {}) => (
   ...extra,
 });
 
+/** A quote as the Quotes list has it: sent a while ago, for a day to come. */
+type TurnQuote = NonNullable<YourTurnInput['quotes']>[number];
+const quote = (id: string, extra: Partial<TurnQuote> = {}): TurnQuote => ({
+  id, status: 'SENT', clientName: 'Dana Reed', eventName: 'Wedding', eventDate: '2027-06-01', validUntil: '', sentAt: '2026-11-01T10:00:00Z', depositRequired: true, depositPercentage: 30, ...extra,
+});
+
 describe('yourTurn', () => {
+  it('somebody can\'t make a gig, however far off: the admin\'s turn until a sub says yes (journeys, Dec 26)', () => {
+    const lineups = { far: [{ name: 'Me', userId: ME, status: 'confirmed' }, { name: 'Gian Ferro', userId: 'u2', status: 'declined' }, { name: 'Marta Cole', userId: 'u3', status: 'confirmed' }] };
+    const events = [gig('far', '2027-03-23')];
+    const covered = new Set<string>();
+    expect(yourTurn(base({ events, lineups, covered }))).toMatchObject([{ kind: 'out', event: { id: 'far', date: '2027-03-23' }, people: [{ userId: 'u2', name: 'Gian Ferro', me: false }] }]);
+    expect(yourTurn(base({ events, lineups, covered: new Set([coveredKey('far', 'u2')]) }))).toEqual([]);
+    // Not read yet whether there is a sub, or not an admin: nobody is said to be missing.
+    expect(yourTurn(base({ events, lineups }))).toEqual([]);
+    expect(yourTurn(base({ events, lineups, covered, isAdmin: false }))).toEqual([]);
+    // A rehearsal goes on without them; one gone by asks nothing.
+    expect(yourTurn(base({ events: [gig('far', '2027-03-23', { event_type: 'rehearsal' })], lineups, covered }))).toEqual([]);
+    expect(yourTurn(base({ events: [gig('far', '2026-11-02')], lineups, covered }))).toEqual([]);
+  });
+
   it('is empty when nothing waits ("You\'re all caught up")', () => {
     expect(yourTurn(base())).toEqual([]);
   });
@@ -66,7 +89,7 @@ describe('yourTurn', () => {
     expect(possibleGigs([jazz], [{ id: 'q2', status: 'declined' }], TODAY)).toHaveLength(1);
   });
 
-  it('orders kinds: RSVP, hold, payout, vote, proposal, line-up, quote, practise', () => {
+  it('orders kinds: RSVP, hold, vote, proposal, line-up, then what is past (the payout), a client to remind, practise', () => {
     const items = yourTurn(
       base({
         events: [gig('e1', '2026-12-05'), gig('e2', '2026-12-01')],
@@ -83,18 +106,24 @@ describe('yourTurn', () => {
           { id: 'poll1', title: 'Pick a date', status: 'polling', options: [{ has_voted: false, votes: [{ user_id: 'u2' }] }], total_members_count: 5 },
           { id: 'poll2', title: 'Idea', status: 'proposed', created_by: 'u3' },
         ],
-        quotes: [{ id: 'q1', status: 'sent', client_name: 'Sarah & Ben', event_name: 'Wedding', event_date: '2027-06-01', sent_at: '2026-11-24T10:00:00Z' }],
+        quotes: [quote('q1', { clientName: 'Sarah & Ben', sentAt: '2026-11-24T10:00:00Z' })],
         practise: [{ songId: 's1', title: 'Valerie', notes: [1, 2], lastDate: '2026-11-24' }],
       }),
     );
-    expect(items.map((i) => i.kind)).toEqual(['rsvp', 'hold', 'payout', 'vote', 'proposal', 'lineup', 'quote', 'practise']);
+    expect(items.map((i) => i.kind)).toEqual(['rsvp', 'hold', 'vote', 'proposal', 'lineup', 'payout', 'quote', 'practise']);
     const payout = items.find((i) => i.kind === 'payout');
     expect(payout).toMatchObject({ total: 1800, people: 4, title: 'Fall Fest' });
     const lineup = items.find((i) => i.kind === 'lineup');
     expect(lineup).toMatchObject({ pending: ['Marcus'] });
     const vote = items.find((i) => i.kind === 'vote');
     expect(vote).toMatchObject({ voted: 1, invited: 5 });
-    expect(items.find((i) => i.kind === 'quote')).toMatchObject({ days: 4, client: 'Sarah & Ben' });
+    expect(items.find((i) => i.kind === 'quote')).toMatchObject({ turn: { step: 'remind' }, client: 'Sarah & Ben' });
+  });
+
+  it('songs members suggested are one row, for admins only', () => {
+    expect(yourTurn(base({ suggestions: 3 }))).toMatchObject([{ kind: 'suggestions', count: 3 }]);
+    expect(yourTurn(base({ suggestions: 0 }))).toEqual([]);
+    expect(yourTurn(base({ suggestions: 3, isAdmin: false }))).toEqual([]);
   });
 
   it('within a kind, the sooner date first', () => {
@@ -139,7 +168,7 @@ describe('yourTurn', () => {
         events: [gig('e2', '2026-12-01')],
         lineups: { e2: [{ name: 'Marcus', userId: 'u2', status: 'pending' }] },
         polls: [{ id: 'poll2', status: 'proposed', created_by: 'u3' }],
-        quotes: [{ id: 'q1', status: 'sent', sent_at: '2026-11-01T10:00:00Z' }],
+        quotes: [quote('q1')],
       }),
     );
     expect(items).toEqual([]);
@@ -182,12 +211,250 @@ describe('yourTurn', () => {
     expect(items).toEqual([]);
   });
 
-  it('a quote is "no reply" only after 3 quiet days and before its date', () => {
-    const q = (id: string, sent: string, date = '2027-01-01') => ({ id, status: 'sent', sent_at: sent, event_date: date });
-    const items = yourTurn(
-      base({ quotes: [q('fresh', '2026-11-27T10:00:00Z'), q('old', '2026-11-20T10:00:00Z'), q('gone', '2026-11-01T10:00:00Z', '2026-11-10'), { id: 'ok', status: 'accepted', sent_at: '2026-11-01T10:00:00Z' }] }),
-    );
-    expect(items.map((i) => i.id)).toEqual(['quote-old']);
+  // Dec 26: a quote whose gig has another day was "Your turn" in Quotes and nowhere on Home. One rule for both now.
+  describe('quotes: the Quotes list and Home agree', () => {
+    const s0: QuoteSignals = { question: null, replied: false, viewedAt: null, changed: false, newClient: false, linkOff: false, toldAt: '2026-11-27T10:00:00Z', gig: 'none', gigDate: null, depositReceived: null, balanceAsked: false, paid: false };
+    const list = [
+      quote('no_gig', { status: 'ACCEPTED' }),
+      quote('gig_waiting', { status: 'ACCEPTED' }),
+      quote('question', { status: 'NEGOTIATING' }),
+      quote('expired', { validUntil: '2026-11-01' }),
+      quote('new_client'),
+      quote('link_off'),
+      quote('gig_apart'),
+      quote('changed'),
+      quote('balance_due', { status: 'ACCEPTED', eventDate: '2026-11-20' }),
+      // Not the band's turn.
+      quote('draft', { status: 'DRAFT' }),
+      quote('sent'),
+      quote('booked', { status: 'ACCEPTED' }),
+      quote('balance_asked', { status: 'ACCEPTED', eventDate: '2026-11-20' }),
+      quote('past', { eventDate: '2026-01-01' }),
+      quote('declined', { status: 'DECLINED' }),
+    ];
+    const signals: Record<string, QuoteSignals> = {
+      no_gig: s0,
+      gig_waiting: { ...s0, gig: 'pending' },
+      question: { ...s0, question: 'Can you play until midnight?' },
+      expired: s0,
+      new_client: { ...s0, newClient: true },
+      link_off: { ...s0, linkOff: true },
+      gig_apart: { ...s0, gigApart: true },
+      changed: { ...s0, changed: true },
+      balance_due: { ...s0, gig: 'confirmed' },
+      sent: s0,
+      booked: { ...s0, gig: 'confirmed', depositReceived: true },
+      balance_asked: { ...s0, gig: 'confirmed', balanceAsked: true },
+      past: { ...s0, question: 'Hello?' },
+    };
+    const rows = (over: Partial<YourTurnInput> = {}) => yourTurn(base({ quotes: list, quoteSignals: signals, ...over })).filter((i) => i.kind === 'quote');
+
+    it('every state that is the band’s turn there has its row here, and no other', () => {
+      const there = groupQuotes(list, signals, TODAY).find((g) => g.group === 'turn')!.rows.map((r) => r.turn.state).sort();
+      expect(there).toEqual(['balance_due', 'changed', 'expired', 'gig_apart', 'gig_waiting', 'link_off', 'new_client', 'no_gig', 'question']);
+      expect(rows().map((i) => i.turn.state).sort()).toEqual(there);
+      expect(rows().map((i) => i.quoteId).sort()).toEqual(there);
+    });
+
+    it('the same step as its button there; members see none', () => {
+      for (const i of rows()) expect(i.turn).toEqual(quoteTurn(list.find((q) => q.id === i.quoteId)!, signals[i.quoteId], TODAY));
+      expect(rows({ isAdmin: false })).toEqual([]);
+    });
+
+    it('the gig to make first, then the client who asked, what a client can’t answer, the balance', () => {
+expect(rows().map((i) => i.turn.state)).toEqual(['no_gig', 'gig_waiting', 'question', 'expired', 'new_client', 'link_off', 'gig_apart', 'changed', 'balance_due']);
+    });
+
+    it('a client who said nothing for 3 days: the list’s reminder, last; not before, nor once the date is gone', () => {
+      const quiet = [quote('fresh', { sentAt: '2026-11-27T10:00:00Z' }), quote('old', { sentAt: '2026-11-20T10:00:00Z' }), quote('gone', { eventDate: '2026-11-10' })];
+      const got = yourTurn(base({ quotes: quiet }));
+      expect(got).toMatchObject([{ id: 'quote-old', turn: { state: 'sent', step: 'remind' } }]);
+    });
+
+    it('a balance is said once: its quote’s row has the amount, the other clients stay in theirs', () => {
+      const owes = (eventId: string, quoteId: string | null) => ({ eventId, quoteId, client: eventId, title: '', gigDate: '2026-11-20', due: 900, currency: null, dueDate: null, state: 'collect', late: false, since: '2026-11-20', daysLate: 0, asked: false, invoice: null }) as OwingClient;
+      const got = yourTurn(base({ quotes: list, quoteSignals: signals, owing: [owes('g1', 'balance_due'), owes('g2', null)] }));
+      expect(got.find((i) => i.kind === 'quote' && i.quoteId === 'balance_due')).toMatchObject({ owed: { eventId: 'g1', due: 900 } });
+      expect(got.filter((i) => i.kind === 'owing')).toMatchObject([{ client: { eventId: 'g2' }, others: [] }]);
+    });
+
+    it('a price raised after it was paid, the gig played: once too, on its quote’s row', () => {
+      const rest = { eventId: 'g3', quoteId: 'raised', client: 'Rachel Kim', title: '', gigDate: '2026-11-20', due: 150, currency: null, dueDate: null, state: 'collect', rest: true, late: false, since: '2026-11-20', daysLate: 0, asked: false, invoice: null } as unknown as OwingClient;
+      const got = yourTurn(base({
+        quotes: [quote('raised', { status: 'ACCEPTED', eventDate: '2026-11-20' })],
+        quoteSignals: { raised: { ...s0, gig: 'confirmed', paid: true, gap: { owed: 150, unsettled: false } as unknown as QuoteSignals['gap'] } },
+        owing: [rest],
+      }));
+      expect(got).toMatchObject([{ kind: 'quote', turn: { state: 'rest_due', step: 'balance' }, owed: { due: 150 } }]);
+    });
+
+    // Dec 26: a band that never marked a gig as paid had a row for each on Home, above the dates to answer.
+    describe('a band with years of quotes', () => {
+      const ago = (n: number) => new Date(Date.UTC(2026, 10, 28 - n)).toISOString().slice(0, 10);
+      const played = Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, on: ago(1 + i * 5) }));
+      const due = (id: string, on: string, amount: number, eventId = `e-${id}`) => ({ eventId, quoteId: id, client: id, title: '', gigDate: on, due: amount, currency: null, dueDate: null, state: 'collect', late: false, since: on, daysLate: 0, asked: false, invoice: null }) as OwingClient;
+      const money = played.map((p, i) => due(p.id, p.on, 100 + i)).reverse();
+      const years = (over: Partial<YourTurnInput> = {}) =>
+        yourTurn(base({
+          quotes: played.map((p) => quote(p.id, { status: 'ACCEPTED', eventDate: p.on })),
+          quoteSignals: Object.fromEntries(played.map((p) => [p.id, { ...s0, gig: 'confirmed' as const, gigDate: p.on }])),
+          owing: money,
+          ...over,
+        }));
+      const sum = (cs: (OwingClient | null)[]) => cs.reduce((n, c) => n + (c?.due ?? 0), 0);
+
+      it('thirty gigs never marked paid: the three newest have their row, the others are the clients’ one, and no money is left out', () => {
+        const got = years();
+        expect(got.map((i) => i.id)).toEqual(['quote-p0', 'quote-p1', 'quote-p2', 'owing-client']);
+        const rows = got.flatMap((i) => (i.kind === 'quote' ? [i.owed] : []));
+        const [owing] = got.flatMap((i) => (i.kind === 'owing' ? [i] : []));
+        // The longest waiting speaks for them, as in Money.
+        expect(owing).toMatchObject({ client: { client: 'p29' }, others: { length: 26 } });
+        expect(sum([...rows, owing.client, ...owing.others])).toBe(sum(money));
+      });
+
+      it('none in the last 60 days: only the clients’ row, with all of them', () => {
+        const old = played.filter((p) => p.on < ago(60));
+        const got = years({ quotes: old.map((p) => quote(p.id, { status: 'ACCEPTED', eventDate: p.on })), owing: money.filter((c) => old.some((p) => p.id === c.quoteId)) });
+        expect(got).toMatchObject([{ kind: 'owing', others: { length: old.length - 1 } }]);
+      });
+
+      it('two gigs of one quote: the one on its row is not said twice, the other is not lost', () => {
+        const got = years({ quotes: [quote('p0', { status: 'ACCEPTED', eventDate: ago(1), convertedToEventId: 'e2' })], owing: [due('p0', ago(8), 700, 'e1'), due('p0', ago(1), 900, 'e2')] });
+        expect(got).toMatchObject([{ kind: 'quote', owed: { eventId: 'e2', due: 900 } }, { kind: 'owing', client: { eventId: 'e1', due: 700 }, others: [] }]);
+      });
+
+      it('a price to settle keeps its row: what is due on it isn’t known, so the clients’ one can’t count it', () => {
+        const got = years({ quoteSignals: { ...Object.fromEntries(played.map((p) => [p.id, { ...s0, gig: 'confirmed' as const, gigDate: p.on }])), p9: { ...s0, gig: 'confirmed', gigDate: ago(46), paid: true, gap: { owed: 0, unsettled: true } as unknown as QuoteSignals['gap'] } }, owing: money.filter((c) => c.quoteId !== 'p9') });
+        expect(got.map((i) => i.id)).toEqual(['quote-p0', 'quote-p1', 'quote-p9', 'owing-client']);
+      });
+
+      const gigsOf = (over: Record<string, Partial<QuoteSignals>>) => Object.fromEntries(played.map((p) => [p.id, { ...s0, gig: 'confirmed' as const, gigDate: p.on, ...over[p.id] }]));
+      const toSettle = { paid: true, gap: { owed: 0, unsettled: true } as unknown as QuoteSignals['gap'] };
+
+      it('more than three to settle: the clients’ row says how many more, the old ones too; with no client in it they keep their own', () => {
+        const some = ['p1', 'p2', 'p3', 'p4', 'p20'];
+        const over = Object.fromEntries(some.map((id) => [id, toSettle]));
+        const got = years({ quoteSignals: gigsOf(over), owing: money.filter((c) => !some.includes(c.quoteId!)) });
+        expect(got.map((i) => i.id)).toEqual(['quote-p1', 'quote-p2', 'quote-p3', 'owing-client']);
+        expect(got[3]).toMatchObject({ unsettled: 2 });
+        const alone = years({ quotes: ['p1', 'p2', 'p3', 'p4'].map((id) => quote(id, { status: 'ACCEPTED', eventDate: played.find((p) => p.id === id)!.on })), quoteSignals: gigsOf(over), owing: [] });
+        expect(alone.map((i) => i.id)).toEqual(['quote-p1', 'quote-p2', 'quote-p3', 'quote-p4']);
+      });
+
+      it('the clients’ row comes right after the balances, and before all that is past when somebody is late', () => {
+        const payouts = [1, 9, 40].map((n) => ({ eventId: `pay${n}`, title: 'Fall Fest', date: ago(n), total: 400, payouts: [1] }));
+        expect(years({ payouts }).map((i) => i.id)).toEqual(['payout-pay1', 'quote-p0', 'quote-p1', 'payout-pay9', 'quote-p2', 'owing-client', 'payout-pay40']);
+        const late = [...money, { ...due('someone', ago(50), 80), state: 'late', late: true, daysLate: 20, dueDate: ago(20), since: ago(20), asked: true } as OwingClient];
+        expect(years({ payouts, owing: late, events: [gig('today', TODAY)], lineups: { today: [{ name: 'Me', userId: ME, status: 'pending' }] } }).map((i) => i.id).slice(0, 3)).toEqual(['rsvp-today', 'owing-client', 'payout-pay1']);
+      });
+
+      it('no balance of its own: the clients’ row is the first of what is past, not behind newer pay', () => {
+        const payouts = [3, 4, 5, 6, 7].map((n) => ({ eventId: `pay${n}`, title: 'Fall Fest', date: ago(n), total: 100, payouts: [1] }));
+        const got = yourTurn(base({ payouts, owing: [due('old', ago(120), 500)], events: [gig('today', TODAY)], lineups: { today: [{ name: 'Me', userId: ME, status: 'pending' }] }, suggestions: 1 }));
+        expect(got.map((i) => i.id)).toEqual(['rsvp-today', 'owing-client', 'payout-pay3', 'payout-pay4', 'payout-pay5', 'payout-pay6', 'payout-pay7', 'suggestions']);
+      });
+
+      it('a price to settle waits for an answer however old the gig is, with no client owing too', () => {
+        const old = (n: number) => yourTurn(base({ quotes: [quote('n', { status: 'ACCEPTED', eventDate: ago(n) })], quoteSignals: { n: { ...s0, gig: 'confirmed', gigDate: ago(n), ...toSettle } } }));
+        for (const n of [60, 61, 400]) expect(old(n)).toMatchObject([{ kind: 'quote', turn: { state: 'not_settled' } }]);
+      });
+
+      it('last night’s gig with no quote: its money as soon as it ended; until that is known, the pay that waits for it', () => {
+        const owing = [{ ...due('k', ago(1), 500, 'ek'), quoteId: null }];
+        const payouts = [{ eventId: 'ek', title: 'k', date: ago(1), total: 100, payouts: [1], locked: true }];
+        const at = (h: number, lastNight: YourTurnInput['events']) => yourTurn(base({ now: new Date(2026, 10, 28, h), owing, payouts, lastNight })).map((i) => i.kind);
+        expect(at(0, [gig('ek', ago(1), { start_time: '20:00:00', end_time: '23:00:00' })])).toEqual(['owing']);
+        expect(at(9, [gig('ek', ago(1), { start_time: '22:00:00', end_time: '02:00:00' })])).toEqual(['owing']);
+        // Nobody wrote when it ended.
+        expect(at(9, [gig('ek', ago(1))])).toEqual(['payout']);
+        expect(at(12, [gig('ek', ago(1))])).toEqual(['owing']);
+        const input = (h: number) => ({ now: new Date(2026, 10, 28, h), events: [], lastNight: [gig('ek', ago(1))] });
+        expect(mayStillPlay(owing[0], input(9))).toBe(true);
+        expect(mayStillPlay(owing[0], input(12))).toBe(false);
+      });
+
+      it('a gig that repeats is owed since its first night: the morning after a later one its money doesn’t wait', () => {
+        const owing = [{ ...due('k', ago(15), 500, 'ek'), quoteId: null }];
+        const night = (over: Record<string, unknown>) => [gig('ek', ago(1), over)];
+        for (const lastNight of [undefined, night({}), night({ start_time: '20:00:00', end_time: '23:00:00' })]) {
+          expect(yourTurn(base({ now: new Date(2026, 10, 28, 9), owing, lastNight })).map((i) => i.kind)).toEqual(['owing']);
+        }
+      });
+
+      it('when the list changes by itself: a show that ends, noon after one with no hours, midnight', () => {
+        const at = (h: number, m = 0, d = 28) => new Date(2026, 10, d, h, m);
+        const last = gig('ek', ago(1), { start_time: '21:00:00', end_time: '01:30:00' });
+        const owing = [{ ...due('k', ago(1), 500, 'ek'), quoteId: null }];
+        expect(nextTurnChange(at(0, 10), { events: [], lastNight: [last], owing })).toEqual(at(1, 30));
+        expect(nextTurnChange(at(1, 30), { events: [], lastNight: [last], owing })).toEqual(at(0, 0, 29));
+        expect(nextTurnChange(at(9), { events: [], lastNight: [gig('ek', ago(1))], owing })).toEqual(at(12));
+        expect(nextTurnChange(at(9), { events: [] })).toEqual(at(0, 0, 29));
+        const quotes = [quote('n', { status: 'ACCEPTED', eventDate: ago(1), eventTimeStart: '22:00', eventTimeEnd: '02:00' })];
+        expect(nextTurnChange(at(0, 10), { events: [], quotes })).toEqual(at(2));
+      });
+
+      it('still on after midnight: not "played" until it ends, or until noon with no end time', () => {
+        const at = (now: Date, times: Partial<QuoteSignals>, owing: OwingClient[] = [due('a', ago(1), 500)]) =>
+          yourTurn(base({ now, quotes: [quote('a', { status: 'ACCEPTED', eventDate: ago(1) })], quoteSignals: { a: { ...s0, gig: 'confirmed', gigDate: ago(1), ...times } }, owing })).map((i) => i.kind);
+        const ends = { gigStart: '22:00:00', gigEnd: '01:30:00' };
+        const today = (h: number, m = 0) => new Date(2026, 10, 28, h, m);
+        // Nor in the clients' row, which has it from the money.
+        expect(at(today(0, 30), ends)).toEqual([]);
+        expect(at(today(1, 30), ends)).toEqual(['quote']);
+        expect(at(today(0, 10), { gigStart: '19:00:00', gigEnd: '23:00:00' })).toEqual(['quote']);
+        expect(at(today(11, 59), {})).toEqual([]);
+        expect(at(today(12), {})).toEqual(['quote']);
+        // Late on a due date is late whatever the hour.
+        expect(at(today(0, 30), ends, [{ ...due('b', ago(1), 500), state: 'late', late: true } as OwingClient])).toEqual(['owing']);
+      });
+
+      it('accepted with no gig, or not confirmed, for a day over 60 days ago: only in Quotes', () => {
+        const at = (state: 'none' | 'pending', on: string) => yourTurn(base({ quotes: [quote('a', { status: 'ACCEPTED', eventDate: on })], quoteSignals: { a: { ...s0, gig: state } } })).length;
+        expect([at('none', ago(61)), at('pending', ago(61)), at('none', ago(60)), at('pending', ago(60)), at('none', '2027-06-01')]).toEqual([0, 0, 1, 1, 1]);
+        expect(yourTurn(base({ accepted: [{ quoteId: 'z', date: ago(61) }, { quoteId: 'y', date: ago(2) }] })).map((i) => i.id)).toEqual(['quote-y']);
+      });
+
+      it('with no day: until nobody has touched it for 60 days', () => {
+        const at = (extra: Partial<TurnQuote>, sig: Partial<QuoteSignals> = {}) => yourTurn(base({ quotes: [quote('a', { eventDate: '', sentAt: `${ago(90)}T10:00:00Z`, ...extra })], quoteSignals: { a: { ...s0, toldAt: null, ...sig } } })).length;
+        const no = { status: 'ACCEPTED' as const };
+        const expired = { validUntil: ago(80) };
+        for (const q of [no, expired]) {
+          expect(at({ ...q, updatedAt: `${ago(70)}T10:00:00Z` })).toBe(0);
+          expect(at({ ...q, updatedAt: `${ago(5)}T10:00:00Z` })).toBe(1);
+          expect(at({ ...q, updatedAt: `${ago(70)}T10:00:00Z` }, { toldAt: `${ago(9)}T10:00:00Z` })).toBe(1);
+          // Never on a guess.
+          expect(at({ ...q, sentAt: undefined })).toBe(1);
+        }
+        // A quote that never runs out, sent long ago: no reminder for ever. With an end it goes on until then.
+        expect(at({ updatedAt: `${ago(70)}T10:00:00Z` })).toBe(0);
+        expect(at({ updatedAt: `${ago(20)}T10:00:00Z` })).toBe(1);
+        expect(at({ updatedAt: `${ago(70)}T10:00:00Z`, validUntil: '2027-03-01' })).toBe(1);
+        expect(at({ status: 'NEGOTIATING', updatedAt: `${ago(70)}T10:00:00Z` }, { question: 'Any news?' })).toBe(1);
+      });
+
+      it('what is past is below what is for today or the days to come, the newest first', () => {
+        const got = yourTurn(base({
+          quotes: [quote('old', { status: 'ACCEPTED', eventDate: ago(30) }), quote('new', { status: 'ACCEPTED', eventDate: ago(3) }), quote('ahead', { status: 'ACCEPTED' }), quote('played', { status: 'ACCEPTED', eventDate: ago(10) }), quote('quiet')],
+          quoteSignals: { old: s0, new: s0, ahead: s0, played: { ...s0, gig: 'confirmed', gigDate: ago(10) }, quiet: { ...s0, toldAt: `${ago(9)}T10:00:00Z` } },
+          events: [gig('today', TODAY)],
+          lineups: { today: [{ name: 'Me', userId: ME, status: 'pending' }] },
+          polls: [{ id: 'v', title: 'Dates', status: 'polling', options: [{ has_voted: false }] }],
+          payouts: [{ eventId: 'pay', title: 'Fall Fest', date: ago(7), total: 400, payouts: [1] }],
+          owing: [due('someone', ago(400), 50)],
+        }));
+        expect(got.map((i) => i.id)).toEqual(['quote-ahead', 'rsvp-today', 'vote-v', 'quote-new', 'payout-pay', 'quote-played', 'owing-client', 'quote-old', 'quote-quiet']);
+      });
+    });
+
+    it('an acceptance told by the server before the list knows: one row, with the same words, and none once the gig is made', () => {
+      const accepted = [{ quoteId: 'q9', eventId: 'e9', client: 'Emma', title: 'Wedding', date: '2027-06-01' }];
+      const stillSent = [quote('q9')];
+      expect(yourTurn(base({ quotes: stillSent, accepted }))).toMatchObject([{ kind: 'quote', quoteId: 'q9', turn: { state: 'gig_waiting', step: 'gig' } }]);
+      expect(yourTurn(base({ quotes: [], accepted }))).toHaveLength(1);
+      // Read since: the list decides.
+      expect(yourTurn(base({ quotes: [quote('q9', { status: 'ACCEPTED' })], quoteSignals: { q9: signals.booked }, accepted }))).toEqual([]);
+    });
   });
 
   describe('residencies (250)', () => {
@@ -242,6 +509,20 @@ describe('"None of these work" is an answer (Codex audit 12-17 #10)', () => {
   });
 });
 
+describe('somebody waits for an answer: not among what is past (Dec 26)', () => {
+  const awaiting = (over: Record<string, unknown>) => [{ eventId: 'e1', userId: 'u2', name: 'Marcus', title: 'Fall Fest', date: '2026-11-07', fee: 200, paidAt: '2026-11-10T10:00:00Z', overdue: true, ...over }] as never;
+  const polls = [{ id: 'v', title: 'Dates', status: 'polling', options: [{ has_voted: false }] }];
+  it('the pay that hasn’t arrived, and "Did you receive it?"', () => {
+    expect(yourTurn(base({ polls, awaiting: awaiting({ flaggedAt: '2026-11-12T10:00:00Z' }) })).map((i) => i.kind)).toEqual(['notArrived', 'vote']);
+    expect(yourTurn(base({ polls, isAdmin: false, awaiting: awaiting({ userId: ME }) })).map((i) => i.kind)).toEqual(['received', 'vote']);
+  });
+  it('a to-do due today for last night’s gig is today’s; one whose day has gone by isn’t', () => {
+    const mine = (id: string, due_date: string) => ({ id, event_id: id, title: 'Send the invoice', due_date, event: { title: 'Fall Fest', date: '2026-11-20', type: 'gig', status: 'confirmed' } });
+    const items = yourTurn(base({ todos: [mine('now', TODAY), mine('old', '2026-11-24')], payouts: [{ eventId: 'p1', date: '2026-11-26', total: 100, payouts: [1] }], events: [gig('next', '2026-12-01')], lineups: { next: [{ name: 'Marcus', userId: 'u2', status: 'pending' }] } }));
+    expect(items.map((i) => i.id)).toEqual(['todo-now', 'lineup-next', 'payout-p1', 'todo-old']);
+  });
+});
+
 describe('to-dos given to me (owner, Dec 22)', () => {
   const todo = (id: string, event_id: string, more: Record<string, unknown> = {}) => ({ id, event_id, title: `To do ${id}`, ...more });
   const todoRows = (over: Partial<YourTurnInput>) => yourTurn(base(over)).filter((i) => i.kind === 'todo');
@@ -279,7 +560,7 @@ describe('to-dos given to me (owner, Dec 22)', () => {
       practise: [{ songId: 's1', title: 'Valerie', notes: [1], lastDate: '2026-11-24' }],
       todos: [todo('1', 'e2')],
     }));
-    expect(items.map((i) => i.kind)).toEqual(['rsvp', 'hold', 'payout', 'vote', 'proposal', 'todo', 'lineup', 'practise']);
+    expect(items.map((i) => i.kind)).toEqual(['rsvp', 'hold', 'vote', 'proposal', 'todo', 'lineup', 'payout', 'practise']);
   });
 
   it('a repeating rehearsal is one row, for its next date', () => {

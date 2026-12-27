@@ -1,4 +1,6 @@
 import React from 'react';
+import { BottomAction } from '@/app/components/bw/BottomAction';
+import { LIST_TITLE } from '@/app/components/home/HomeLabel';
 import { BwSheet } from '@/app/components/bw/Screen';
 import { PillButton } from '@/app/components/bw/Form';
 import type { SheetAction } from '@/app/components/bw/Sheets';
@@ -91,9 +93,7 @@ export const CopyToBandsSheet: React.FC<{ open: boolean; song: CopySource; onClo
       zIndex={160}
       portal
       footer={
-        <PillButton icon={<Copy className="w-4 h-4" />} onClick={() => void run([...checked])} disabled={n === 0 || has == null} loading={busy}>
-          {n === 0 ? t('Choose the bands') : n === 1 ? t('Copy to 1 band') : t('Copy to {count} bands', { count: n })}
-        </PillButton>
+        <BottomAction tells words={t('Copy')} about={n === 0 ? t('Choose the bands') : n === 1 ? t('To 1 band') : t('To {count} bands', { count: n })} spoken={n === 0 ? undefined : n === 1 ? t('Copy to 1 band') : t('Copy to {count} bands', { count: n })} icon={<Copy className="w-4 h-4" />} onClick={() => void run([...checked])} disabled={n === 0 || has == null} loading={busy} />
       }
     >
       <div className="flex flex-col gap-4">
@@ -128,7 +128,7 @@ export const CopyToBandsSheet: React.FC<{ open: boolean; song: CopySource; onClo
                     {(on || done) && <Check className="w-4 h-4" />}
                   </span>
                   <span className="flex-1 min-w-0 flex flex-col">
-                    <span className="bw-label-md truncate">{b.name}</span>{' '}
+                    <span className={LIST_TITLE}>{b.name}</span>{' '}
                     <span className="bw-body-sm text-muted-foreground">
                       {done ? t('Copied') : already ? t('Already has this song') : t('Admin')}
                     </span>

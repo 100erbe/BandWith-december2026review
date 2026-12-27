@@ -3,6 +3,7 @@ import type { RefusedEventChange } from '@/lib/liveOutbox';
 import type { FeeSave } from '@/lib/services/eventFees';
 import type { QueuedEventExtras } from './eventExtras';
 import { clockLabel } from '@/lib/clock';
+import { dateName } from '@/lib/i18n';
 import { feeNoteOf } from '@/lib/gigAmount';
 import type { EventRow, RowClash } from '@/lib/eventRowChange';
 import { clashLabel, unitLabel, unitText } from '@/lib/eventRowWords';
@@ -15,7 +16,7 @@ const FIELDS: Array<[key: string, label: string, kind?: 'time']> = [
   ['event_date', 'date'],
   ['start_time', 'start time', 'time'],
   ['end_time', 'end time', 'time'],
-  ['load_in_time', 'load in', 'time'],
+  ['load_in_time', 'load-in', 'time'],
   ['soundcheck_time', 'soundcheck', 'time'],
   ['venue_name', 'venue'],
   ['venue', 'venue'],
@@ -27,8 +28,20 @@ const FIELDS: Array<[key: string, label: string, kind?: 'time']> = [
 type TitleOf = (eventId: string) => string | undefined;
 let titleOfEvent: TitleOf = () => undefined;
 /** The app's titles by event id: a change is filed by whoever sends the queue (final audit M1), with the gig's name. */
-export const setEventTitles = (titleOf: TitleOf): void => { titleOfEvent = titleOf; };
+let dayOfEvent: TitleOf = () => undefined;
+/** `dayOf`: its date, "YYYY-MM-DD". */
+export const setEventTitles = (titleOf: TitleOf, dayOf: TitleOf = () => undefined): void => {
+  titleOfEvent = titleOf;
+  dayOfEvent = dayOf;
+};
 export const eventTitleOf: TitleOf = (eventId) => titleOfEvent(eventId);
+/** "Rooftop Session · Sat, Dec 26": which one it is, also with two of the same name. `title`: the one it is changed to. */
+export const eventNameOf = (eventId: string | null | undefined, title?: string): string | undefined => {
+  const name = title || (eventId ? titleOfEvent(eventId)?.trim() : '');
+  if (!name) return undefined;
+  const [y, m, d] = (eventId ? dayOfEvent(eventId) ?? '' : '').slice(0, 10).split('-').map(Number);
+  return y && m && d ? `${name} · ${dateName(new Date(y, m - 1, d), { weekday: 'short', month: 'short', day: 'numeric' })}` : name;
+};
 
 /** A queued gig or rehearsal change (the queue holds other kinds too, like an invite answer). */
 export const isEventMutation = (type: string): boolean => type === 'create_event' || type === 'update_event' || type === 'delete_event';
@@ -166,6 +179,31 @@ export function changedMeanwhile(why: 'fee' | 'cancelled' | 'row', dropped: Drop
   const ops = dropped.map((d) => refusedEventChange(d, t, titleOf));
   const id = ops[0].eventId;
   return ops.every((op) => op.eventId === id && (id || op.title === ops[0].title)) ? (id && titleOf(id)) || dropped[0].title || ops[0].title : null;
+}
+
+/**
+ * Where to look when every refused change is of one gig still in the app: that
+ * gig's own button ("1 change wasn't saved"). Null: the list in Settings.
+ * `listed`: how many the button counts.
+ */
+export function notSavedOnGig(dropped: DroppedMutation[], listed: number, t: T, titleOf: (eventId: string) => string | undefined): string | null {
+  if (dropped.length === 0 || dropped.some((d) => !d.kept || d.mutation.type === 'create_event')) return null;
+  const ids = dropped.map((d) => refusedEventChange(d, t, titleOf).eventId);
+  if (!ids[0] || ids.some((id) => id !== ids[0]) || titleOf(ids[0]) === undefined) return null;
+  return onItsPage(Math.max(listed, dropped.length), t);
+}
+
+/** The gig page's own button, by its words ("1 change wasn't saved"). */
+const onItsPage = (count: number, t: T): string =>
+  t('“{button}” on its page', { button: count > 1 ? t('{n} changes weren’t saved', { n: count }) : t('1 change wasn’t saved') });
+
+/**
+ * The same for a gig setlist just refused (someone else's was newer): the
+ * newest one in the "Not saved" list, when its gig is still in the app.
+ */
+export function setlistNotSavedOnGig(refused: { kind: string; eventId?: string }[], t: T, titleOf: (eventId: string) => string | undefined): string | null {
+  const eventId = [...refused].reverse().find((op) => op.kind === 'gigSetlist')?.eventId;
+  return eventId && titleOf(eventId) !== undefined ? onItsPage(refused.length, t) : null;
 }
 
 /** "Friday at The Loft · start time: 9 PM" (the line to read and copy). */

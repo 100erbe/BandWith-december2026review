@@ -55,7 +55,7 @@ describe('202: Decline asks first', () => {
     expect(svc.decline).not.toHaveBeenCalled();
     expect(screen.getByText('Decline Velvet Static? Leo M. will know. To join later you need a new invite.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Keep the invite' }));
-    expect(screen.getByRole('button', { name: 'Join band' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Join' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
     fireEvent.click(screen.getByRole('button', { name: 'Decline invite' }));
     await waitFor(() => expect(svc.decline).toHaveBeenCalledWith('inv-1'));
@@ -71,6 +71,12 @@ describe('205: an invite for another email', () => {
     await waitFor(() => expect(svc.askToJoin).toHaveBeenCalledWith('tok-1'));
     expect(await screen.findByText('Request sent to Velvet Static')).toBeTruthy();
     expect(screen.getByText('An admin of Velvet Static approves it. You’ll get a notification.')).toBeTruthy();
+  });
+
+  it('an invite that can’t be opened has one Close', async () => {
+    svc.preview.mockResolvedValue(null);
+    render(<InviteLinkNotice token="tok-1" onDone={() => {}} onSignOut={() => {}} />);
+    expect(await screen.findByRole('button', { name: 'Close' })).toBeTruthy();
   });
 
   it('keeps Sign out for opening it with the right email', async () => {
@@ -131,7 +137,7 @@ describe('291: a declined invite offers the next step', () => {
     svc.invite.mockRejectedValue(Object.assign(new Error('Edge Function returned a non-2xx status code'), { context: { status: 404 } }));
     render(<InviteNoticeActions notification={declined} onLater={() => {}} laterLabel="Back to list" />);
     fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
-    expect(await screen.findByText('This invite was cancelled. Invite them again from Band members.')).toBeTruthy();
+    expect(await screen.findByText('This invite was canceled. Invite them again from Members.')).toBeTruthy();
   });
 
   // Review L1: "Try again" can never work for someone who joined meanwhile.
@@ -145,7 +151,7 @@ describe('291: a declined invite offers the next step', () => {
     expect(screen.getByRole('button', { name: 'Back to list' })).toBeTruthy();
   });
 
-  it('Invite someone else opens Band members with its Invite sheet', () => {
+  it('Invite someone else opens Members with its Invite sheet', () => {
     const open = vi.fn();
     render(<InviteNoticeActions notification={declined} onLater={() => {}} laterLabel="Back to list" onOpenMembers={open} />);
     fireEvent.click(screen.getByRole('button', { name: 'Invite someone else' }));

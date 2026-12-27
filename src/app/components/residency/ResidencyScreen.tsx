@@ -7,16 +7,20 @@
  */
 import { isCancelledStatus } from '@/lib/eventStatus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BottomAction } from '@/app/components/bw/BottomAction';
 import { motion } from 'motion/react';
 import { Repeat, ArrowRight } from '@/app/components/icons';
-import { BackButton, PillButton, PillField, Selector } from '@/app/components/bw/Form';
+import { PillButton, PillField, Selector } from '@/app/components/bw/Form';
 import { BwSheet, Card, Tag } from '@/app/components/bw/Screen';
+import { SelectPill } from '@/app/components/bw/SelectPill';
 import { Segmented } from '@/app/components/composer/Composer';
 import { DatePicker } from '@/app/components/ui/DatePicker';
 import { TimePicker } from '@/app/components/ui/TimePicker';
 import { cn } from '@/app/components/ui/utils';
 import { clockLabel } from '@/lib/clock';
 import { currencySymbol } from '@/lib/currency';
+import { LoadFailed } from '@/app/components/bw/LoadFailed';
+import { EmptyState, SkeletonRows } from '@/app/components/ui/EmptyState';
 import { dateName, intlLocale, useT } from '@/lib/i18n';
 import {
   bandToday,
@@ -55,6 +59,7 @@ import { amountField } from '@/lib/amount';
 import { useSystemBack } from '@/lib/backStack';
 import { useRequestId } from '@/lib/useRequestId';
 import { useLaptopPose } from '@/app/components/duo/FoldSplit';
+import { ScreenHeader } from '@/app/components/bw/Screen';
 
 export interface ResidencyScreenProps {
   seriesId: string;
@@ -89,7 +94,7 @@ export const ResidencyScreen: React.FC<ResidencyScreenProps> = ({ seriesId, fron
   const [data, setData] = useState<LoadedResidency | null>(null);
   // Codex round 4 (#701): the band's today (as 263 counts), not the phone's.
   const today = todayProp ?? (data ? bandToday(data.time_zone) : todayLocal());
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [sheet, setSheet] = useState<null | 'edit' | 'end' | 'extend' | { cancel: ResidencyNightRow }>(null);
   const [busy, setBusy] = useState(false);
   const [showPast, setShowPast] = useState(false);
@@ -109,9 +114,9 @@ export const ResidencyScreen: React.FC<ResidencyScreenProps> = ({ seriesId, fron
     const mine = ++loadSeq.current;
     const r = await loadResidency(seriesId, { admin: isAdmin, userId: currentUserId });
     if (mine !== loadSeq.current) return null;
-    if (r.error || !r.data) setLoadError(residencyErrorText(r.error?.message));
+    if (r.error || !r.data) setLoadFailed(true);
     else {
-      setLoadError(null);
+      setLoadFailed(false);
       setData(r.data);
     }
     return r.error ? null : r.data;
@@ -181,13 +186,8 @@ export const ResidencyScreen: React.FC<ResidencyScreenProps> = ({ seriesId, fron
   if (!data || !s) {
     return (
       <Shell front={front} onClose={onClose} title={t('Residency')}>
-        <p className="bw-body-md text-muted-foreground px-1">{loadError ?? t('Loading…')}</p>
         {/* Codex 12-18 F6: a failed read (the lineup's included) is retried from here. */}
-        {loadError && (
-          <PillButton variant="dark" size="sm" fullWidth={false} onClick={() => void reload()}>
-            {t('Try again')}
-          </PillButton>
-        )}
+        {loadFailed ? <LoadFailed message={t('Couldn’t load the residency')} onRetry={() => void reload()} /> : <SkeletonRows lead="date" />}
       </Shell>
     );
   }
@@ -288,7 +288,7 @@ export const ResidencyScreen: React.FC<ResidencyScreenProps> = ({ seriesId, fron
                       </span>
                       <span className="flex flex-wrap gap-1.5">
                         {st.cancelled ? (
-                          <Tag variant="outline">{t('Cancelled')}</Tag>
+                          <Tag variant="outline">{t('Canceled')}</Tag>
                         ) : isAdmin ? (
                           <>
                             {st.missing > 0 ? (
@@ -335,7 +335,7 @@ export const ResidencyScreen: React.FC<ResidencyScreenProps> = ({ seriesId, fron
         );
       })}
 
-      {upcoming.length === 0 && !showPast && <p className="bw-body-md text-muted-foreground">{t('No upcoming nights.')}</p>}
+      {upcoming.length === 0 && !showPast && <EmptyState>{t('No upcoming nights.')}</EmptyState>}
 
       {sheet === 'edit' && (
         <EditUpcomingSheet
@@ -376,7 +376,7 @@ export const ResidencyScreen: React.FC<ResidencyScreenProps> = ({ seriesId, fron
             else if (subs.length > 0) {
               const days = off.map((n) => n.date).sort();
               tellSubsNow({ subs, same, ctx: { ...nightCtx(off[0]), eventTitle: s.title, dateLabel: [...new Set([days[0], days[days.length - 1]])].map(shortDay).join(' – ') } });
-            } else onNotify?.(t('{n} nights cancelled. The band was told.', { n: r.data?.cancelled ?? 0 }));
+            } else onNotify?.(t('{n} nights canceled. The band was told.', { n: r.data?.cancelled ?? 0 }));
             return null;
           }}
         />
@@ -413,7 +413,7 @@ export const ResidencyScreen: React.FC<ResidencyScreenProps> = ({ seriesId, fron
         <BwSheet open onClose={() => setSheet(null)} title={t('Cancel this night?')}>
           <div className="flex flex-col gap-4">
             <p className="bw-body-md">
-              {t('{date} is cancelled for everyone on its lineup, and they are told. The other nights stay as they are.', {
+              {t('{date} is canceled for everyone on its lineup, and they are told. The other nights stay as they are.', {
                 date: dateName(day(sheet.cancel.date), { weekday: 'long', month: 'long', day: 'numeric' }),
               })}
             </p>
@@ -439,7 +439,7 @@ export const ResidencyScreen: React.FC<ResidencyScreenProps> = ({ seriesId, fron
                 else if (off.length > 0) {
                   tellSubsNow({ subs: off, ctx: nightCtx(night), same });
                 } else {
-                  onNotify?.(t('{date} cancelled', { date: shortDay(night.date) }), {
+                  onNotify?.(t('{date} canceled', { date: shortDay(night.date) }), {
                     label: t('Undo'),
                     onClick: () => putBack(night, true),
                   });
@@ -459,6 +459,7 @@ export const ResidencyScreen: React.FC<ResidencyScreenProps> = ({ seriesId, fron
 };
 
 const Shell: React.FC<{ front?: boolean; onClose: () => void; title: string; summary?: React.ReactNode; children: React.ReactNode }> = ({ front, onClose, title, summary, children }) => {
+  const t = useT();
   const laptop = useLaptopPose();
   return (
   <motion.div
@@ -470,14 +471,10 @@ const Shell: React.FC<{ front?: boolean; onClose: () => void; title: string; sum
     style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
     data-testid="residency-screen"
   >
-    <header className="sticky top-0 z-30 bg-background px-4 flex flex-col" style={{ paddingTop: 'var(--safe-top)' }}>
-      <div className="h-14 flex items-center gap-3">
-        <BackButton onClick={onClose} />
-        <h1 className="bw-h2 flex-1 min-w-0 truncate">{title}</h1>
-      </div>
-      {laptop && summary && <div className="bw-hub-fold max-w-[700px] w-full mx-auto">{summary}</div>}
-    </header>
-    <div className="flex-1 flex flex-col gap-4 px-4 pt-2 pb-[calc(var(--safe-bottom,0px)+32px)] max-w-[700px] w-full mx-auto">
+    <ScreenHeader sticky collapseTitle={title} onBack={onClose} overline={t('Residency')} title={title} titleSize="h1" className="max-w-[732px] w-full mx-auto">
+      {laptop && summary && <div className="bw-hub-fold">{summary}</div>}
+    </ScreenHeader>
+    <div className="flex-1 flex flex-col gap-4 px-4 pt-2 pb-[calc(var(--safe-bottom,0px)+32px)] max-w-[732px] w-full mx-auto">
       {!laptop && summary}
       {children}
     </div>
@@ -635,9 +632,7 @@ const EditUpcomingSheet: React.FC<{
           <p className="bw-body-sm text-muted-foreground">{t('Each musician concerned gets one notice, not one per night.')}</p>
           {error && <p role="alert" className="bw-body-sm text-destructive">{error}</p>}
           {/* Round 3: every night kept (paid, edited on its own) still saves the new values for the nights added later. */}
-          <PillButton loading={busy} onClick={apply}>
-            {count.changed === 0 ? t('Save for nights added later') : count.changed === 1 ? t('Change 1 night') : t('Change {n} nights', { n: count.changed })}
-          </PillButton>
+          <BottomAction words={t('Save')} about={count.changed === 0 ? t('For the nights added later') : count.changed === 1 ? t('1 night') : t('{n} nights', { n: count.changed })} spoken={count.changed === 0 ? t('Save for nights added later') : count.changed === 1 ? t('Change 1 night') : t('Change {n} nights', { n: count.changed })} loading={busy} onClick={apply} />
           <PillButton variant="outline" onClick={() => setCount(null)}>
             {t('Back')}
           </PillButton>
@@ -682,8 +677,8 @@ const EditUpcomingSheet: React.FC<{
             })}
           </div>
           {error && <p role="alert" className="bw-body-sm text-destructive">{error}</p>}
-          <PillButton loading={busy} onClick={review}>
-            {t('Review changes')}
+          <PillButton spoken={t('Review changes')} loading={busy} onClick={review}>
+            {t('Review')}
           </PillButton>
         </div>
       )}
@@ -760,7 +755,7 @@ const EndSheet: React.FC<{
       <div className="flex flex-col gap-4">
         <label className="flex flex-col gap-2 bw-label-sm text-muted-foreground">
           {t('Last night')}
-          <select value={last} onChange={(e) => { setError(null); setLast(e.target.value); }} className={cn('h-12 px-4 rounded-full bg-field border border-border bw-body-md', last ? 'text-foreground' : 'text-muted-foreground')}>
+          <SelectPill size="md" value={last} onChange={(e) => { setError(null); setLast(e.target.value); }}>
             <option value="" disabled>
               {t('Pick a date')}
             </option>
@@ -769,11 +764,11 @@ const EndSheet: React.FC<{
                 {dateName(day(d), { weekday: 'short', month: 'short', day: 'numeric' })}
               </option>
             ))}
-          </select>
+          </SelectPill>
         </label>
         {plan && (
           <p className="bw-body-md" aria-live="polite" data-testid="residency-end-summary">
-            {after === 1 ? t('1 night will be cancelled.') : t('{n} nights will be cancelled.', { n: after })}{' '}
+            {after === 1 ? t('1 night will be canceled.') : t('{n} nights will be canceled.', { n: after })}{' '}
             {after === 0 ? '' : told === 0 ? t('Nobody else is told.') : told === 1 ? t('1 person will be told.') : t('{n} people will be told.', { n: told })}
             {kept && ` ${t('These nights stay on: {dates}.', { dates: kept })}`}
           </p>
@@ -828,8 +823,8 @@ const ExtendSheet: React.FC<{
           {ext.error ? residencyErrorText(ext.error) : residencySummary(ext.dates, weekdays, venue)}
         </p>
         {error && <p role="alert" className="bw-body-sm text-destructive">{error}</p>}
-        <PillButton loading={busy} disabled={!!ext.error} onClick={async () => { setBusy(true); setError(await onConfirm(target, requestId(JSON.stringify(target)), ext.dates[0])); setBusy(false); }}>
-          {ext.dates.length ? t('Add {n} nights', { n: ext.dates.length }) : t('Extend')}
+        <PillButton spoken={ext.dates.length ? t('Add {n} nights', { n: ext.dates.length }) : undefined} loading={busy} disabled={!!ext.error} onClick={async () => { setBusy(true); setError(await onConfirm(target, requestId(JSON.stringify(target)), ext.dates[0])); setBusy(false); }}>
+          {t('Extend')}
         </PillButton>
       </div>
     </BwSheet>

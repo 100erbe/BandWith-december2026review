@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { lastTabName } from '../support/tabs';
 import { hubRow, openHub } from '../support/hub';
 import { escapeRe } from '../support/flows';
 
@@ -22,7 +23,7 @@ test('an Apple account: told where to remove BandWith, everything in reach, then
   await app.settle();
   await app.page.getByRole('button', { name: app.t('Delete account'), exact: true }).filter({ visible: true }).first().click();
 
-  const dialog = app.page.getByRole('alertdialog');
+  const dialog = app.page.getByRole('dialog', { name: app.t('Delete account?') });
   await expect(dialog).toContainText(app.t('BandWith stays in your Apple Account until you remove it: account.apple.com › Sign-In & Security › Sign in with Apple.'));
   await app.settle();
   // The card never leaves the screen: what doesn't fit scrolls inside it.
@@ -35,5 +36,5 @@ test('an Apple account: told where to remove BandWith, everything in reach, then
   await dialog.getByLabel(app.t('Type DELETE to confirm')).fill('DELETE');
   await dialog.getByRole('button', { name: app.t('Delete'), exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(app.page.getByRole('button', { name: app.t('Settings'), exact: true })).toHaveCount(0);
+  await expect(app.page.getByRole('button', { name: lastTabName(app.t) })).toHaveCount(0);
 });

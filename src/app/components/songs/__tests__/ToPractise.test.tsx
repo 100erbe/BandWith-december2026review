@@ -98,6 +98,15 @@ describe('song page "From rehearsals" (A3)', () => {
     expect(render(<FromRehearsalStrip songId="s1" bandId="b" title="Paper Boats" />).container).toBeEmptyDOMElement();
   });
 
+  it('on the page that opens on the music it is one line; from To practice, already open', () => {
+    state.notes = [note()];
+    const folded = render(<FromRehearsalStrip compact songId="s1" bandId="b" title="Paper Boats" />);
+    expect(folded.container.querySelector('details')!.open).toBe(false);
+    cleanup();
+    const asked = render(<FromRehearsalStrip compact startOpen songId="s1" bandId="b" title="Paper Boats" />);
+    expect(asked.container.querySelector('details')!.open).toBe(true);
+  });
+
   it('a member turns a tempo note into a suggestion to the band (108)', () => {
     state.notes = [note({ id: 't', preset: 'tempo', body: 'Tempo: 96' })];
     render(<FromRehearsalStrip songId="s1" bandId="b" title="Paper Boats" />);
@@ -111,9 +120,9 @@ describe('song page "From rehearsals" (A3)', () => {
     state.isAdmin = true;
     state.notes = [note({ id: 'k', preset: 'key', body: 'down to Bb' })];
     render(<FromRehearsalStrip songId="s1" bandId="b" title="Paper Boats" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Set on the song: Key: Bb' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Set on the song: Key: B♭' }));
     expect(updateSong).toHaveBeenCalledWith('s1', { key: 'Bb' });
-    await waitFor(() => expect(screen.getByText('Saved: Key: Bb')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Saved: Key: B♭' })).toBeInTheDocument());
     expect(openSuggestChange).not.toHaveBeenCalled();
   });
 });

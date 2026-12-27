@@ -1,6 +1,7 @@
 import { onDeviceAccountLeaves } from '@/lib/deviceAccount';
 import { useSyncExternalStore } from 'react';
 import type { SongChart } from './ireal';
+import type { BandMarks } from './songPage/bandMarks';
 import { lyricHeading } from './lyricHeading';
 import type { PracticeSong } from './practiceFollow';
 
@@ -104,10 +105,10 @@ export function parseLyrics(raw: string | null | undefined): LyricsSection[] {
 
 /**
  * A chord in brackets: "Am", "F#m7b5", "Bbmaj7/D", "Gsus4", "C(add9)", and
- * iReal spellings ("Eb^7", "A-7", "Bh7") from MusicXML. "[Chorus]",
+ * iReal spellings ("Eb^7", "A-7", "Bh7") from MusicXML, "C6/9" and "Cmaj7/9/E". "[Chorus]",
  * "[x2]" or "[sic]" are not chords.
  */
-const CHORD_RE = /^(?:[A-G][b#♭♯]?)(?:maj|min|dim|aug|sus|add|alt|M|m|o|h|ø|°|\+|-|\^|\d|[b#♭♯]|\(|\)|,)*(?:\/[A-G][b#♭♯]?)?$/;
+const CHORD_RE = /^(?:[A-G][b#♭♯]?)(?:maj|min|dim|aug|sus|add|alt|M|m|o|h|ø|°|\+|-|\^|\d|[b#♭♯]|\(|\)|,|\/(?:9|11|13)(?!\d))*(?:\/[A-G][b#♭♯]?)?$/;
 export const isChordToken = (s: string) => s === 'N.C.' || CHORD_RE.test(s);
 /** "Ah ah", "Eh": also iReal's half-diminished A and E, but a line of nothing else is sung. */
 export const sungVowels = (tokens: string[]) => tokens.length > 0 && tokens.every((x) => /^\(?[AE]h[),]*$/.test(x));
@@ -278,10 +279,14 @@ export interface LyricsDoc {
   lyrics: string;
   /** songs.chord_chart: the reader can switch between lyrics and chords. */
   chart?: SongChart | null;
+  /** songs.band_marks: the band's signs and styles (songPage/bandMarks.ts). */
+  marks?: BandMarks | null;
   /** Which view to open on (default: the person's own, see useSongViewPreference). */
   view?: 'lyrics' | 'chords' | 'structure' | 'score';
   /** songs.key: the reader's Transpose control shows the moved key. */
   songKey?: string | null;
+  /** The key the setlist being practiced plays it in, when it has its own (330). */
+  setKey?: string | null;
   /** songs.notes: the band's notes on the song (accepted "Note for the band" suggestions), read-only. */
   notes?: string | null;
   /**

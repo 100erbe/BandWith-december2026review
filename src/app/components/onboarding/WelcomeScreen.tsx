@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUpRight, Link, Loader2, X } from '@/app/components/icons';
+import { ArrowRight, Link, Loader2, X } from '@/app/components/icons';
 import { BrandLockup } from '@/app/components/bw/BrandMark';
-import { PillButton, PillField, Selector } from '@/app/components/bw/Form';
+import { PillButton, PillField, WholeTitle } from '@/app/components/bw/Form';
+import { Facts } from '@/app/components/strong/Facts';
 import { isDemoMode, signIn } from '@/lib/supabase';
 import { setStatusBarTone } from '@/lib/systemBars';
 import { useSheetDrag } from '@/app/components/bw/useSheetDrag';
@@ -133,19 +134,16 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2, duration: 0.5 }}
         >
-          <h1 className="bw-welcome-title font-[family-name:var(--font-display)] font-bold uppercase text-[56px] leading-[0.88] tracking-[-0.03em]">
-            {t('Your music, your schedule, your way.')}
-          </h1>
+          <WholeTitle size="xl" title={t('Your music, your schedule, your way.')} className="bw-welcome-title" />
           <p className="bw-welcome-lede text-[18px] font-medium leading-[1.35] tracking-[-0.005em] max-w-[340px]">
             {t('Manage gigs, rehearsals and sync your band — or just keep your own calendar in tune.')}
           </p>
-          <ul className="bw-welcome-features flex flex-wrap gap-x-2 gap-y-1.5" aria-label={t('Features')}>
+          {/* What is in it: words to read, not things to tap. */}
+          <Facts className="bw-welcome-features bw-label-md">
             {FEATURES.map((f) => (
-              <li key={f}>
-                <Selector>{f}</Selector>
-              </li>
+              <span key={f}>{f}</span>
             ))}
-          </ul>
+          </Facts>
         </motion.div>
 
         <motion.div
@@ -159,7 +157,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               {t('{band} calls you as a sub. Create an account or sign in: your gigs with them will be in the app.', { band: deputyBand })}
             </p>
           )}
-          <PillButton variant="dark" onClick={onGetStarted} trailingIcon={<ArrowUpRight className="w-5 h-5" />}>
+          <PillButton size="main" variant="dark" onClick={onGetStarted} icon={<ArrowRight className="w-5 h-5" />}>
             {t('Get started')}
           </PillButton>
           <PillButton variant="outline" onClick={onSignIn} className="border-accent-foreground text-accent-foreground">
@@ -170,9 +168,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             variant="outline"
             onClick={() => setShowInviteInput(true)}
             icon={<Link className="w-[18px] h-[18px]" />}
-            className="border-accent-foreground text-accent-foreground"
+            // The one long line here: on two when it doesn't fit.
+            className="border-accent-foreground text-accent-foreground h-auto min-h-14 py-2 whitespace-normal leading-[1.15] text-balance"
           >
-            {t('Join my band (invite or email)')}
+            {t('Join a band')}
           </PillButton>
           {/* Demo access (development builds only) */}
           {isDemoMode && (
@@ -211,31 +210,30 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               aria-labelledby="invite-sheet-title"
               {...drag.sheet}
               onPointerDown={drag.handle.onPointerDown}
-              className="touch-none fixed inset-x-0 bottom-0 z-50 bg-sheet text-sheet-foreground rounded-t-[24px] px-5 pt-2"
+              className="touch-none fixed inset-x-0 bottom-0 z-50 bw-sheet-page bg-background text-foreground rounded-t-[24px] px-5 pt-2"
               style={{ paddingBottom: 'calc(var(--safe-bottom) + 16px)' }}
               initial={{ y: '100%' }}
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', damping: 32, stiffness: 320 }}
             >
-              <div className="mx-auto mb-5 h-1 w-10 rounded-full bg-white/40" aria-hidden />
+              <div className="mx-auto mb-5 h-1 w-10 rounded-full bg-muted-foreground/55" aria-hidden />
               <div className="flex items-start justify-between gap-4 mb-6">
                 <div className="flex flex-col gap-1">
-                  <p className="bw-label-sm text-white/70">{t('Invite code')}</p>
+                  <p className="bw-label-sm text-muted-foreground">{t('Invite code')}</p>
                   <h2 id="invite-sheet-title" className="bw-h2 text-[28px]">{t('Join a band')}</h2>
                 </div>
                 <button
                   type="button"
                   onClick={closeSheet}
                   aria-label={t('Close')}
-                  className="w-9 h-9 rounded-full border-[1.5px] border-white flex items-center justify-center active:scale-[var(--press-scale)] transition-transform"
+                  className="w-9 h-9 shrink-0 rounded-full border-[1.5px] border-foreground flex items-center justify-center active:scale-[var(--press-scale)] transition-transform"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
               <div className="flex flex-col gap-3">
                 <PillField
-                  tone="sheet"
                   label={t('Invite code or link')}
                   id="invite-code"
                   type="text"
@@ -259,18 +257,19 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   onClick={handleInviteSubmit}
                   disabled={inviteCode.trim().length < 2}
                   loading={inviteCodeLoading}
+                  icon={<ArrowRight className="w-5 h-5" />}
                 >
                   {t('Join')}
                 </PillButton>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between">
                   {onFindInviteByEmail ? (
-                    <PillButton variant="ghost" size="sm" fullWidth={false} onClick={onFindInviteByEmail} className="text-accent -ml-3">
+                    <PillButton variant="ghost" size="sm" fullWidth={false} onClick={onFindInviteByEmail} className="-ml-3">
                       {t('No code? Find my invite by email')}
                     </PillButton>
                   ) : (
                     <span />
                   )}
-                  <PillButton variant="ghost" size="sm" fullWidth={false} onClick={closeSheet} className="text-white -mr-3">
+                  <PillButton variant="ghost" size="sm" fullWidth={false} onClick={closeSheet} className="ml-auto -mr-3">
                     {t('Cancel')}
                   </PillButton>
                 </div>

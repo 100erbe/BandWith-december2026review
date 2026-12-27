@@ -18,6 +18,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, X } from '@/app/components/icons';
 import { IconButton } from '@/app/components/bw/Screen';
+import { SongWords } from '@/app/components/strong/SongRows';
 import { cn } from '@/app/components/ui/utils';
 import { haptic } from '@/lib/haptics';
 import { useT } from '@/lib/i18n';
@@ -39,6 +40,11 @@ export interface SortableSong {
   uid: string;
   title?: string;
   artist?: string;
+  /** The key it is played in here. */
+  songKey?: string | null;
+  /** The song's own key, when this list may play it in another ("D +2"). */
+  ownKey?: string | null;
+  songId?: string;
 }
 
 interface SortableSongListProps<S extends SortableSong> {
@@ -53,7 +59,7 @@ interface SortableSongListProps<S extends SortableSong> {
   className?: string;
   /** Called with the old and new index of a moved song (instead of onReorder's full list). */
   onMove?: (from: number, to: number) => void;
-  /** Custom row content (number, title, details); the default is number, title and artist. */
+  /** Custom row content (number, title, details); the default is number, title, artist and key. */
   renderRow?: (song: S, row: { index: number; number: string; overlay: boolean }) => React.ReactNode;
   /** Tap on a row (ignored right after a drag). */
   onRowClick?: (song: S, index: number) => void;
@@ -67,6 +73,8 @@ interface SortableSongListProps<S extends SortableSong> {
   isCurrent?: (song: S, index: number) => boolean;
   /** Extra classes for every row. */
   rowClassName?: string;
+  /** Another height for the rows with their own content, e.g. tighter on a short screen. */
+  rowPad?: string;
   /** 'stage': white on black, for Stage mode. */
   tone?: 'default' | 'stage';
   /** How to reorder, for screen readers (default: about songs). */
@@ -79,13 +87,10 @@ const OVERLAY_Z = 150;
 
 const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
-const SongRowBody: React.FC<{ number: string; title: string; artist?: string }> = ({ number, title, artist }) => (
+const SongRowBody: React.FC<{ number: string; title: string; song: SortableSong }> = ({ number, title, song }) => (
   <>
     <span className="bw-label-sm text-muted-foreground min-w-5 shrink-0 tabular-nums">{number}</span>
-    <span className="flex-1 min-w-0 flex flex-col">
-      <span className="bw-body-md text-foreground truncate">{title}</span>
-      {artist && <span className="bw-label-xs text-muted-foreground truncate mt-1">{artist}</span>}
-    </span>
+    <SongWords title={title} artist={song.artist} songKey={song.songKey} own={song.ownKey} />
   </>
 );
 
@@ -100,6 +105,7 @@ interface RowView {
   current?: boolean;
   /** Custom content: roomier rows (Stage mode). */
   custom?: boolean;
+  pad?: string;
 }
 
 /** The row's content: a button when the row can be tapped. */
@@ -110,12 +116,12 @@ const RowContent: React.FC<{ view: RowView }> = ({ view }) =>
       onClick={view.onClick}
       aria-label={view.label}
       aria-current={view.current ? 'true' : undefined}
-      className={cn('flex flex-1 min-w-0 items-center text-left', view.custom ? 'gap-4 py-3' : 'gap-3 py-2')}
+      className={cn('flex flex-1 min-w-0 items-center text-left', view.custom ? 'gap-4 py-3' : 'gap-3 py-2', view.pad)}
     >
       {view.body}
     </button>
   ) : (
-    <span className={cn('flex flex-1 min-w-0 items-center', view.custom ? 'gap-4 py-3' : 'gap-3')}>{view.body}</span>
+    <span className={cn('flex flex-1 min-w-0 items-center', view.custom ? 'gap-4 py-3' : 'gap-3 py-2', view.pad)}>{view.body}</span>
   );
 
 function SortableRow({
@@ -155,6 +161,8 @@ function SortableRow({
   return (
     <li
       ref={setNodeRef}
+      data-setlist-song={song.songId}
+      data-sort-row={stage ? undefined : ''}
       {...(canReorder ? listeners : {})}
       onContextMenu={canReorder ? (e) => e.preventDefault() : undefined}
       style={{ transform: CSS.Translate.toString(transform), transition }}
@@ -233,6 +241,7 @@ export function SortableSongList<S extends SortableSong>({
   rowExtra,
   isCurrent,
   rowClassName,
+  rowPad,
   tone = 'default',
   instructions,
 }: SortableSongListProps<S>) {
@@ -335,11 +344,12 @@ export function SortableSongList<S extends SortableSong>({
     body: renderRow ? (
       renderRow(song, { index, number, overlay })
     ) : (
-      <SongRowBody number={number} title={song.title || t('Untitled song')} artist={song.artist} />
+      <SongRowBody number={number} title={song.title || t('Untitled song')} song={song} />
     ),
     label: rowLabel?.(song, index),
     current: isCurrent?.(song, index),
     custom: !!renderRow,
+    pad: rowPad,
     onClick:
       onRowClick && !overlay
         ? () => {
@@ -365,7 +375,7 @@ export function SortableSongList<S extends SortableSong>({
         position: positionOf(String(over?.id ?? active.id), uids),
         total: uids.length,
       }),
-    onDragCancel: ({ active }) => t('Reordering cancelled: {title} stays where it was', { title: titleOf(active.id as string) }),
+    onDragCancel: ({ active }) => t('Reordering canceled: {title} stays where it was', { title: titleOf(active.id as string) }),
   };
 
   const activeSong = activeId ? songs.find((s) => s.uid === activeId) : undefined;
@@ -374,7 +384,7 @@ export function SortableSongList<S extends SortableSong>({
     return (
       <ol aria-label={label} className={cn('flex flex-col', className)}>
         {songs.map((song, i) => (
-          <li key={song.uid} className={cn(ROW, rowExtra?.(song, i) && 'flex-wrap', rowClassName)}>
+          <li key={song.uid} data-sort-row={tone === 'stage' ? undefined : ''} className={cn(ROW, rowExtra?.(song, i) && 'flex-wrap', rowClassName)}>
             <RowContent view={viewOf(song, i, playNumber(startNumber + i))} />
             {rowAction && <span className="shrink-0 flex">{rowAction(song, i)}</span>}
             {onRemove && (

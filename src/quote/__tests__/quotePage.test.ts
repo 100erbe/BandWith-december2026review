@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageListeners } from '@/test/pageListeners';
 import type { QuoteLinkView } from '../types';
 import { QUOTE_STRINGS } from '../strings';
 
@@ -55,7 +56,9 @@ async function openPage() {
 const app = () => document.getElementById('app') as HTMLElement;
 const button = (text: string) => [...app().querySelectorAll('button')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
 
+let closePage: () => void;
 beforeEach(() => {
+  closePage = pageListeners();
   vi.useFakeTimers();
   vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co');
   vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_test');
@@ -74,6 +77,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  closePage();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -131,6 +135,29 @@ describe('quote page: consent is given on one version (#9)', () => {
     expect((document.getElementById('acc-check') as HTMLInputElement).checked).toBe(false);
   });
 
+  // The quote journey, Q5 (Dec 26): refused for a change that has not left the band's phone yet.
+  it('an answer refused while the new version is not here yet says so, and the page shows it when it comes', async () => {
+    let current = base();
+    answers.bw_quote_link_seen = () => current;
+    answers.bw_quote_link_view = () => current;
+    answers.bw_quote_link_respond = () => ({ ...current, stale: true });
+    await openPage();
+    (document.getElementById('acc-name') as HTMLInputElement).value = 'Emma Carter';
+    (document.getElementById('acc-check') as HTMLInputElement).checked = true;
+    button(S.accept).click();
+    await vi.advanceTimersByTimeAsync(0);
+    // True also when no new version is on its way (the gig was moved and nobody touched the quote).
+    expect(app().textContent).toContain('This quote can’t be accepted right now.');
+    expect(app().textContent).not.toContain('will be here soon');
+    expect(app().textContent).not.toContain(S.staleTitle);
+
+    current = base({ version: 2, quote: { ...base().quote, date: '2027-01-23' } });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(app().textContent).toContain(S.staleTitle);
+    expect(app().textContent).not.toContain('can’t be accepted right now');
+    expect((document.getElementById('acc-name') as HTMLInputElement).value).toBe('Emma Carter');
+  });
+
   it('the same version on the next poll keeps what the client typed', async () => {
     let current = base();
     answers.bw_quote_link_seen = () => current;
@@ -180,6 +207,55 @@ describe('quote page: the deposit receipt says what was received (#11)', () => {
     const receipt = (app().querySelector('[data-testid="deposit-paid"]') as HTMLElement).textContent || '';
     expect(receipt).not.toContain('€500');
     expect(receipt).toContain(S.depositPaidBodyNoAmount.replace('{band}', 'The Night Shift'));
+    expect(step('deposit')).toContain(S.stepReceived);
+    expect(step('deposit')).not.toContain('€500');
+  });
+
+  const step = (key: string) => app().querySelector(`[data-step="${key}"]`)?.textContent ?? '';
+  const totals = () => app().querySelector('.totals')?.textContent ?? '';
+
+  it('€300 came in: the steps say €300 and the €3,700 left; the €500 is called what was asked', async () => {
+    answers.bw_quote_link_seen = () => accepted({ deposit_paid: true, deposit_paid_amount: 300, deposit_paid_currency: 'EUR' });
+    await openPage();
+    expect(step('deposit')).toContain('€300');
+    expect(step('deposit')).not.toContain('€500');
+    expect(step('balance')).toContain('€3,700');
+    expect(totals()).toContain('Deposit asked 12.5%€500');
+  });
+
+  it('all of it came in: the quote reads as it was accepted', async () => {
+    answers.bw_quote_link_seen = () => accepted({ deposit_paid: true, deposit_paid_amount: 500, deposit_paid_currency: 'EUR' });
+    await openPage();
+    expect(step('deposit')).toContain('€500');
+    expect(step('balance')).toContain('€3,500');
+    expect(totals()).toContain('Deposit 12.5%€500');
+  });
+
+  it('the band said nothing came in: no thank you for a deposit, and all of it is left', async () => {
+    answers.bw_quote_link_seen = () => accepted({ deposit_paid: true, deposit_paid_amount: 0, deposit_paid_currency: 'EUR' });
+    await openPage();
+    expect(app().querySelector('[data-testid="deposit-paid"]')).toBeNull();
+    expect(app().textContent).not.toContain(S.depositPaidTitle);
+    expect(step('deposit')).toBe('');
+    expect(step('balance')).toContain('Payment €4,000');
+    expect(totals()).toContain('Deposit asked 12.5%€500');
+  });
+
+  // Dec 27: €200 of something else had come in, and the page said "Deposit · Received · Paid".
+  it('the balance asked with no deposit in, only another payment: no step says that the deposit came', async () => {
+    const balance = { v: 1, currency: 'EUR', total: 4000, received: [{ label: 'Already paid', amount: 200 }], other: 200, amount: 3800, amountLabel: '€3,800', dueDate: null, reference: 'Q-2026-0042 · Balance', bank: null, stripeUrl: null, cash: 'Cash', note: null } as NonNullable<QuoteLinkView['balance']>;
+    answers.bw_quote_link_seen = () => accepted({ deposit_paid: false, balance, balance_at: '2026-12-21T15:00:00Z', balance_paid: false });
+    await openPage();
+    expect(step('deposit')).toBe('');
+    expect(app().querySelector('.steps')?.textContent).not.toContain(S.stepReceived);
+    expect(step('balance')).toContain('€3,800');
+    // What did come in is said by its own name.
+    expect(totals()).toContain('Already paid−€200');
+    // The deposit in too: its step is done.
+    answers.bw_quote_link_seen = () => accepted({ deposit_paid: true, deposit_paid_amount: 500, deposit_paid_currency: 'EUR', balance: { ...balance, received: [{ label: 'Deposit received', amount: 500 }, ...balance.received], amount: 3300 }, balance_at: '2026-12-21T15:00:00Z', balance_paid: false });
+    await openPage();
+    expect(step('deposit')).toContain('€500');
+    expect(step('deposit')).toContain(S.stepReceived);
   });
 });
 

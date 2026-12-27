@@ -29,11 +29,13 @@ import { openRehearsalTell, rehearsalWhen } from '@/lib/rehearsalTell';
 import { sendQueuedRemoval, type QueuedRemoval } from './queuedRemoval';
 import { t } from '@/lib/i18n';
 import { showAppToast } from '@/lib/appToast';
+import { placeOf } from '@/lib/bandTab';
 
 export interface QueuedSetlist {
   bandId: string;
   name: string;
-  songs: { song_id: string; position: number; set_number: number }[];
+  /** `key`: the one it is played in here, null for the song's own; missing: its row's stays. */
+  songs: { song_id: string; position: number; set_number: number; key?: string | null }[];
   /** Editing: every song was removed from the gig's setlist. */
   cleared?: boolean;
   /** Editing: the setlist as the wizard loaded it (never overwrite a newer one). */
@@ -116,20 +118,20 @@ export const lineupDiff = (
  * a new invitation, then the removal notice. Only who is no longer `wanted` (with `base`, only who
  * was taken off that list: lineupDiff). Returns the lineup as it was and who left. Throws when it
  * can't be read or changed: the lineup step after the update tries again, as before.
- * `found`: told who is about to leave, before they do.
+ * `found`: told who is about to leave, before they do (waited for: what to tell them is kept first).
  */
 export const takeOutRemoved = async (
   eventId: string,
   wanted: readonly string[],
   base?: readonly string[] | null,
-  found?: (removed: string[], before: { user_id: string; status?: string | null }[]) => void,
+  found?: (removed: string[], before: { user_id: string; status?: string | null }[]) => void | Promise<void>,
 ): Promise<{ before: { user_id: string; status?: string | null; role?: string | null }[]; removed: string[] }> => {
   const { data, error } = await supabase.from('event_members').select('user_id, status, role').eq('event_id', eventId);
   if (error) throw error;
   const before = (data || []) as { user_id: string; status?: string | null; role?: string | null }[];
   const { removed } = lineupDiff(before, wanted.map((user_id) => ({ user_id }) as LineupRow), base);
   if (removed.length > 0) {
-    found?.(removed, before);
+    await found?.(removed, before);
     const { error: delErr } = await supabase.from('event_members').delete().eq('event_id', eventId).in('user_id', removed);
     if (delErr) throw delErr;
   }
@@ -301,17 +303,17 @@ const completeEarlierSetlist = async (setlist: QueuedSetlist): Promise<boolean> 
   const { data: songs, error: songsErr } = await supabase.from('setlist_songs').select('song_id').eq('setlist_id', id).limit(1);
   if (songsErr) throw songsErr;
   if ((songs || []).length === 0) {
-    const { error: insErr } = await supabase.from('setlist_songs').insert(setlist.songs.map((s) => ({ ...s, setlist_id: id })));
+    const { error: insErr } = await supabase.from('setlist_songs').insert(setlist.songs.map(({ key, ...s }) => ({ ...s, ...(key ? { key } : {}), setlist_id: id })));
     if (insErr) throw insErr;
   }
   return true;
 };
 
-/** Its own setlist, put there by an earlier try: written over whichever version of it is there (final audit H4). */
-const saveOverOwn = async (id: string, songs: { song_id: string; set_number: number }[], versions: QueuedSetlist['songs'][]) => {
+/** Its own setlist, put there by an earlier try: written over whichever version of it is there (final audit H4), every key said again. */
+const saveOverOwn = async (id: string, songs: { song_id: string; set_number: number; key?: string | null }[], versions: QueuedSetlist['songs'][]) => {
   for (let i = versions.length - 1; i >= 0; i--) {
     try {
-      return await saveExistingGigSetlist(id, songs, { id, songs: versions[i] });
+      return await saveExistingGigSetlist(id, songs, { id, songs: versions[i].map(({ key: _key, ...s }) => s) });
     } catch (err) {
       if (i === 0 || !(err instanceof SetlistConflictError)) throw err;
     }
@@ -330,18 +332,38 @@ const saveSetlist = async (eventId: string, setlist: QueuedSetlist, owner?: stri
   const { data: ev, error: readErr } = await supabase.from('events').select('setlist_id').eq('id', eventId).maybeSingle();
   if (readErr) throw readErr;
   const existingId = (ev as { setlist_id?: string | null } | null)?.setlist_id;
-  if (existingId) {
+  const songs = setlist.songs.map(({ song_id, set_number, key }) => ({ song_id, set_number, ...(key !== undefined ? { key } : {}) }));
+  const refuse = async (): Promise<void> => {
+    const me = owner ?? (await sessionUserId());
+    const kept = !!me && keepRefused(me, { kind: 'gigSetlist', eventId, setlistId: (setlist.loaded?.id ?? target)!, songs, reason: 'changed' });
+    if (!kept) {
+      if (me && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(LIVE_REFUSED_EVENT, { detail: { userId: me, kind: 'gigSetlist', full: true } }));
+      }
+      throw new RefusedListFullError('The refused list is full.');
+    }
+  };
+  // Taken off the gig meanwhile (2.0 "Remove setlist"): it is never put back with nobody asking. The edit goes
+  // to that setlist in Setlists; one deleted since keeps the edit in the refused list.
+  let target = existingId;
+  if (!existingId && setlist.loaded?.id) {
+    if (!setlist.songs.length) return;
+    const { data: row, error: rowErr } = await supabase.from('setlists').select('id').eq('id', setlist.loaded.id).maybeSingle();
+    if (rowErr) throw rowErr;
+    if (!row) return refuse();
+    target = setlist.loaded.id;
+  }
+  if (target) {
     if (setlist.songs.length === 0 && !setlist.cleared) return;
     // A queued create retried after an earlier try made and linked its own
     // setlist (the answer was lost): done, nothing to refuse (urgent 233
     // review, item 7). The link comes only once its songs are in (B9). The same for a gig opened with
     // no setlist (final audit M2: it was refused as someone else's).
-    const own = !setlist.loaded?.id && !!setlist.clientId && existingId === setlist.clientId;
-    if (own && !setlist.earlier) return tellSetlist(eventId, existingId, setlist);
+    const own = !setlist.loaded?.id && !!setlist.clientId && target === setlist.clientId;
+    if (own && !setlist.earlier) return tellSetlist(eventId, target, setlist);
     // Songs and count in one transaction (188); the setlist keeps its name.
-    const songs = setlist.songs.map(({ song_id, set_number }) => ({ song_id, set_number }));
     try {
-      await (own ? saveOverOwn(existingId, songs, setlist.earlier!) : saveExistingGigSetlist(existingId, songs, setlist.loaded));
+      await (own ? saveOverOwn(target, songs, setlist.earlier!) : saveExistingGigSetlist(target, songs, setlist.loaded));
     } catch (err) {
       // Someone else's setlist meanwhile: not written over it, and never
       // thrown away: kept in the refused list (Settings › Offline & live)
@@ -349,14 +371,7 @@ const saveSetlist = async (eventId: string, setlist: QueuedSetlist, owner?: stri
       // is signed in now), and the app says so (LIVE_REFUSED_EVENT). No room
       // there: it stays queued and the app asks to review the list.
       if (err instanceof SetlistConflictError) {
-        const me = owner ?? (await sessionUserId());
-        const kept = !!me && keepRefused(me, { kind: 'gigSetlist', eventId, setlistId: setlist.loaded?.id ?? existingId ?? undefined, songs, reason: 'changed' });
-        if (!kept) {
-          if (me && typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent(LIVE_REFUSED_EVENT, { detail: { userId: me, kind: 'gigSetlist', full: true } }));
-          }
-          throw new RefusedListFullError('The refused list is full.');
-        }
+        await refuse();
         // Kept in the refused list: this step is done (A15: it counted as
         // failed, so the copy was filed again on every pass and the gig's
         // later edits waited behind it).
@@ -364,8 +379,8 @@ const saveSetlist = async (eventId: string, setlist: QueuedSetlist, owner?: stri
       }
       throw err;
     }
-    if (own) tellSetlist(eventId, existingId, setlist);
-    await keepInRepertoire(existingId, setlist);
+    if (own) tellSetlist(eventId, target, setlist);
+    await keepInRepertoire(target, setlist);
     return;
   }
   if (setlist.songs.length === 0) return;
@@ -382,7 +397,7 @@ const saveSetlist = async (eventId: string, setlist: QueuedSetlist, owner?: stri
   const setlistId = madeBefore ? setlist.clientId : sl?.id;
   if (!setlistId) return;
   if (madeBefore && setlist.earlier) {
-    await saveOverOwn(setlistId, setlist.songs.map(({ song_id, set_number }) => ({ song_id, set_number })), setlist.earlier);
+    await saveOverOwn(setlistId, setlist.songs.map(({ song_id, set_number, key }) => ({ song_id, set_number, ...(key !== undefined ? { key } : {}) })), setlist.earlier);
   }
   const { error: linkErr } = await supabase.from('events').update({ setlist_id: setlistId }).eq('id', eventId);
   if (linkErr) throw linkErr;
@@ -432,7 +447,7 @@ const saveLineup = async (eventId: string, { lineup = [], lineupBase: base, line
     feeRequest: `lineup:${eventId}:${typed.map((r) => `${r.user_id}=${r.fee}`).join(',')}`,
   }, 'refused', 'changed');
   showAppToast(kept
-    ? t('Someone else changed the fees of {title} meanwhile, so yours weren’t saved. They’re kept in {place}.', { title, place: `${t('Settings & account')} › ${t('Offline & live')}` })
+    ? t('Someone else changed the fees of {title} meanwhile, so yours weren’t saved. They’re kept in {place}.', { title, place: placeOf('offline', t) })
     : t('Saved. Someone else added {names} meanwhile with another fee: theirs stays.', { names: theirs.map(nameOf).join(', ') }), 'error');
 };
 

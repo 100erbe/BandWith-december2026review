@@ -31,7 +31,7 @@ describe('demo client: money overview (212)', () => {
     expect(error).toBeNull();
     const rows = parseOverviewRows(data);
     const titles = rows.gigs.map((g) => g.title);
-    expect(titles).toEqual(expect.arrayContaining(['Hudson Valley Wedding', 'Summer Fest Opening', 'Private party — Montauk', 'Tech Summit Afterparty']));
+    expect(titles).toEqual(expect.arrayContaining(['Hudson Valley Wedding', 'Uptown Fest Opening', 'Private party — Montauk', 'Tech Summit Afterparty']));
     expect(titles).not.toContain('Weekly rehearsal');
     expect(titles).not.toContain('Vocal lesson');
     const wedding = rows.gigs.find((g) => g.title === 'Hudson Valley Wedding')!;
@@ -42,7 +42,7 @@ describe('demo client: money overview (212)', () => {
     expect(rows.expenses.some((e) => e.title === 'Van rental')).toBe(true);
   });
 
-  it('Montauk: the deposit is in, the rest is late; its profit is the gig card’s band fund', async () => {
+  it('Montauk: the deposit is in, the rest is still to collect; its profit is the gig card’s band fund', async () => {
     const rows = parseOverviewRows((await read()).data);
     const montauk = rows.gigs.find((g) => g.title === 'Private party — Montauk')!;
     const year = Number(montauk.date.slice(0, 4));
@@ -51,8 +51,8 @@ describe('demo client: money overview (212)', () => {
     expect(line).toMatchObject({ fee: 2200, received: 700, due: 1500, expenses: 180 });
     expect(line.profit).toBe(gigBandFund(2200, line.musicians, [{ amount: 180 }]));
     const owes = o.owing.find((x) => x.eventId === montauk.id)!;
-    expect(owes).toMatchObject({ client: 'Alex Rivera', due: 1500, late: true, asked: false });
-    expect(owes.daysLate).toBe(19);
+    expect(owes).toMatchObject({ client: 'Alex Rivera', due: 1500, state: 'collect', late: false, daysLate: 0, asked: false });
+    expect(owes.since).toBe(montauk.date);
   });
 
   it('privacy: a member of the band is refused and gets no rows', async () => {

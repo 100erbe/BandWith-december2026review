@@ -29,8 +29,8 @@ describe('pages over the page they were opened from', () => {
 
   it('H2: pricing from a gig, a quote or its share sheet, and a residency from a gig, open over them', () => {
     expect(block(app, 'const openPricingOver = ', '};')).toMatch(/nav\.openHub\('pricing', undefined, \{ over: true \}\)/);
-    // The gig, the quotes and Analytics hand over what comes back after it (#720, 183).
-    expect(app.match(/\(afterClose\) => openPricingOver\('branding', afterClose\)/g)).toHaveLength(3);
+    // The gig, the quotes, Analytics and Home's late client (2.0) hand over what comes back after it (#720, 183).
+    expect(app.match(/\(afterClose\) => openPricingOver\('branding', afterClose\)/g)).toHaveLength(4);
     expect(app).toContain("onOpenBandSettings={() => openPricingOver('branding')}");
     expect(app).toMatch(/onOpenResidency=\{\(seriesId: string\) => nav\.openHub\('residency', \{ seriesId, bandId: selectedEvent\.band_id \}, \{ over: true \}\)\}/);
   });
@@ -140,6 +140,14 @@ describe('5, 32: an answer keeps the page I was on, with a line saying what happ
   });
 });
 
+describe('12-25: the gig page says what I answered', () => {
+  it('"dropped out" only after a Going; a yes to a quote is not "You\'re in"', () => {
+    expect(app.match(/t\('You dropped out of this event\.'\)/g)).toHaveLength(1); // answerDoneText's own
+    expect(app).toContain("answerDoneText('declined', told.previousStatus), told.bandId");
+    expect(app).toMatch(/eventTypeOf\(ev\) === 'quote' \? answerDoneText\('declined'\) : t\("You're in"\)/);
+  });
+});
+
 describe('297: a band invite shows on Home on every screen', () => {
   it('Home’s next gig beside the list does not hide it; a page in the list column does', () => {
     const rule = 'hidden={!!nav.top.hub || (!twoPane && !!nav.top.detail) || isCreateEventOpen}';
@@ -156,7 +164,7 @@ describe('CI 50864731202', () => {
 });
 
 describe('local e2e 12-21', () => {
-  it('18: a page opened from the Inbox is in front: the Inbox waits beneath, undrawn', () => {
+  it('18: a page opened from the Inbox is in front: the Inbox waits beneath, undrawn', async () => {
     // But one notice opened by its push (292) is in front wherever it was tapped.
     expect(app).toMatch(/const isNotificationsOpen = inboxOpen \|\| nav\.top\.detail\?\.id === 'notification'\s*\|\| \(!inboxInStack && \(!!selectedNotification \|\| selectedNotifications\.length > 0\)\);/);
     expect(app).toMatch(/behind=\{inboxPageInFront\}/);
@@ -164,9 +172,15 @@ describe('local e2e 12-21', () => {
     const fronts = app.slice(app.indexOf('closeFrontsRef.current = (sheet) => {'), app.indexOf('emitNavigate(nav.lit);'));
     for (const close of ['closeToPractise', 'closeBandFiles', 'closeLyricsToLeave', 'closeChordEditor', 'closeSuggestChange']) expect(fronts).toContain(`${close}();`);
     // They hold typed text (chords): a quote opened from Home or from its toast asks about it first.
-    const quoteOpens = [...app.matchAll(/(.{0,24})closeLayersFor\("card"\); setQuoteFocus\((?:quoteId|savedQuoteId)\)/g)].map((m) => m[1]);
-    expect(quoteOpens).toHaveLength(2);
-    for (const before of quoteOpens) expect(before).toMatch(/runGuarded\(\(\) => \{ $/);
+    const quoteOpens = [...app.matchAll(/(.{0,32})closeLayersFor\("card"\); setQuoteFocus\((?:quoteId(?:, turn)?|savedQuoteId)\)/g)].map((m) => m[1]);
+    // The third, "Ask the client about the change" on a contract, has the contract's own form in front: that one asks
+    // (leaveForm) before it says where to go, and asking here too would be the same question twice.
+    const [fromContract, others] = [quoteOpens.filter((x) => x.includes('closeContracts(); ')), quoteOpens.filter((x) => !x.includes('closeContracts(); '))];
+    expect([fromContract.length, others.length]).toEqual([1, 2]);
+    for (const before of others) expect(before).toMatch(/runGuarded\(\(\) => \{ $/);
+    const contracts = (await import('../../views/ContractsView.tsx?raw')).default as string;
+    expect(contracts).toMatch(/const askAbout = \(quoteId: string\) =>\s*leaveForm\(\(\) => \{[^}]*onAskClient\?\.\(quoteId\);/);
+    expect(contracts.match(/onAskClient\?\.\(/g)).toHaveLength(1);
     // Its push closes the sheets in front and opens on the Inbox: nothing covers it.
     expect(app).toMatch(/if \(row\) \{[^}]*closeLayersFor\("view"\);\s*openInboxRef\.current\(\);\s*setSelectedNotification\(row\);/);
     expect(app).toMatch(/isOpen=\{isNotificationsOpen\}/);
@@ -249,7 +263,7 @@ describe('merge with #720 and #741', () => {
 
   it('1: a song tapped with a setlist open beside the list takes its place, after its unsaved changes', async () => {
     const rep = (await import('../../views/SetlistManagerView.tsx?raw')).default as string;
-    const row = block(rep, 'const openSongRow = (song: Song, open: boolean) => {', '  };');
+    const row = block(rep, 'const showSongRow = (song: Song, open: boolean) => {', '  };');
     expect(row).toMatch(/else if \(editingSetlistId\) guardEditor\(\(\) => \{\s*closeSetlistEditor\(\);\s*setOpenSongId\(song\.id\);/);
     // A song waiting to be sent opens its own sheet (#741), before any of that.
     expect(row.indexOf("state === 'waiting'")).toBeLessThan(row.indexOf('editingSetlistId'));

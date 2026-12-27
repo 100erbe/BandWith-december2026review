@@ -1,5 +1,6 @@
+import type { Locator } from '@playwright/test';
 import { test, expect, type App } from '../fixtures';
-import { escapeRe, isWide, openCreate, pickQuoteDate } from '../support/flows';
+import { escapeRe, openCreate, openRow, pickQuoteDate, quoteMore, quotePage } from '../support/flows';
 
 /**
  * Urgent quote fixes (12-20): editing a saved quote never writes one quote's
@@ -7,7 +8,7 @@ import { escapeRe, isWide, openCreate, pickQuoteDate } from '../support/flows';
  * price or the "valid until" date the user did not change.
  *
  * Demo quotes (src/lib/demo/seed.ts): Q-2026-0012 Rachel Kim, 40th birthday
- * party (draft); Q-2026-0013 Northwind Conferences, Year-end gala (sent, base
+ * party (draft); Q-2026-0013 Northwind Conferences, Spring gala (sent, base
  * fee $3,800 plus a separate sound fee of $900 = $4,700, saved before quotes
  * kept a production type, valid until 14 days from today).
  */
@@ -31,18 +32,31 @@ async function notifyQuote(app: App, quoteId: string) {
 
 async function openQuote(app: App, quoteId: string) {
   await notifyQuote(app, quoteId);
-  await expect(app.button('Edit quote').first()).toBeVisible();
+  await expect(quotePage(app)).toBeVisible();
   await app.settle();
 }
 
 async function editQuote(app: App, quoteId: string) {
   await openQuote(app, quoteId);
-  await app.button('Edit quote').first().click();
+  await quoteMore(app, 'Edit quote');
   await expect(wizard(app)).toBeVisible();
   await app.settle();
 }
 
-const titleField = (app: App) => wizard(app).getByLabel(app.t('Event title')).first();
+/** The title, under its row (an edit is the page of a new quote, 2.0). */
+async function titleField(app: App) {
+  await openSection(app, 'Kind of event and details');
+  return wizard(app).getByLabel(app.t('Event title')).filter({ visible: true }).first();
+}
+/** The rows "Client" and "Client email" (2.0). */
+const client = (app: App, row: 'Client' | 'Client email') => wizard(app).getByLabel(app.t(row), { exact: true }).filter({ visible: true }).first();
+const retitle = async (app: App, title: string) => (await titleField(app)).fill(title);
+
+/** Out of the send sheet without sending: its bottom button is Send (2.0), so the way out is Close, on the Duo in the side rail. */
+const leaveSend = (app: App, sheet: Locator) => {
+  const close = { name: app.t('Close'), exact: true };
+  return sheet.getByRole('button', close).or(app.page.locator('.bw-duo-rail').getByRole('button', close)).filter({ visible: true }).first().click();
+};
 
 /** Save. `sent`: the client already has the quote, so the sheet to send the update comes next. */
 async function save(app: App, opts: { sent?: boolean; keepExpired?: boolean } = {}) {
@@ -58,16 +72,14 @@ async function save(app: App, opts: { sent?: boolean; keepExpired?: boolean } = 
     const pdf = app.page.getByRole('dialog', { name: app.t('Quote PDF ready') });
     await expect(pdf).toBeVisible();
     await app.settle();
-    // Small screens end the sheet with Done; wider ones have Close.
-    const close = new RegExp(`^(${escapeRe(app.t('Done'))}|${escapeRe(app.t('Close'))})$`);
-    await pdf.getByRole('button', { name: close }).filter({ visible: true }).first().click();
+    await leaveSend(app, pdf);
     await expect(pdf).toBeHidden();
   }
   await app.settle();
 }
 
-async function openSection(app: App, step: string) {
-  const head = wizard(app).getByRole('button', { name: new RegExp(`^${step}`) }).first();
+async function openSection(app: App, name: string) {
+  const head = wizard(app).getByRole('button', { name: new RegExp(`^${escapeRe(app.t(name))}`) }).first();
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
   await app.settle();
 }
@@ -94,7 +106,10 @@ const dayFromToday = (app: App, days: number) =>
 test.describe('293: a notification about another quote while one is being edited', () => {
   test('the app asks first; Keep editing stays on the open quote, Discard opens the other one with its own data @smoke', async ({ app }) => {
     await editQuote(app, GALA);
-    await titleField(app).fill('My edited title');
+    await retitle(app, 'My edited title');
+    // The client too: nothing typed on this quote may reach the other one.
+    await client(app, 'Client').fill('Someone Else');
+    await client(app, 'Client email').fill('someone@example.com');
 
     await notifyQuote(app, BIRTHDAY);
     // One question for every way out of a form (b2 leave guard): an edited quote's changes can be saved here too.
@@ -111,29 +126,31 @@ test.describe('293: a notification about another quote while one is being edited
     await ask.getByRole('button', { name: app.t('Keep editing') }).last().click();
     await expect(ask).toBeHidden();
     // Still the gala, with what was typed.
-    await expect(titleField(app)).toHaveValue('My edited title');
-    await expect(wizard(app)).toContainText('Q-2026-0013');
+    await expect(await titleField(app)).toHaveValue('My edited title');
+    await expect(client(app, 'Client')).toHaveValue('Someone Else');
+    await expect(wizard(app)).toContainText(/Q-\d{4}-0013/);
 
     await notifyQuote(app, BIRTHDAY);
     await expect(ask).toBeVisible();
     await ask.getByRole('button', { name: app.t('Discard') }).click();
     await expect(wizard(app)).toBeHidden();
     // The birthday quote opens, and its editor holds the birthday quote.
-    await app.button('Edit quote').first().click();
+    await quoteMore(app, 'Edit quote');
     await expect(wizard(app)).toBeVisible();
-    await expect(wizard(app)).toContainText('Q-2026-0012');
-    await expect(wizard(app).getByLabel(app.t('Client name')).first()).toHaveValue('Rachel Kim');
-    await expect(titleField(app)).toHaveValue('40th birthday party');
+    await expect(wizard(app)).toContainText(/Q-\d{4}-0012/);
+    await expect(client(app, 'Client')).toHaveValue('Rachel Kim');
+    await expect(client(app, 'Client email')).toHaveValue('rachel.kim@example.com');
+    await expect(await titleField(app)).toHaveValue('40th birthday party');
     await save(app);
 
     const birthday = await quoteRow(app, BIRTHDAY);
-    expect([birthday.client_name, birthday.event_name, birthday.base_fee]).toEqual(['Rachel Kim', '40th birthday party', 1600]);
+    expect([birthday.client_name, birthday.client_email, birthday.event_name, birthday.base_fee]).toEqual(['Rachel Kim', 'rachel.kim@example.com', '40th birthday party', 1600]);
     const gala = await quoteRow(app, GALA);
-    expect([gala.client_name, gala.event_name, gala.base_fee]).toEqual(['Northwind Conferences', 'Year-end gala', 3800]);
+    expect([gala.client_name, gala.client_email, gala.event_name, gala.base_fee]).toEqual(['Northwind Conferences', 'ops@northwind.example', 'Spring gala', 3800]);
     // Reopened, each quote shows its own data. (The test ends on a quote, not on
     // the list: on the Duo laptop pose the bare list already puts a row on the fold.)
     await openQuote(app, GALA);
-    await expect(app.page.getByText('Year-end gala').filter({ visible: true }).first()).toBeVisible();
+    await expect(app.page.getByText('Spring gala').filter({ visible: true }).first()).toBeVisible();
   });
 });
 
@@ -141,21 +158,21 @@ test.describe('293, review: every way to another quote goes through the same que
   test('Save in the question saves the open quote, then the other one opens with its own data', async ({ app }) => {
     // The birthday is a draft: nothing to send to a client after the save.
     await editQuote(app, BIRTHDAY);
-    await titleField(app).fill('My edited title');
+    await retitle(app, 'My edited title');
     await notifyQuote(app, GALA);
     const ask = app.page.getByRole('dialog', { name: app.t('Save your changes?') });
     await ask.getByRole('button', { name: app.t('Save'), exact: true }).click();
     await expect(wizard(app)).toBeHidden();
-    await expect(app.page.getByText('Q-2026-0013').filter({ visible: true }).first()).toBeVisible();
+    await expect(app.page.getByText(/Q-\d{4}-0013/).filter({ visible: true }).first()).toBeVisible();
     const birthday = await quoteRow(app, BIRTHDAY);
     expect([birthday.client_name, birthday.event_name, birthday.base_fee]).toEqual(['Rachel Kim', 'My edited title', 1600]);
     const gala = await quoteRow(app, GALA);
-    expect([gala.client_name, gala.event_name, gala.base_fee]).toEqual(['Northwind Conferences', 'Year-end gala', 3800]);
+    expect([gala.client_name, gala.event_name, gala.base_fee]).toEqual(['Northwind Conferences', 'Spring gala', 3800]);
   });
 
   test('a notification about the quote already open: Keep editing leaves the editor as it is @smoke', async ({ app }) => {
     await editQuote(app, GALA);
-    await titleField(app).fill('My edited title');
+    await retitle(app, 'My edited title');
     await notifyQuote(app, GALA);
     const ask = app.page.getByRole('dialog', { name: app.t('Save your changes?') });
     await expect(ask).toBeVisible();
@@ -163,16 +180,16 @@ test.describe('293, review: every way to another quote goes through the same que
     await ask.getByRole('button', { name: app.t('Keep editing') }).last().click();
     await expect(ask).toBeHidden();
     await expect(app.page.getByRole('dialog', { name: app.t('Open another quote?') })).toHaveCount(0);
-    await expect(titleField(app)).toHaveValue('My edited title');
-    await expect(wizard(app)).toContainText('Q-2026-0013');
+    await expect(await titleField(app)).toHaveValue('My edited title');
+    await expect(wizard(app)).toContainText(/Q-\d{4}-0013/);
   });
 
   test('two panes: a tap on another quote in the list asks first @smoke', async ({ app }, testInfo) => {
     test.skip(!['ipad-landscape', 'duo-book'].includes(testInfo.project.name), 'the list beside the editor: iPad landscape, Duo book');
     await editQuote(app, GALA);
-    await titleField(app).fill('My edited title');
+    await retitle(app, 'My edited title');
     // The list stays beside the editor: its birthday row.
-    await app.page.getByRole('button', { name: /^Rachel Kim 40th birthday party/ }).first().click();
+    await app.page.locator('.bw-pane-hub').last().getByRole('button', { name: /40th birthday party.*Rachel Kim/ }).first().click();
     const ask = app.page.getByRole('dialog', { name: app.t('Open another quote?') });
     await expect(ask).toBeVisible();
     await app.settle();
@@ -180,13 +197,13 @@ test.describe('293, review: every way to another quote goes through the same que
     await expectOnScreen(app, ask.getByRole('button', { name: app.t('Discard') }));
     await app.page.screenshot({ path: testInfo.outputPath('ask-list.png') });
     await ask.getByRole('button', { name: app.t('Keep editing') }).last().click();
-    await expect(titleField(app)).toHaveValue('My edited title');
-    await expect(wizard(app)).toContainText('Q-2026-0013');
+    await expect(await titleField(app)).toHaveValue('My edited title');
+    await expect(wizard(app)).toContainText(/Q-\d{4}-0013/);
     // The open quote's own row: nothing to ask, the editor stays.
-    await app.page.getByRole('button', { name: /^Northwind Conferences Year-end gala/ }).first().click();
+    await app.page.locator('.bw-pane-hub').last().getByRole('button', { name: /Spring gala.*Northwind Conferences/ }).first().click();
     await app.settle();
     await expect(ask).toBeHidden();
-    await expect(titleField(app)).toHaveValue('My edited title');
+    await expect(await titleField(app)).toHaveValue('My edited title');
   });
 });
 
@@ -204,7 +221,7 @@ test.describe('294: a reopened quote shows its lineup ticked', () => {
       ];
     });
     await editQuote(app, BIRTHDAY);
-    await openSection(app, '03');
+    await openSection(app, 'Lineup');
     await wizard(app).getByRole('button', { name: app.t('Customize') }).click();
     await app.settle();
 
@@ -234,11 +251,11 @@ test.describe('295 and 125: an edit that changes no price keeps the prices and t
     const before = await quoteRow(app, GALA);
     expect([before.base_fee, before.sound_fee, before.total, before.valid_until]).toEqual([3800, 900, 4700, await dayFromToday(app, 14)]);
     await editQuote(app, GALA);
-    await titleField(app).fill('Year-end gala 2027');
+    await retitle(app, 'Spring gala 2027');
     await save(app, { sent: true });
 
     const after = await quoteRow(app, GALA);
-    expect(after.event_name).toBe('Year-end gala 2027');
+    expect(after.event_name).toBe('Spring gala 2027');
     expect([after.base_fee, after.sound_fee, after.total]).toEqual([3800, 900, 4700]);
     expect(after.valid_until).toBe(before.valid_until);
     // Review #5: and shown as before (the client page, the PDF).
@@ -253,12 +270,12 @@ test.describe('295 and 125: an edit that changes no price keeps the prices and t
       q.valid_until = expired;
     });
     await editQuote(app, GALA);
-    await titleField(app).fill('Year-end gala!');
+    await retitle(app, 'Spring gala!');
     await save(app, { sent: true, keepExpired: true });
     expect((await quoteRow(app, GALA)).valid_until).toBe(expired);
 
     await editQuote(app, GALA);
-    await openSection(app, '04');
+    await openSection(app, 'Terms and options');
     await wizard(app).getByLabel(new RegExp(escapeRe(app.t('Quote validity (until {date})', { date: '__' })).replace('__', '.*'))).first().selectOption('60');
     await save(app, { sent: true });
     expect((await quoteRow(app, GALA)).valid_until).toBe(await dayFromToday(app, 60));
@@ -276,12 +293,12 @@ test.describe('125, review: an expired quote is offered a renewal before it reac
     });
     const days = 21;
     await editQuote(app, GALA);
-    await openSection(app, '04');
+    await openSection(app, 'Terms and options');
     const renewToday = wizard(app).getByRole('button', { name: app.t('Renew from today') });
     await renewToday.scrollIntoViewIfNeeded();
     await expect(renewToday).toBeVisible();
     await app.page.screenshot({ path: testInfo.outputPath('renew-today.png') });
-    await titleField(app).fill('Year-end gala!');
+    await retitle(app, 'Spring gala!');
     await wizard(app).getByRole('button', { name: new RegExp(`^${escapeRe(app.t('Save'))}$`) }).last().click();
     const renew = app.page.getByRole('dialog', { name: app.t('Renew this quote?') });
     await expect(renew).toBeVisible();
@@ -293,8 +310,8 @@ test.describe('125, review: an expired quote is offered a renewal before it reac
     await expect(pdf).toBeVisible();
     expect((await quoteRow(app, GALA)).valid_until).toBe(await dayFromToday(app, days));
     await app.settle();
-    const close = new RegExp(`^(${escapeRe(app.t('Done'))}|${escapeRe(app.t('Close'))})$`);
-    await pdf.getByRole('button', { name: close }).filter({ visible: true }).first().click();
+    await leaveSend(app, pdf);
+    await expect(pdf).toBeHidden();
     await openQuote(app, GALA);
   });
 });
@@ -302,7 +319,7 @@ test.describe('125, review: an expired quote is offered a renewal before it reac
 test.describe('129: a fee typed by hand stays when the lineup changes', () => {
   test('adding a musician keeps the fee and offers Recalculate @smoke', async ({ app }) => {
     await editQuote(app, GALA);
-    await openSection(app, '03');
+    await openSection(app, 'Lineup');
     await wizard(app).getByRole('button', { name: app.t('Customize') }).click();
     await app.settle();
     await wizard(app).getByRole('checkbox', { name: /Marta C\./ }).click();
@@ -322,7 +339,7 @@ test.describe('129: a fee typed by hand stays when the lineup changes', () => {
 
   test('Recalculate puts the computed price in, only when asked', async ({ app }) => {
     await editQuote(app, GALA);
-    await openSection(app, '03');
+    await openSection(app, 'Lineup');
     await wizard(app).getByRole('button', { name: app.t('Customize') }).click();
     await app.settle();
     await wizard(app).getByRole('checkbox', { name: /Marta C\./ }).click();
@@ -339,32 +356,18 @@ test.describe('129: a fee typed by hand stays when the lineup changes', () => {
   test('a new quote: a fee typed by hand survives a change of formation', async ({ app }) => {
     await openCreate(app, 'New quote');
     await app.page.getByPlaceholder(app.t('Client full name')).filter({ visible: true }).first().fill('Rachel Kim');
-    const wide = await isWide(app);
-    const step = (n: number) => app.page.getByRole('button', { name: new RegExp(`^${escapeRe(app.t('Step {step}: {title}', { step: n, title: '' }).trim())}`, 'i') }).filter({ visible: true }).first();
-    const fee = () => app.page.getByLabel(app.t('Base fee override')).filter({ visible: true }).last();
-    // Phone: the fee is on step 3. Wide: in the billing sheet of the composer.
-    const billing = app.page.getByRole('dialog').filter({ has: app.page.getByLabel(app.t('Base fee override')) });
+    const fee = () => app.page.getByLabel(app.t('Band fee')).filter({ visible: true }).last();
+    // The fee is in its own row of the page, on the phone and in the columns of a tablet.
     const openFee = async () => {
-      if (wide) await app.button('Edit billing & terms').last().click();
-      else await step(3).click();
+      await openRow(app, 'Price and discount');
       await app.settle();
     };
-    const closeFee = async () => {
-      if (wide) {
-        await billing.getByRole('button', { name: app.t('Done'), exact: true }).last().click();
-        await expect(billing).toBeHidden();
-      } else await step(1).click();
-      await app.settle();
-    };
-    // Phone: step 3 opens once step 2 has a date (12-20 #121).
-    if (!wide) {
-      await step(2).click();
-      await app.settle();
-    }
+    const closeFee = () => app.settle();
     await pickQuoteDate(app);
     await openFee();
     await fee().fill('3000');
     await closeFee();
+    await openRow(app, 'Lineup');
     await app.button('Trio').last().click();
     await app.settle();
     await openFee();

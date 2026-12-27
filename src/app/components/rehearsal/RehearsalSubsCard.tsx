@@ -1,8 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { PERSON_NAME } from '@/app/components/home/HomeLabel';
 import { cn } from '@/app/components/ui/utils';
-import { PillButton } from '@/app/components/bw';
 import { SelectPill } from '@/app/components/bw/SelectPill';
-import { t, intlLocale } from '@/lib/i18n';
+import { LoadFailed } from '@/app/components/bw/LoadFailed';
+import { dateName, t } from '@/lib/i18n';
+import { instrumentText } from '@/lib/instruments';
 import { personInitials } from '@/lib/personName';
 import { listGigSubsForRehearsal, listUpcomingGigs, type GigSub, type UpcomingGig } from '@/lib/services/rehearsalSubs';
 
@@ -28,7 +30,7 @@ export interface RehearsalSubsCardProps {
 
 const dayLabel = (iso: string) => {
   if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) return '';
-  return new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString(intlLocale(), { weekday: 'short', month: 'short', day: 'numeric' });
+  return dateName(new Date(`${iso.slice(0, 10)}T00:00:00`), { weekday: 'short', month: 'short', day: 'numeric' });
 };
 
 /** The same 4×4 dot tick as the band roster rows. */
@@ -131,12 +133,7 @@ export const RehearsalSubsCard: React.FC<RehearsalSubsCardProps> = ({ bandId, fi
         </SelectPill>
         )}
         {gigsFailed && (
-          <p className="bw-body-sm text-muted-foreground flex items-center gap-2 flex-wrap">
-            {t('Couldn’t load your gigs.')}
-            <button type="button" className="bw-label-sm underline" onClick={() => setGigsTick((n) => n + 1)}>
-              {t('Try again')}
-            </button>
-          </p>
+          <LoadFailed compact message={t('Couldn’t load your gigs.')} onRetry={() => setGigsTick((n) => n + 1)} />
         )}
       </div>
 
@@ -144,15 +141,11 @@ export const RehearsalSubsCard: React.FC<RehearsalSubsCardProps> = ({ bandId, fi
         <div role="group" aria-label={t('Subs')} className="flex flex-col gap-1">
           <span className="bw-label-sm text-muted-foreground">{t('Subs')}</span>
           {subsFailed ? (
-            <div className="flex items-center gap-2 flex-wrap">
-              <p className="bw-body-sm text-muted-foreground">
-                {t('Couldn’t load the gig’s subs.')}
-                {!askAll && ` ${t('You can also ask them later from the rehearsal’s page.')}`}
-              </p>
-              <PillButton variant="ghost" size="sm" fullWidth={false} onClick={() => setSubsTick((n) => n + 1)}>
-                {t('Try again')}
-              </PillButton>
-            </div>
+            <LoadFailed
+              compact
+              message={`${t('Couldn’t load the gig’s subs.')}${askAll ? '' : ` ${t('You can also ask them later from the rehearsal’s page.')}`}`}
+              onRetry={() => setSubsTick((n) => n + 1)}
+            />
           ) : subs === null ? (
             <p className="bw-body-sm text-muted-foreground">{t('Loading…')}</p>
           ) : subs.length === 0 ? (
@@ -178,9 +171,9 @@ export const RehearsalSubsCard: React.FC<RehearsalSubsCardProps> = ({ bandId, fi
                         {personInitials({ full_name: s.name })}
                       </span>
                       <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                        <span className={cn('bw-label-md truncate', !on && 'text-muted-foreground')}>{s.name}</span>
+                        <span className={cn(PERSON_NAME, !on && 'text-muted-foreground')}>{s.name}</span>
                         <span className="bw-body-sm text-muted-foreground truncate">
-                          {s.role ? t('{role} · booked for the gig', { role: s.role }) : t('Booked for the gig')}
+                          {s.role ? t('{role} · booked for the gig', { role: instrumentText(s.role) }) : t('Booked for the gig')}
                         </span>
                       </span>
                     </button>

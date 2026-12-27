@@ -12,19 +12,19 @@ import { defineLifecycle } from './lifecycle.ts';
  *   declined once, and a declined quote offers no answer buttons.
  *   (QuotesExpanded.tsx handleSetOutcome; 105 bw_quote_link_set_outcome.)
  * - QuoteClientLink.tsx: an accepted quote shows Next steps: the deposit
- *   first when it asks for one, "Create gig" on the gig row (with no deposit
- *   to wait for, "Create gig from quote"), and "Prepare contract" (ContractsView page "Read it, then send it",
+ *   on its row when it asks for one, "Create gig from quote" as the page's
+ *   button, and "Prepare contract" (ContractsView page "Read it, then send it",
  *   "Performance agreement · {event}").
  * - convertQuoteToEvent / gigFromAcceptedQuote (quotes.ts): the gig is
  *   created confirmed and the quote keeps converted_to_event_id.
  * - EventDetail.tsx: an upcoming band gig has Options → Revert to quote → "Revert to
  *   quote?" (Revert to quote / Keep the gig); rehearsals, personal gigs and
  *   past gigs don't (canRevertToQuote, isPast branch). A quote event has
- *   CONFIRM AS GIG; AuthenticatedApp.tsx handleConfirmQuote toasts "Quote
+ *   Confirm gig; AuthenticatedApp.tsx handleConfirmQuote toasts "Quote
  *   confirmed as Gig!" with UNDO; handleRevertQuote sets the event back to
  *   tentative and the quote to Viewed / Sent / Draft.
  * - Academy: business.ts "Quotes" (Mark as sent first; Accepted confirms the
- *   gig; CONFIRM AS GIG + UNDO for 8 seconds; no Revert to quote (Options) on
+ *   gig; Confirm gig + UNDO for 8 seconds; no Revert to quote (Options) on
  *   rehearsals and personal gigs).
  */
 export const quote = defineLifecycle({
@@ -39,7 +39,7 @@ export const quote = defineLifecycle({
       on: { OPEN_DRAFT_QUOTE: 'draft', OPEN_TENTATIVE: 'tentativeQuote', OPEN_PAST_GIG: 'noRevert', OPEN_REHEARSAL: 'noRevert' },
     },
     draft: {
-      see: 'Q-2026-0012 "40th birthday party": Draft, "Mark as sent", and no Accepted / Declined.',
+      see: 'Quote no. 0012 "40th birthday party": Draft, "Mark as sent" under More, and no Accepted / Declined.',
       on: { MARK_SENT: 'sent' },
     },
     sent: {
@@ -50,7 +50,7 @@ export const quote = defineLifecycle({
       see: 'Declined, and no Accepted / Declined buttons any more; saved as declined.',
     },
     accepted: {
-      see: 'Next steps: "Mark deposit received" and, on the gig row, "Create gig"; "Prepare contract"; saved as accepted.',
+      see: 'Next steps: "Create gig from quote" and, on the deposit row, "Mark deposit received"; "Prepare contract"; saved as accepted.',
       on: { CREATE_GIG: 'gig', PREPARE_CONTRACT: 'contractForm' },
     },
     contractForm: {
@@ -72,11 +72,11 @@ export const quote = defineLifecycle({
       on: { KEEP_GIG: 'gig', CONFIRM_REVERT: 'quoteAgain' },
     },
     quoteAgain: {
-      see: 'A quote again: CONFIRM AS GIG, no Revert to quote (Options); event tentative, quote back to sent.',
+      see: 'A quote again: Confirm gig, no Revert to quote (Options); event tentative, quote back to sent.',
       on: { CONFIRM_AS_GIG: 'confirmed' },
     },
     tentativeQuote: {
-      see: 'Jazz Club Night is a quote: CONFIRM AS GIG, no Revert to quote (Options).',
+      see: 'Jazz Club Night is a quote: Confirm gig, no Revert to quote (Options).',
       on: { CONFIRM_AS_GIG: 'confirmed' },
     },
     confirmed: {
@@ -87,26 +87,26 @@ export const quote = defineLifecycle({
       see: 'UNDO: the event is a quote (tentative) again.',
     },
     noRevert: {
-      see: 'A past gig (Summer Fest Opening) or a rehearsal: no Revert to quote (Options).',
+      see: 'A past gig (Uptown Fest Opening) or a rehearsal: no Revert to quote (Options).',
       source: 'EventDetail.tsx canRevertToQuote / isPast',
     },
   },
   events: {
     OPEN_DRAFT_QUOTE: { do: 'Home → Drafts → the quote draft → Quotes → "40th birthday party".' },
-    MARK_SENT: { do: 'Tap Mark as sent: the quote stays open, now Sent ("Marked as sent", with Undo).' },
+    MARK_SENT: { do: 'More → Mark as sent: the quote stays open, now Sent ("Marked as sent", with Undo).' },
     CLIENT_DECLINES: { do: 'The client says no by phone: tap Declined ("Marked as declined", with Undo); the quote stays open.' },
     CLIENT_ACCEPTS: { do: 'The client says yes by phone: tap Accepted ("Quote accepted. Next: create the gig.", with Undo); the quote stays open.' },
-    CREATE_GIG: { do: 'Tap Create gig on the gig row of Next steps.' },
+    CREATE_GIG: { do: 'Tap Create gig from quote.' },
     PREPARE_CONTRACT: { do: 'Tap Prepare contract.' },
     CREATE_CONTRACT: { do: 'Tap Save for later.' },
     OPEN_RIDER: { do: 'Open Rider & stage from the gig.' },
     REVERT: { do: 'Options → Revert to quote.' },
     KEEP_GIG: { do: 'Tap Keep the gig.' },
     CONFIRM_REVERT: { do: 'Tap Revert to quote.' },
-    CONFIRM_AS_GIG: { do: 'Tap CONFIRM AS GIG.' },
+    CONFIRM_AS_GIG: { do: 'Tap Confirm gig.' },
     UNDO: { do: 'Tap UNDO on the toast.' },
     OPEN_TENTATIVE: { do: 'Open Jazz Club Night (a tentative gig: a quote) from the calendar.' },
-    OPEN_PAST_GIG: { do: 'Open Summer Fest Opening (past) from the calendar\'s search.' },
+    OPEN_PAST_GIG: { do: 'Open Uptown Fest Opening (past) from the calendar\'s search.' },
     OPEN_REHEARSAL: { do: 'Open Weekly rehearsal from the calendar.' },
   },
   wide: ['OPEN_TENTATIVE CONFIRM_AS_GIG UNDO'],

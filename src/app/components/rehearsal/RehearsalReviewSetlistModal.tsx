@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { SongWords } from '@/app/components/strong/SongRows';
 import { ListMusic, Clock, Layers, AlertCircle, GripVertical, Trash2, Check, X } from '@/app/components/icons';
 import { BwSheet, IconButton, PillButton, Tag } from '@/app/components/bw';
 import { RehearsalSetlistSnapshotFinal } from './types';
 import { cn } from '@/app/components/ui/utils';
+import { useRemovedToast } from '@/app/components/ui/useSetUndo';
+import { putBack } from '@/lib/setBlocks';
 import { useT } from '@/lib/i18n';
 
 interface Props {
@@ -23,6 +26,14 @@ export const RehearsalReviewSetlistModal: React.FC<Props> = ({
   const t = useT();
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+
+  const removed = useRemovedToast();
+  const { close: closeRemoved } = removed;
+  useEffect(() => {
+    if (!isOpen) closeRemoved();
+  }, [isOpen, closeRemoved]);
+  const now = useRef({ snapshot, onUpdateSnapshot });
+  now.current = { snapshot, onUpdateSnapshot };
 
   if (!snapshot) return null;
 
@@ -56,16 +67,22 @@ export const RehearsalReviewSetlistModal: React.FC<Props> = ({
   };
 
   const handleRemoveSong = (index: number) => {
-    const newSongs = snapshot.songs.filter((_, i) => i !== index);
+    const was = snapshot.songs.map((song) => ({ uid: song.songId, song }));
+    const gone = was[index];
+    if (!gone) return;
     onUpdateSnapshot?.({
       ...snapshot,
-      songs: newSongs,
+      songs: snapshot.songs.filter((_, i) => i !== index),
+    });
+    removed.song(gone.song.titleAtSnapshot ?? '', () => {
+      const { snapshot: here, onUpdateSnapshot: update } = now.current;
+      if (here) update?.({ ...here, songs: putBack(here.songs.map((song) => ({ uid: song.songId, song })), gone, was).map((x) => x.song) });
     });
   };
 
   const hasFooter = !!(onConfirmSetlist || onDeselectSetlist);
   const footer = hasFooter ? (
-    <div className="dark flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       {isConfirmed && (
         <p className="flex items-center gap-2 bw-label-sm text-success">
           <Check className="w-4 h-4" /> {t('Setlist confirmed')}
@@ -100,7 +117,7 @@ export const RehearsalReviewSetlistModal: React.FC<Props> = ({
       footer={footer}
       zIndex={110}
     >
-      <div className="dark flex flex-col gap-5">
+      <div className="flex flex-col gap-5">
         {/* Summary */}
         <div className="flex flex-wrap gap-1.5">
           <Tag variant="outline" icon={<ListMusic />}>
@@ -124,7 +141,7 @@ export const RehearsalReviewSetlistModal: React.FC<Props> = ({
           <section className="flex flex-col gap-2">
             <h4 className="bw-label-sm text-sheet-foreground/70">{t('Built from templates')}</h4>
             {snapshot.sources.map((src, i) => (
-              <div key={i} className="flex items-center justify-between gap-3 px-4 py-3 rounded-[16px] bg-white/[0.08]">
+              <div key={i} className="flex items-center justify-between gap-3 px-4 py-3 rounded-[16px] bg-card">
                 <span className="bw-body-md truncate">{src.templateName}</span>
                 <span className="bw-label-sm text-sheet-foreground/60 shrink-0">v{src.templateVersion}</span>
               </div>
@@ -147,7 +164,7 @@ export const RehearsalReviewSetlistModal: React.FC<Props> = ({
                 onDragOver={(e) => handleDragOver(e, i)}
                 onDragEnd={handleDragEnd}
                 className={cn(
-                  'flex items-center gap-3 pl-3 pr-1 py-2 rounded-[16px] bg-white/[0.08] select-none cursor-grab active:cursor-grabbing transition-[opacity,transform,box-shadow]',
+                  'flex items-center gap-3 pl-3 pr-1 py-2 rounded-[16px] bg-card select-none cursor-grab active:cursor-grabbing transition-[opacity,transform,box-shadow]',
                   draggedIndex === i && 'opacity-40 scale-[0.97]',
                   dragOverIndex === i && draggedIndex !== null && draggedIndex !== i && 'ring-2 ring-accent'
                 )}
@@ -156,10 +173,7 @@ export const RehearsalReviewSetlistModal: React.FC<Props> = ({
                 <span className="w-7 h-7 rounded-full border border-sheet-foreground/40 bw-label-sm flex items-center justify-center shrink-0">
                   {i + 1}
                 </span>
-                <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                  <span className="bw-label-md truncate">{song.titleAtSnapshot}</span>
-                  <span className="bw-body-sm text-sheet-foreground/60 truncate">{song.artistAtSnapshot}</span>
-                </div>
+                <SongWords on title={song.titleAtSnapshot ?? ''} artist={song.artistAtSnapshot} songKey={song.setKey ?? song.keyAtSnapshot} own={song.keyAtSnapshot} />
                 <span className="bw-label-md shrink-0">{song.durationAtSnapshot}</span>
                 {onUpdateSnapshot && (
                   <IconButton

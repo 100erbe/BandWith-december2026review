@@ -4,6 +4,7 @@
  * Pure: counts in, lines out. Contracts are admin-only, so their counts are
  * only loaded for admins.
  */
+import { nextNight, type NightRow } from './nextNight';
 import { parseLocalDate, toLocalDateString } from '@/lib/dates';
 import { t } from '@/lib/i18n';
 
@@ -123,7 +124,7 @@ export function assetStatusParts(
  * events still to come (today or later) count: a past gig's leftovers aren't a to-do.
  */
 export function countDueTasks(
-  tasks: { due_date: string | null; event_date: string | null }[],
+  tasks: (NightRow & { due_date: string | null })[],
   today: string,
 ): { due: number; overdue: number } {
   const weekEnd = addDaysLocal(today, 7);
@@ -131,8 +132,7 @@ export function countDueTasks(
   let overdue = 0;
   for (const task of tasks) {
     const d = task.due_date?.slice(0, 10);
-    const ev = task.event_date?.slice(0, 10);
-    if (!d || !ev || ev < today) continue;
+    if (!d || !nextNight(task, today)) continue;
     if (d < today) overdue += 1;
     else if (d <= weekEnd) due += 1;
   }
@@ -147,7 +147,7 @@ export function statusPartText(p: StatusPart): string {
     case 'allReady': return t('All ready');
     case 'learning': return t('{count} learning', { count: n });
     case 'repair': return t('{count} in repair', { count: n });
-    case 'missing': return t('{count} missing', { count: n });
+    case 'missing': return n === 1 ? t('1 missing') : t('{count} missing', { count: n });
     case 'toSign': return t('{count} to sign', { count: n });
     case 'drafts': return n === 1 ? t('1 draft') : t('{count} drafts', { count: n });
     case 'overdue': return t('{count} overdue', { count: n });

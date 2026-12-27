@@ -9,7 +9,9 @@ import React, { useEffect, useState } from 'react';
 import { BwSheet } from '@/app/components/bw/Screen';
 import { PillButton } from '@/app/components/bw/Form';
 import { LoadFailed } from '@/app/components/bw/LoadFailed';
-import { Pencil } from '@/app/components/icons';
+import { EditAction } from '@/app/components/event/parts';
+import { CardHead } from './RiderParts';
+import { SkeletonRows } from '@/app/components/ui/EmptyState';
 import { useT } from '@/lib/i18n';
 import { changesLabel, sectionName, TERMS_MAX } from '@/lib/bandRider';
 import { applyBandRiderToGig, listGigsToUpdate, type GigToUpdate } from '@/lib/services/bandStage';
@@ -88,8 +90,8 @@ export const UpdateGigsSheet: React.FC<{
             >
               {t('SKIP')}
             </PillButton>
-            <PillButton loading={busy} onClick={update}>
-              {t('UPDATE THIS GIG')}
+            <PillButton spoken={t('UPDATE THIS GIG')} loading={busy} onClick={update}>
+              {t('Update')}
             </PillButton>
           </div>
         )
@@ -184,7 +186,7 @@ const TermsSheet: React.FC<{ open: boolean; terms: string; onClose: () => void; 
         <span className="bw-body-sm text-sheet-foreground/70">{t("Meals, green room, parking, load-in… A new rider for a gig starts with this text.")}</span>
         <textarea
           aria-label={t('Hospitality & notes')}
-          className="w-full min-h-[200px] rounded-[16px] bg-foreground/[0.08] p-3 bw-body-md outline-none focus:ring-2 focus:ring-white/60 resize-y"
+          className="w-full min-h-[200px] rounded-[16px] bg-field border border-border p-3 bw-body-md outline-none focus:ring-2 focus:ring-foreground/60 resize-y"
           maxLength={TERMS_MAX}
           value={text}
           readOnly={saving}
@@ -250,18 +252,7 @@ export const BandRiderScreen: React.FC<{
 
   const after = (
     <section className="bg-card rounded-[24px] p-4 flex flex-col gap-2" aria-label={t('Hospitality & notes')}>
-      <div className="flex items-center justify-between gap-3 min-h-9">
-        <h3 className="bw-h2">{t('HOSPITALITY & NOTES')}</h3>
-        <button
-          type="button"
-          onClick={() => setEditingTerms(true)}
-          aria-label={t('Edit hospitality & notes')}
-          className="h-9 px-1 shrink-0 bw-button-sm inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
-        >
-          <Pencil className="w-3.5 h-3.5" />
-          {t('EDIT')}
-        </button>
-      </div>
+      <CardHead title={t('HOSPITALITY & NOTES')} action={<EditAction ariaLabel={t('Edit hospitality & notes')} onClick={() => setEditingTerms(true)} />} />
       <p className="bw-body-sm text-muted-foreground whitespace-pre-line [overflow-wrap:anywhere] line-clamp-[12]">
         {band.terms || t("Meals, green room, parking, load-in… A new rider for a gig starts with this text.")}
       </p>
@@ -284,9 +275,7 @@ export const BandRiderScreen: React.FC<{
           band.failed ? (
             <LoadFailed message={t('Could not load the rider & stage.')} onRetry={band.reload} />
           ) : band.loading ? (
-            <p role="status" className="bg-card rounded-[20px] p-5 bw-body-md text-muted-foreground">
-              {t('LOADING…')}
-            </p>
+            <SkeletonRows />
           ) : undefined
         }
       />

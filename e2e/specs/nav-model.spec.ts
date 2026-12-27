@@ -1,8 +1,12 @@
 import { test, expect, type App } from '../fixtures';
+import { lastTabName } from '../support/tabs';
 import type { Locator, Page } from '@playwright/test';
 import path from 'node:path';
-import { escapeRe, eventDetail, isWide, openCreate, systemBack } from '../support/flows';
+import { escapeRe, eventDetail, isWide, leaveForm, openCreate, SEED, systemBack, quoteMore } from '../support/flows';
 import { hubRow, openHub, openHubPage } from '../support/hub';
+import { itemForm } from '../support/gear';
+import { serveTrack } from '../support/practice';
+import { openSongMenus, playersOnScreen, playOnPage, transport } from '../support/songs';
 
 /**
  * One navigation model (src/app/nav, Dec 20 feedback block 2): one item says
@@ -28,7 +32,7 @@ const push = (page: Page, detail: Record<string, unknown>) =>
 const eventId = async (app: App, title: string) => ((await app.readDb()).events as Array<{ id: string; title: string }>).find((e) => e.title === title)!.id;
 
 const tapItem = async (app: App, name: 'Home' | 'Calendar' | 'Chat' | 'Settings') => {
-  await visible(app, new RegExp(`^${app.t(name)}(,.*)?$`)).click();
+  await visible(app, name === 'Settings' ? lastTabName(app.t) : new RegExp(`^${app.t(name)}(,.*)?$`)).click();
   await app.settle();
 };
 
@@ -54,7 +58,7 @@ test.describe('navigation model', () => {
     await hubRow(app, "Your band's plan").or(hubRow(app, 'Your band’s plan')).click();
     await app.settle();
     // The Settings item (on the iPhone Duo's rail, the profile that opens it).
-    expect((await lit(app.page)).join(' ')).toMatch(new RegExp(`${app.t('Settings')}|${app.t('Close profile')}|${app.t('Open profile')}`));
+    expect((await lit(app.page)).join(' ')).toMatch(new RegExp(`${app.t('Band')}|${app.t('Settings')}|${app.t('Close profile')}|${app.t('Open profile')}`));
     expect((await lit(app.page)).join(' ')).not.toMatch(new RegExp(`^${app.t('Chat')}`));
   });
 
@@ -121,7 +125,7 @@ test.describe('navigation model', () => {
     await expect(eventDetail(app)).toBeInViewport();
     // Closing it returns to where I was: Settings.
     await systemBack(app);
-    expect((await lit(app.page)).join(' ')).toMatch(new RegExp(app.t('Settings')));
+    expect((await lit(app.page)).join(' ')).toMatch(new RegExp(`${app.t('Band')}|${app.t('Settings')}`));
   });
 
   test('25: the last tap wins', async ({ app }) => {
@@ -163,44 +167,40 @@ test.describe('navigation model', () => {
   };
   const paneWith = (app: App, text: RegExp) => app.page.locator('.bw-pane-detail').filter({ hasText: text, visible: true });
 
-  test('2: a member open leaves two columns, with "← Band members" back to the list', async ({ app }) => {
+  test('2: a member open or not, two columns that stay put; Back leaves Members', async ({ app }) => {
     await openHubPage(app, 'Members');
     test.skip((await shell(app)) !== 'rail', 'the rail layout only (tablet sideways, computer)');
-    await expect(app.page.locator('.bw-hub-rail')).toBeVisible();
+    const column = await app.page.locator('.bw-hub-column').boundingBox();
+    // Somebody is there already: the first of the list.
+    await expect(app.page.locator('.bw-member-detail').filter({ visible: true })).toHaveCount(1);
     await visible(app, /Marta C/).click();
     await app.settle();
     await expect(paneWith(app, /Marta C/)).toHaveCount(1);
-    await expect(app.page.locator('.bw-hub-rail')).toHaveCount(0);
-    const back = app.page.getByTestId('section-back');
-    await expect(back).toHaveText(app.t('Band members'));
+    expect(await app.page.locator('.bw-hub-column').boundingBox()).toEqual(column);
     // The detail starts where the list ends: list | detail, nothing else.
     const list = await app.page.locator('.bw-hub-list').boundingBox();
     const detail = await paneWith(app, /Marta C/).first().boundingBox();
     expect(Math.abs(detail!.x - (list!.x + list!.width))).toBeLessThan(4);
-    await back.click();
-    await app.settle();
-    await expect(paneWith(app, /Marta C/)).toHaveCount(0);
-    await expect(app.page.locator('.bw-hub-rail')).toBeVisible();
+    await systemBack(app);
+    await expect(app.page.locator('.bw-hub-shell')).toHaveCount(0);
   });
 
-  test('2/1: Gear with an item open keeps search, filters and Add over the list', async ({ app }) => {
+  test('2/1: Gear with an item open keeps search, filters and Add with the list', async ({ app }) => {
     await openHubPage(app, 'Gear');
     test.skip((await shell(app)) !== 'rail', 'the rail layout only (tablet sideways, computer)');
     await visible(app, /XR18 mixer/).click();
     await app.settle();
-    const list = app.page.locator('.bw-hub-list');
-    await expect(app.page.locator('.bw-hub-rail')).toHaveCount(0);
+    const list = app.page.locator('.bw-hub-column');
     await expect(list.getByRole('button', { name: app.t('Add gear'), exact: true })).toBeVisible();
     await expect(list.getByRole('textbox', { name: app.t('Search equipment') }).or(list.getByRole('searchbox', { name: app.t('Search equipment') }))).toBeVisible();
     // At their full height above a long list, not squeezed by it.
     const chips = list.getByRole('group', { name: app.t('Category') });
     expect((await chips.boundingBox())!.height).toBeGreaterThanOrEqual(40);
-    expect((await app.page.getByTestId('section-back').boundingBox())!.height).toBeGreaterThanOrEqual(40);
     await chips.getByRole('button', { name: new RegExp(`^${escapeRe(app.t('Microphones'))}`, 'i') }).click();
     await expect(list.getByText('Shure SM58')).toBeVisible();
     await expect(list.getByText('XR18 mixer')).toHaveCount(0);
     // The item stays open beside the filtered list.
-    await expect(app.page.getByRole('dialog', { name: /XR18 mixer/ }).filter({ visible: true })).toBeVisible();
+    await expect(app.page.getByRole('region', { name: /XR18 mixer/ }).filter({ visible: true })).toBeVisible();
   });
 
   test('14: another tab closes the person open beside the list @duo-book', async ({ app }) => {
@@ -222,12 +222,9 @@ test.describe('navigation model', () => {
     await app.settle();
     await visible(app, /^Rooftop set/).click();
     await app.settle();
-    // It opens for reading (12-20 case 51): Practice setlist is its button.
-    const setlist = app.page.getByRole('button', { name: app.t('Practice setlist'), exact: true }).filter({ visible: true });
+    // It opens for reading (12-20 case 51): Play setlist is its button (Practice setlist before 2.0).
+    const setlist = app.page.getByRole('button', { name: app.t('Play setlist'), exact: true }).filter({ visible: true });
     await expect(setlist).toHaveCount(1);
-    // Sideways the rail (with its tabs) folds while the setlist is open.
-    const back = app.page.getByTestId('section-back');
-    if (await back.isVisible()) await back.click();
     await tab('Songs').click();
     await app.settle();
     await expect(setlist).toHaveCount(0);
@@ -249,19 +246,19 @@ test.describe('navigation model', () => {
     await systemBack(app);
     await expect(paneWith(app, /Rachel Kim/i)).toHaveCount(0);
     await expect(app.page.getByRole('button', { name: /RACHEL KIM/i }).filter({ visible: true })).not.toHaveCount(0);
-    await expect(app.page.getByRole('heading', { name: app.t('All quotes'), exact: true }).filter({ visible: true })).not.toHaveCount(0);
+    await expect(app.page.getByRole('heading', { name: app.t('Quotes'), exact: true }).filter({ visible: true })).not.toHaveCount(0);
     await systemBack(app);
     // Home again: the quotes list has gone (Home's own rows may name her too).
-    await expect(app.page.getByRole('heading', { name: app.t('All quotes'), exact: true }).filter({ visible: true })).toHaveCount(0);
+    await expect(app.page.getByRole('heading', { name: app.t('Quotes'), exact: true }).filter({ visible: true })).toHaveCount(0);
     expect((await lit(app.page)).join(' ')).toMatch(new RegExp(app.t('Home')));
   });
 
   test('7: Cancel on a quote’s edit returns to that quote', async ({ app }) => {
     await openQuote(app);
-    await paneWith(app, /Rachel Kim/i).last().getByRole('button', { name: /^Edit/i }).first().click();
+    await quoteMore(app, 'Edit quote');
     await app.settle();
     await expect(app.page.locator('[data-wizard-type=quote]').filter({ visible: true })).not.toHaveCount(0);
-    await app.page.getByRole('button', { name: new RegExp(`^(${app.t('Cancel')}|${app.t('Close quote wizard')})$`) }).filter({ visible: true }).first().click();
+    await leaveForm(app, 'quote');
     await app.settle();
     await expect(app.page.locator('[data-wizard-type=quote]').filter({ visible: true })).toHaveCount(0);
     await expect(paneWith(app, /Rachel Kim/i)).not.toHaveCount(0);
@@ -270,7 +267,7 @@ test.describe('navigation model', () => {
     await tapItem(app, 'Chat');
     await push(app.page, { screen: 'event', eventId: 'ffffffff-0000-4000-8000-000000000001' });
     await app.settle();
-    const ok = app.page.getByRole('button', { name: /^OK$/ }).filter({ visible: true });
+    const ok = app.page.getByRole('button', { name: app.t('Close'), exact: true }).filter({ visible: true });
     await expect(ok).toHaveCount(1);
     await ok.click();
     await app.settle();
@@ -293,7 +290,7 @@ test.describe('navigation model', () => {
     await app.settle();
     await expect(app.page.getByText(app.t("You're not on this gig any more"))).toBeVisible();
     await expect(app.page.getByRole('button', { name: app.t('Message the admin'), exact: true }).filter({ visible: true })).toHaveCount(1);
-    await app.page.getByRole('button', { name: /^OK$/ }).filter({ visible: true }).click();
+    await app.page.getByRole('button', { name: app.t('Close'), exact: true }).filter({ visible: true }).click();
     await app.settle();
     expect((await lit(app.page)).join(' ')).toMatch(new RegExp(app.t('Home')));
     // The notice can go.
@@ -320,7 +317,7 @@ test.describe('navigation model', () => {
 
   test('17: Upgrade from a quote being sent opens the plan in front; Back returns to the quote', async ({ app }) => {
     await openQuote(app);
-    await app.page.getByRole('button', { name: new RegExp(`^${app.t('Share quote')}$`, 'i') }).filter({ visible: true }).last().click();
+    await quoteMore(app, 'Share quote');
     await app.settle();
     await expect(app.page.locator('[data-bw-quote-share]')).toBeVisible();
     await limitMessage(app.page);
@@ -366,23 +363,36 @@ test.describe('navigation model', () => {
     }, root);
 
   test('26: a chat opened with a song playing has no player over it; a suggestion being heard rests above it', async ({ app }) => {
+    await serveTrack(app);
     await openHubPage(app, 'Repertoire');
     await app.page.getByTestId('rep-song-row').filter({ hasText: 'Ferry Lights', visible: true }).first().click();
     await app.settle();
-    await app.page.getByTestId('song-page').getByRole('button', { name: new RegExp(app.t('Practice')) }).filter({ visible: true }).first().click();
-    // In Practice the player is in the page (12-20 case 47)…
-    await expect(app.page.getByRole('region', { name: app.t('Practice player') })).toBeVisible({ timeout: 15_000 });
+    // The song plays on its page, its player in the page (12-20 case 47; Practice before 2.0)…
+    await playOnPage(app);
+    await expect(transport(app)).toBeVisible();
     await app.settle();
+    const beside = await app.page.evaluate(() => document.documentElement.hasAttribute('data-bw-two-pane'));
+    // Two columns: always one player on screen, of the song that plays. Never two, never none while it sounds.
+    const onlyFerry = () => expect.poll(() => playersOnScreen(app)).toEqual([{ song: 'Ferry Lights', sounds: true }]);
+    // On its page: its menus are there, or a tap away when it has the whole window (3.35).
+    const onItsPage = () => expect(async () => {
+      await openSongMenus(app);
+      expect(await playersOnScreen(app)).toEqual([{ song: 'Ferry Lights', sounds: true }]);
+    }).toPass({ timeout: 15_000 });
+    if (beside) await onItsPage();
     const chat = ((await app.readDb()).chats as Array<{ id: string }>)[0].id;
     await push(app.page, { screen: 'chat', chatId: chat });
     await app.settle();
     await expect(app.page.locator('.bw-chat-detail').last()).toBeVisible();
     // …and the music stops with it (owner, 12-22). Beside the Repertoire (two columns) it goes on, its player over that list.
-    await expect(app.page.getByRole('region', { name: app.t('Practice player') })).toHaveCount(0);
-    const beside = await app.page.evaluate(() => document.documentElement.hasAttribute('data-bw-two-pane'));
+    // (There the song's page waits as it was under the chat, its own player covered.)
+    if (beside) await onlyFerry();
+    else await expect(transport(app)).toHaveCount(0);
     await expect(app.page.getByRole('region', { name: app.t('Now playing') })).toHaveCount(beside ? 1 : 0);
     if (beside) expect(await coveredByPlayer(app.page, '.bw-chat-detail')).toEqual([]);
     await systemBack(app);
+    // Back on the song: its own player again, and only that.
+    if (beside) await onItsPage();
     // A recording Drive won't play keeps the player up, in its tallest state.
     await app.page.route('**://drive.usercontent.google.com/**', (r) => r.fulfill({ status: 403, contentType: 'text/html', body: '<html>403</html>' }));
     await app.editDb((db) => {
@@ -429,19 +439,18 @@ test.describe('navigation model', () => {
     await expect(suggestion).toBeVisible();
     await expect(suggestion).toContainText('Paper Boats');
     await expect.poll(() => middleIsClear(suggestion)).toBe(true);
-    // Never three columns (2): where the hub keeps its filter rail, the rail
-    // folds while the suggestion is open beside the songs.
+    // Two columns (2): the suggestion is open beside the songs.
     if (test.info().project.name === 'ipad-landscape') {
-      await expect(app.page.locator('.bw-hub-shell[data-bw-hub-folded]')).toHaveCount(1);
-      expect((await lit(app.page)).join(' ')).toMatch(new RegExp(app.t('Settings')));
+      await expect(app.page.locator('.bw-hub-shell .bw-hub-column')).toHaveCount(1);
+      expect((await lit(app.page)).join(' ')).toMatch(new RegExp(`${app.t('Band')}|${app.t('Settings')}`));
     }
     await shot(app.page, '18-inbox-page');
-    // Back closes the suggestion, then the song list it came with, then the Inbox shows again.
-    for (let i = 0; i < 3 && !(await inbox.first().isVisible()); i++) await systemBack(app);
+    // One Back: straight to the Inbox, not through Suggestions and the Repertoire, never opened (12-25).
+    await systemBack(app);
     await expect(suggestion).toHaveCount(0);
     await expect(inbox.first()).toBeVisible();
     // The list is there, with the other items still to handle (review 2 H1).
-    await expect(inbox.first().getByText(/Vote on rehearsal dates/i).first()).toBeVisible();
+    await expect(inbox.first().getByText(SEED.poll).first()).toBeVisible();
     // One Back closes it.
     await systemBack(app);
     await expect(inbox).toHaveCount(0);
@@ -469,7 +478,7 @@ test.describe('navigation model', () => {
     await systemBack(app);
     await expect(eventDetail(app)).toBeHidden();
     await expect(inbox.first()).toBeVisible();
-    await expect(inbox.first().getByText(/Vote on rehearsal dates/i).first()).toBeVisible();
+    await expect(inbox.first().getByText(SEED.poll).first()).toBeVisible();
   };
   test('18/1: a gig opened from the Inbox is in front; Back returns to the list (review B1)', async ({ app }) => gigFromInbox(app));
   test('18/1: a gig opened from the Inbox is in front on the two screens too @duo-book', async ({ app }) => gigFromInbox(app));
@@ -478,7 +487,7 @@ test.describe('navigation model', () => {
     await openHubPage(app, 'Gear');
     await app.page.getByRole('button', { name: /XR18 mixer/ }).filter({ visible: true }).first().click();
     // A pane beside the list, a sheet on a phone.
-    const item = app.page.getByRole('dialog', { name: /XR18 mixer/ }).filter({ visible: true });
+    const item = itemForm(app, 'XR18 mixer');
     await expect(item).toBeVisible();
     await push(app.page, { screen: 'event', eventId: await eventId(app, 'Rooftop Session') });
     await app.settle();

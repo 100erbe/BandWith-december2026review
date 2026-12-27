@@ -3,6 +3,7 @@ import {
   DATE_HOLDS_CHANGED,
   fetchDateHoldAnswers,
   fetchMyDateHolds,
+  withWaitingDates,
   type DateHold,
   type DateHoldAnswerRow,
 } from '@/lib/dateHolds';
@@ -57,14 +58,20 @@ const NO_ANSWERS: DateHoldAnswerRow[] = [];
 
 /** The dates this account is asked to keep free (all its bands). Null until loaded. */
 export function useMyDateHolds(enabled = true) {
-  return useReloading(fetchMyDateHolds, enabled, NO_HOLDS);
+  const [holds, setHolds, failed] = useReloading(fetchMyDateHolds, enabled, NO_HOLDS);
+  return [holds && withWaitingDates(holds), setHolds, failed] as const;
 }
 
 /** Admin: the answers for one quote event. Null until loaded. */
 export function useDateHoldAnswers(eventId: string | null | undefined, enabled = true) {
+  return useDateHoldAnswersRead(eventId, enabled).rows;
+}
+
+/** The same, and whether they were never read because the read failed. */
+export function useDateHoldAnswersRead(eventId: string | null | undefined, enabled = true) {
   const load = useCallback(() => fetchDateHoldAnswers(eventId || ''), [eventId]);
-  const [data] = useReloading(load, enabled && !!eventId, NO_ANSWERS);
-  return data;
+  const [rows, , failed] = useReloading(load, enabled && !!eventId, NO_ANSWERS);
+  return { rows, failed };
 }
 
 const NO_REMINDERS: QuoteReminder[] = [];

@@ -1,11 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { dbQuoteToAppQuote, nameOldCustomLines } from '@/lib/services/quotes';
 import type { Quote as AppQuote } from '@/app/data/quotes';
 import { totalsForQuote, formatQuoteMoney } from '@/lib/services/quoteMath';
 import { currencySymbol, getActiveSymbol } from '@/lib/currency';
-import { DotText } from '@/app/components/bw';
-import { Tag } from '@/app/components/bw/Screen';
+import { cn } from '@/app/components/ui/utils';
 import { KeyValueRow, SectionTitle } from './parts';
 import { daysUntil, formatStampShort } from './format';
 import { t, useT, intlLocale } from '@/lib/i18n';
@@ -38,6 +37,7 @@ export function useLinkedQuote(eventId: string | undefined, quoteId: string | un
   const [quote, setQuote] = useState<AppQuote | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [asked, setAsked] = useState(0);
 
   useEffect(() => {
     if (!enabled || (!eventId && !quoteId)) return;
@@ -60,9 +60,11 @@ export function useLinkedQuote(eventId: string | undefined, quoteId: string | un
     return () => {
       cancelled = true;
     };
-  }, [eventId, quoteId, enabled]);
+  }, [eventId, quoteId, enabled, asked]);
 
-  return { quote, loading, error };
+  /** Read it again: it was sent from here, or changed elsewhere. */
+  const reload = useCallback(() => setAsked((n) => n + 1), []);
+  return { quote, loading, error, reload };
 }
 
 interface QuoteMath {
@@ -150,18 +152,18 @@ export const QuoteSummaryCard: React.FC<{
       : null;
 
   return (
-    <section className="dark bg-sheet text-sheet-foreground rounded-[16px] p-5 flex flex-col gap-3">
+    <section className="bg-card rounded-[16px] p-5 flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
         <span className="bw-label-sm truncate">{quote?.quoteNumber ? t('QUOTE {number}', { number: quote.quoteNumber }) : t('QUOTE')}</span>
-        {validLabel && <Tag variant={validDays != null && validDays < 0 ? 'subtle' : 'accent'}>{validLabel}</Tag>}
+        {validLabel && <span className={cn('bw-label-sm shrink-0', validDays != null && validDays < 0 && 'text-muted-foreground')}>{validLabel}</span>}
       </div>
-      <DotText text={m.money(m.total)} size={32} label={m.money(m.total)} />
+      <span className="bw-h1 tabular-nums">{m.money(m.total)}</span>
       {loading ? (
-        <p className="bw-label-xs text-sheet-foreground/70">{t('LOADING QUOTE…')}</p>
+        <p className="bw-label-xs text-muted-foreground">{t('LOADING QUOTE…')}</p>
       ) : error ? (
         <p role="alert" className="bw-body-sm text-destructive">{error}</p>
       ) : sentLine ? (
-        <p className="bw-body-sm text-sheet-foreground/80 [overflow-wrap:anywhere]">{sentLine}</p>
+        <p className="bw-body-sm text-muted-foreground [overflow-wrap:anywhere]">{sentLine}</p>
       ) : null}
     </section>
   );

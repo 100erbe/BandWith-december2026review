@@ -38,6 +38,7 @@ import {
   shiftDay,
   type OwnerStatsInput,
 } from "../_shared/owner-stats.ts";
+import { nightIn } from "../_shared/next-night.ts";
 
 /**
  * The secret-key client, made as the shared auth helpers make it. Not
@@ -141,7 +142,19 @@ async function load(now: Date): Promise<OwnerStatsInput> {
 
   const [accounts, bands, memberships, exempt] = await Promise.all([
     read("accounts", [], () => listAccounts(admin)),
-    read("bands", [], () => all<OwnerStatsInput["bands"][number]>((f, t) => admin.from("bands").select("id,name,created_at,created_by").range(f, t))),
+    read("bands", [], async () => {
+      const bandsRead = (real: boolean) => all<OwnerStatsInput["bands"][number]>((f, t) => {
+        const q = admin.from("bands").select("id,name,created_at,created_by");
+        return (real ? q.is("personal_owner", null) : q).range(f, t);
+      });
+      // 325: a person's own songs live on a bands row too; it is not a band.
+      try {
+        return await bandsRead(true);
+      } catch (e) {
+        if ((e as { code?: string })?.code !== "42703") throw e; // the column isn't there before 325
+        return await bandsRead(false);
+      }
+    }),
     read("members", [], () => all<OwnerStatsInput["memberships"][number]>((f, t) => admin.from("band_members").select("band_id,user_id,joined_at").range(f, t))),
     read("exempt", [], () => all<{ user_id: string }>((f, t) => admin.from("beta_capacity_exempt").select("user_id").range(f, t))),
   ]);
@@ -202,8 +215,8 @@ async function load(now: Date): Promise<OwnerStatsInput> {
     read("live", [], () => all<{ band_id: string; started_at: string; started_by: string | null }>((f, t) =>
       admin.from("rehearsal_sessions").select("band_id,started_at,started_by").gte("started_at", since30).range(f, t))),
     read("gigs", [], () => all<OwnerStatsInput["weekGigs"][number]>((f, t) =>
-      admin.from("events").select("id,band_id,event_date,event_type,status")
-        .gte("event_date", weekStart).lte("event_date", today).not("band_id", "is", null).range(f, t))),
+      admin.from("events").select("id,band_id,event_date,event_type,status,is_recurring,recurrence_rule")
+        .or(nightIn(weekStart, today)).not("band_id", "is", null).range(f, t))),
   ]);
   for (const r of rehearsalSessions) activity.push({ band_id: r.band_id, user_id: r.started_by, at: r.started_at });
 

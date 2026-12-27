@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { openForm } from '../support/flows';
 
 /**
  * The quiet band reminder email (migration 230) has a button per step:
@@ -15,12 +16,12 @@ const go = async (app: { page: import('@playwright/test').Page }, step: string) 
 
 test('@smoke Email buttons open their step: invite, add a gig, build a setlist', async ({ app }) => {
   await go(app, 'invite');
-  await expect(app.page.getByRole('heading', { name: app.t('Band members') }).filter({ visible: true }).first()).toBeVisible();
+  await expect(app.page.getByRole('heading', { name: app.t('Members') }).filter({ visible: true }).first()).toBeVisible();
   expect(new URL(app.page.url()).search).toBe('');
   await app.check('email: invite');
 
   await go(app, 'gig');
-  await expect(app.page.getByRole('button', { name: app.t('Close gig wizard'), exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(openForm(app, 'gig')).toBeVisible();
   await app.check('email: new gig');
 
   await go(app, 'setlist');

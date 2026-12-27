@@ -1,11 +1,12 @@
 import React from 'react';
+import { SongWords } from '@/app/components/strong/SongRows';
 import { Check, FileText, Globe, Search, X } from '@/app/components/icons';
 import { PillButton, PillField } from '@/app/components/bw';
-import { chartSummary } from '@/app/components/ui/ChordChart';
 import { cn } from '@/app/components/ui/utils';
-import { parseIrealLink, type SongChart } from '@/lib/ireal';
+import { keyLabel, parseIrealLink, type SongChart } from '@/lib/ireal';
 import { browseIrealForum, canBrowseForumInApp, closeForumWindow, irealLinkFrom } from '@/lib/irealForum';
 import { useT } from '@/lib/i18n';
+import { NoMatch } from '@/app/components/ui/EmptyState';
 
 const norm = (s: string) =>
   s
@@ -180,7 +181,6 @@ export const IrealForumImport: React.FC<{
         </div>
         {list.songs.length > 1 && (
           <PillField
-            tone={dark ? 'sheet' : 'default'}
             label={t('Find a song')}
             hideLabel
             icon={<Search className="w-5 h-5" />}
@@ -196,13 +196,11 @@ export const IrealForumImport: React.FC<{
             }
           />
         )}
-        {matches.length === 0 ? (
-          <p className={cn('bw-body-sm', soft)}>{t('No songs match.')}</p>
-        ) : (
+        <NoMatch read when={matches.length === 0} query={filter} onClear={() => setFilter('')} sheet={dark} />
+        {matches.length > 0 && (
           <ul className="grid grid-cols-1 gap-1 -mx-2" aria-label={list.name || t('Playlist')}>
             {matches.slice(0, LIST_MAX).map(({ s, i }) => {
               const on = checked.has(i);
-              const detail = [s.composer, chartSummary(s)].filter(Boolean).join(' · ');
               return (
                 <li key={`${s.title}-${i}`}>
                   <button
@@ -229,10 +227,7 @@ export const IrealForumImport: React.FC<{
                         {on && <Check className="w-4 h-4" />}
                       </span>
                     )}
-                    <span className="flex-1 min-w-0 flex flex-col">
-                      <span className="bw-label-md truncate">{s.title}</span>{' '}
-                      {detail && <span className={cn('bw-body-sm truncate', soft)}>{detail}</span>}
-                    </span>
+                    <SongWords on title={s.title} artist={s.composer} songKey={keyLabel(s.key)} bpm={s.bpm} state={[s.style, s.time].filter(Boolean).join(' · ')} />
                   </button>
                 </li>
               );
@@ -274,7 +269,6 @@ export const IrealForumImport: React.FC<{
     >
       {editableQuery && (
         <PillField
-          tone={dark ? 'sheet' : 'default'}
           label={t('Search the forum')}
           icon={<Search className="w-5 h-5" />}
           value={query}
@@ -318,7 +312,6 @@ export const IrealForumImport: React.FC<{
         <span className={cn('flex-1 h-px', dark ? 'bg-sheet-foreground/20' : 'bg-border')} />
       </div>
       <PillField
-        tone={dark ? 'sheet' : 'default'}
         label={t('iReal Pro link')}
         value={text.length > 200 ? `${text.slice(0, 200)}…` : text}
         // A long pasted link shows shortened: editing it starts over.

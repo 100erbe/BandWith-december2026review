@@ -6,16 +6,16 @@
  *     a second copy is added);
  *   · a pick from the built-in list kept as picked is saved as 'catalog';
  *   · an admin chooses Ready or Learning, a member's song is 'suggested'
- *     (the server tells the admins, 108);
- *   · the band gets the inbox note for an admin's song;
+ *     (the server tells the admins, 108; the band of a new song, 337);
  *   · a recording is uploaded (a member's in their own folder) and removed
  *     again when the song isn't saved.
  */
+import { filesOf, placeFiles } from '@/lib/songAudio';
+import { onDeviceAccountLeaves } from '@/lib/deviceAccount';
 import { getIsNetworkOnline } from '@/lib/offline/networkState';
 import { supabase } from '@/lib/supabase';
 import { NOT_ARCHIVED, type Song } from '@/lib/services/songs';
 import { beforeCutoff, createSongOrQueue, editQueuedSong, findDuplicateNearby, findWaitingDuplicate, SEND_CUTOFF_MS } from '@/lib/offline/repertoireQueue';
-import { notifySongAdded } from '@/lib/services/notifications';
 import { removeSongFiles, safeHttpsUrl, uploadSongFile } from '@/lib/services/songFiles';
 import { normalizeLyrics } from '@/lib/songFormat';
 import { lyricsTooLong, songIdentity } from '@/lib/songPayload';
@@ -23,8 +23,10 @@ import { joinGenres } from '@/lib/songGenres';
 import { UserError } from '@/lib/userError';
 import { t } from '@/lib/i18n';
 import type { SongChart } from '@/lib/ireal';
-import { timingFromLineTimes, type LineTimes } from '@/lib/lrc';
-import { songMeter } from '@/lib/meter';
+import { carryLineTiming } from '@/lib/lineTimingCarry';
+import { audioKey } from '@/lib/tempoMap';
+import { clockOf, timingFromLineTimes, type LineTimes } from '@/lib/lrc';
+import { timeColumns, type DraftLines, type DraftParts, type RecordingTime } from '@/lib/songClock';
 
 /** A link sorted into the song's columns: Spotify, YouTube, or a recording link. */
 export function linkFields(input: string): Pick<Partial<Song>, 'spotify_id' | 'youtube_url' | 'audio_url'> {
@@ -44,6 +46,9 @@ export function linkFields(input: string): Pick<Partial<Song>, 'spotify_id' | 'y
  * the server can't see it yet. band + identity → title.
  */
 const addingNow = new Map<string, { title: string; at: number }>();
+onDeviceAccountLeaves(() => {
+  addingNow.clear();
+});
 /** An add stuck longer than this (a file upload that never ends) no longer blocks the same song. */
 const ADDING_HOLD_MS = 30_000;
 /** Tests: forget the adds still running. */
@@ -80,8 +85,6 @@ export interface QuickAddInput {
   bandId: string;
   isAdmin: boolean;
   userId?: string | null;
-  /** The adder's name for the band's inbox note. */
-  byName?: string;
   title: string;
   artist?: string;
   key?: string;
@@ -94,8 +97,15 @@ export interface QuickAddInput {
   chordChart?: SongChart | null;
   /** Times read from a .lrc file: the song starts with its lines timed (it needs the BPM). */
   lineTimes?: LineTimes | null;
+  /** The tempo of the file the band plays it with, and where its bar 1 is. */
+  clock?: RecordingTime | null;
+  /** When each line starts, and the parts the file plays, set before it was added. */
+  lines?: DraftLines | null;
+  parts?: DraftParts | null;
   /** A recording to upload. */
   recording?: File | null;
+  /** Its backing track to upload (the recording beside it stays its own file, 335). */
+  track?: File | null;
   /** A chart / sheet music file to upload (picked with the recording). */
   chart?: File | null;
   /** A link: Spotify, YouTube or a recording. */
@@ -106,6 +116,8 @@ export interface QuickAddInput {
   allowDuplicate?: boolean;
   /** A song waiting to be sent (317), edited: its waiting copy takes these values. */
   waitingId?: string;
+  /** The new editor's Add song (song_page_v2): the rest of what it can say at once, as the song's own columns. */
+  more?: Partial<Pick<Song, 'genre' | 'notes' | 'time_signature' | 'count_in_bars' | 'pickup_beats' | 'backing_track' | 'youtube_url' | 'spotify_id' | 'audio_url' | 'other_audio_url' | 'chart_url' | 'band_marks'>>;
 }
 
 export interface QuickAddResult {
@@ -118,6 +130,13 @@ export interface QuickAddResult {
   /** Added or kept, but the band's library couldn't be asked for the same song: only this phone's was. */
   unchecked?: boolean;
   error?: Error;
+}
+
+/** The new files beside what was typed (a link), each in its place. */
+function songFilesOf(more: QuickAddInput['more'], recording?: string, track?: string): Pick<Partial<Song>, 'audio_url' | 'other_audio_url'> {
+  const typed = filesOf(more ?? {});
+  const files = placeFiles({ recording: recording ?? typed.recording, track: track ?? typed.track }, !!more?.backing_track);
+  return { audio_url: files.audio_url ?? undefined, ...(files.other_audio_url ? { other_audio_url: files.other_audio_url } : {}) };
 }
 
 export async function quickAddSong(input: QuickAddInput): Promise<QuickAddResult> {
@@ -163,26 +182,32 @@ async function addSong(input: QuickAddInput): Promise<QuickAddResult> {
     if (!answered) unchecked = { unchecked: true };
   }
   // Files need a connection (the sheet offers "Add without the file" first).
-  if (offline && (input.recording || input.chart)) return { error: new UserError(t('Files need a connection. Add the song now and the file later.')) };
+  if (offline && (input.recording || input.track || input.chart)) return { error: new UserError(t('Files need a connection. Add the song now and the file later.')) };
 
   const uploaded: string[] = [];
   try {
     // A member's files for a song they suggest go in their own folder (108).
-    const upload = async (file: File) => {
-      const up = await uploadSongFile(input.bandId, file, input.isAdmin ? undefined : { suggestedBy: input.userId });
+    const upload = async (file: File, track?: boolean) => {
+      const up = await uploadSongFile(input.bandId, file, input.isAdmin ? { track } : { suggestedBy: input.userId });
       if (up.error) throw up.error;
       uploaded.push(up.ref);
       return up.ref;
     };
     const audio = input.recording ? await upload(input.recording) : undefined;
+    const track = input.track ? await upload(input.track, true) : undefined;
     const chartRef = input.chart ? await upload(input.chart) : undefined;
     const bpm = parseInt(input.bpm || '', 10);
     const suggested = !input.isAdmin;
     const fromCatalog = !!input.catalog && input.catalog.title === title && input.catalog.artist === artist;
-    // No bar 1 set yet on a new song: the times count from the start of the track, as tapped lines do.
-    const timing =
-      input.isAdmin && input.lineTimes && lyrics && bpm > 0
-        ? timingFromLineTimes(input.lineTimes, lyrics, { bpm, meter: songMeter({ chart: input.chordChart }), firstDownbeatMs: null, tempo: null })?.timing
+    const files = audio || track ? songFilesOf(input.more, audio, track) : {};
+    const front = files.audio_url ?? input.more?.audio_url;
+    const time = input.isAdmin && input.clock && front ? timeColumns(input.clock, front) : null;
+    // With no bar 1 set, the times count from the start of the track, as tapped lines do.
+    const set = input.isAdmin && lyrics && input.lines?.timing ? carryLineTiming(input.lines.lyrics, lyrics, input.lines.timing)?.timing : null;
+    const timing = set
+      ? { ...set, ...(input.lines?.on && front ? { audio: audioKey(front) } : {}) }
+      : input.isAdmin && input.lineTimes && lyrics && bpm > 0
+        ? timingFromLineTimes(input.lineTimes, lyrics, clockOf({ bpm, time_signature: input.more?.time_signature, chord_chart: input.chordChart, audio_url: front, ...time }))?.timing
         : null;
     const row: Partial<Song> = {
       band_id: input.bandId,
@@ -196,7 +221,10 @@ async function addSong(input: QuickAddInput): Promise<QuickAddResult> {
       ...(input.chordChart ? { chord_chart: input.chordChart as unknown as Song['chord_chart'] } : {}),
       ...(timing ? { line_timing: timing } : {}),
       ...link,
-      ...(audio ? { audio_url: audio } : {}),
+      ...(input.more ?? {}),
+      ...files,
+      ...((time ?? {}) as Partial<Song>),
+      ...((input.isAdmin && input.parts?.order && front ? { track_arrangement: { v: 1, audio: audioKey(front), order: input.parts.order } } : {}) as Partial<Song>),
       ...(chartRef ? { chart_url: chartRef } : {}),
       status: suggested ? 'suggested' : input.status ?? 'ready',
       priority: 'medium',
@@ -213,7 +241,6 @@ async function addSong(input: QuickAddInput): Promise<QuickAddResult> {
       bandId: input.bandId,
       owner: input.userId,
       suggested: !input.isAdmin,
-      byName: input.byName,
       // After a file upload the 4 s start at the send (the upload took its own time).
       ...(uploaded.length ? {} : { cutoffAt }),
     });
@@ -224,9 +251,6 @@ async function addSong(input: QuickAddInput): Promise<QuickAddResult> {
     const data = sent.song;
     if (sent.error || !data) throw sent.error ?? new Error('not saved');
     uploaded.length = 0; // saved: the file belongs to the song now
-    // Inbox note to the rest of the band (no push). A suggested song reaches
-    // the admins from the server instead (108: push + review).
-    if (!suggested) void notifySongAdded(input.bandId, { id: data.id, title: data.title || title, artist: data.artist ?? undefined }, { suggested, byName: input.byName });
     return { song: data, ...unchecked };
   } catch (error) {
     if (uploaded.length) await removeSongFiles(uploaded);

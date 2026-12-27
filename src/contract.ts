@@ -8,8 +8,10 @@
 // `&preview=1` (the band checking its own link) does not.
 
 import { CONTRACT_STRINGS, fill, pickContractLang, type ContractStrings } from './contract/strings';
+import './styles/geist-mono.css';
 import { iconNode } from './app/components/icons/glyphs';
 import { authStorageKey } from './lib/supabaseEndpoint';
+import { pageLargeText } from './lib/pageLargeText';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
@@ -18,7 +20,7 @@ const PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string 
 export interface ContractView {
   title: string;
   band_name: string;
-  /** Changed after sending: the band is updating it (only title and band come with it). */
+  /** Changed after sending: the band is updating it (only title, band and called_off come with it). */
   updating?: boolean;
   status?: string;
   client_name?: string | null;
@@ -30,6 +32,8 @@ export interface ContractView {
   signed_at?: string | null;
   updated_at?: string | null;
   stage_units?: string | null;
+  /** 344: the band cancelled the gig the contract is for; absent on a database before it. */
+  called_off?: boolean;
 }
 
 const params = new URL(window.location.href).searchParams;
@@ -59,29 +63,11 @@ const longDate = (v?: string | null) => {
   return new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(y, m - 1, d));
 };
 
-// Local development only: /contract.html?t=demo&state=signed|updating shows the page without a database.
+// Local development only: /contract.html?t=demo&state=signed|updating|called_off shows the page without a database.
 const demo = import.meta.env.DEV && token === 'demo';
-const DEMO: ContractView = {
-  title: 'Year-end gala agreement',
-  status: 'viewed',
-  band_name: 'Velvet Static',
-  client_name: 'Northwind Conferences',
-  event_name: 'Year-End Gala',
-  event_date: '2026-12-12',
-  expires_at: '2026-11-30',
-  content: 'Fee & payment: the fee is $3,600. A $1,080 deposit confirms the date; the balance is due on the night.\nVenue: Glenwood Manor, Tarrytown, NY.',
-  sent_at: '2026-11-20T15:00:00Z',
-  signed_at: null,
-  updated_at: '2026-11-20T15:00:00Z',
-  stage_units: 'imperial',
-};
 
 async function rpc<T>(fn: string, body: Record<string, unknown>): Promise<T> {
-  if (import.meta.env.DEV && demo) {
-    const state = params.get('state') ?? '';
-    if (state === 'updating') return { updating: true, title: DEMO.title, band_name: DEMO.band_name } as T;
-    return (state === 'signed' ? { ...DEMO, status: 'signed', signed_at: '2026-11-25T12:00:00Z' } : DEMO) as T;
-  }
+  if (import.meta.env.DEV && demo) return (await import('./contract/demo')).demoContract(params.get('state') ?? '') as T;
   // Review 2 L1: a signed-in band member opening the link sends their session, so the server knows they
   // are the band (their own open never marks the contract Viewed). Anyone else sends none, as the client.
   const bearer = storedAccessToken();
@@ -116,7 +102,7 @@ function storedAccessToken(): string | null {
 }
 
 function simpleCard(kicker: string, title: string, body: string) {
-  return h('section', { class: 'card lime' }, h('div', { class: 'kicker' }, kicker), h('h2', { style: 'margin-top:12px' }, title), body ? h('p', {}, body) : null);
+  return h('section', { class: 'card ink' }, h('div', { class: 'kicker' }, kicker), title ? h('h1', {}, title) : null, body ? h('p', {}, body) : null);
 }
 
 function saveBlob(blob: Blob, name: string) {
@@ -168,13 +154,17 @@ function render(v: ContractView | null, offline = false) {
   if (offline) {
     const card = simpleCard('BandWith', S.offlineTitle, S.offlineBody);
     card.append(
-      h('div', { class: 'stack' }, h('button', { class: 'btn light', type: 'button', onclick: () => void load() }, S.retry, iconNode('rotateCw', { className: 'arrow' }))),
+      h('div', { class: 'stack' }, h('button', { class: 'btn lime', type: 'button', onclick: () => void load() }, iconNode('rotateCw', { size: 20 }), S.retry)),
     );
     app.append(card);
     return;
   }
   if (!v) {
     app.append(simpleCard('BandWith', S.invalidTitle, S.invalidBody));
+    return;
+  }
+  if (v.updating && v.called_off) {
+    app.append(simpleCard(`${S.kicker} · ${fill(S.from, { band: v.band_name })}`, S.offTitle, fill(S.offBody, { band: v.band_name })));
     return;
   }
   if (v.updating) {
@@ -188,28 +178,33 @@ function render(v: ContractView | null, offline = false) {
     [S.validUntil, longDate(v.expires_at)],
   ].filter(([, x]) => !!x) as [string, string][];
   const signed = v.status === 'signed' && v.signed_at ? fill(S.signedOn, { date: longDate(v.signed_at) }) : '';
+  if (v.called_off) {
+    app.append(h('section', { class: 'card', role: 'status', 'data-testid': 'called-off' }, h('h2', {}, S.offTitle), h('p', {}, fill(S.offBody, { band: v.band_name }))));
+  }
   app.append(
     h(
       'section',
       { class: 'card ink' },
       h('div', { class: 'kicker' }, `${S.kicker} · ${fill(S.from, { band: v.band_name })}`),
       h('h1', {}, v.title),
-      signed ? h('div', { class: 'chips' }, h('span', { class: 'tag', 'data-testid': 'signed' }, signed)) : null,
+      signed ? h('div', { class: 'said-so', 'data-testid': 'signed' }, iconNode('check'), signed) : null,
       rows.length ? h('dl', { style: 'margin-top:20px' }, ...rows.flatMap(([k, x]) => [h('dt', {}, k), h('dd', {}, x)])) : null,
     ),
   );
   if (v.content?.trim()) {
     app.append(h('section', { class: 'card' }, h('h2', {}, S.terms), h('p', { class: 'pre', 'data-testid': 'terms' }, v.content)));
   }
-  const status = h('p', { role: 'alert', class: 'small' });
-  const button = h('button', { class: 'btn lime', type: 'button', 'data-testid': 'download' }, S.download, iconNode('arrowDown', { className: 'arrow' }));
+  const status = h('p', { role: 'alert', class: 'err' });
+  const button = h('button', { class: 'btn lime', type: 'button', 'data-testid': 'download' }, iconNode('download', { size: 20 }), S.download);
   button.addEventListener('click', () => void downloadPdf(v, status, button));
   app.append(
     h(
       'section',
-      { class: 'card lime noprint' },
-      h('h2', {}, signed ? S.download : S.nextTitle),
-      signed ? null : h('p', {}, fill(S.nextBody, { band: v.band_name })),
+      // White: a lime button on a lime card had no edge, and read as plain words (12-26).
+      { class: 'card noprint', 'data-testid': 'next-step' },
+      // Called off: nobody has to sign it any more.
+      h('h2', {}, signed || v.called_off ? S.download : S.nextTitle),
+      signed || v.called_off ? null : h('p', {}, fill(S.nextBody, { band: v.band_name })),
       h('div', { class: 'stack' }, button),
       status,
     ),
@@ -221,7 +216,7 @@ async function load() {
     render(null);
     return;
   }
-  app.replaceChildren(simpleCard('BandWith', S.loading, ''));
+  app.replaceChildren(simpleCard('BandWith', '', S.loading));
   let view: ContractView | null = null;
   let offline = false;
   try {
@@ -234,4 +229,5 @@ async function load() {
   render(view, offline);
 }
 
+pageLargeText();
 void load();

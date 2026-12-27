@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Captures Academy screenshots from the web demo with headless Chrome, over the
- * DevTools protocol (no puppeteer: Node's built-in WebSocket is enough).
+ * Captures Academy screenshots from the web demo with Playwright's own Chromium, headless, over the
+ * DevTools protocol (Node's built-in WebSocket is enough).
  *
  *   VITE_DEMO_MODE=true npx vite --port 5185 --strictPort   # in another shell
- *   node academy/scripts/capture.mjs <shot-id>[,<shot-id>…] [--devices phone,tablet,web] [--base http://localhost:5185] [--out <folder>] [--lang de]
+ *   node academy/scripts/capture.mjs <shot-id>[,<shot-id>…] [--devices phone,tablet,web] [--base http://localhost:5185] [--out <folder>] [--lang de] [--theme light]
+ *   (<shot-id>@<device> takes it on that device only; academy/scripts/retake.sh does the whole round, with the server and the lists)
  *   (--lang: the app in that language, for checks; the Academy's shots stay English)
  *   node academy/scripts/capture.mjs --published [--shard 2/6] [--out <folder>]   # every picture the Academy has, again; prints BROKEN for the ones it can't take
  *   On GitHub: the "Academy screenshots" workflow does this in parallel and leaves one artifact to unzip in academy/public/shots.
@@ -30,6 +31,7 @@
  * Google Play listing: --devices playPhone,playTablet7,playTablet10 --out <folder> writes PNGs at Play's sizes
  * (1080×1920, 1920×1200, 2560×1600) with the same recipes (the tablets take the wide ones).
  */
+import { chromium } from '@playwright/test';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -39,7 +41,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.resolve(HERE, '../public/shots');
 const OUT = path.resolve(HERE, '../../docs/handbook/out');
-const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+/** Playwright's own browser (npx playwright install chromium), never Google Chrome.app: a hidden copy of that one keeps the person at the Mac from opening theirs. */
+const CHROME = process.env.CHROME || chromium.executablePath();
 
 const DEVICES = {
   phone: { width: 390, height: 844, mobile: true, webp: 780 },
@@ -87,7 +90,7 @@ const duoScripts = new Map();
  * Steps: 'click:<text>' (button/link/role=button whose aria-label or text starts
  * with it, case-insensitive), 'clickin:<css>|<text>' (same inside a selector),
  * 'scroll:<text>' (bring the element with that text to the top third),
- * 'top:<text>[|<px>]' (the label with exactly that text goes to the top of its scroll area, <px> below it: 16, or more under a fixed header),
+ * 'top:<text>[|<px>]' (the label with exactly that text, {year} being the page's year, goes to the top of its scroll area, <px> below it: 16, or more under a fixed header),
  * 'wait:<ms>', 'js:<expression>', 'until:<expression>' (waits until it is true),
  * 'fill:<css>|<text>' (types into the last visible match), 'offline' / 'online' (the network),
  * 'push:<event|live-pack|hold>|<event title>' (what tapping that event's push does: the gig opens,
@@ -118,7 +121,7 @@ const SILENT_WAV = (() => {
 })();
 const AUDIO = 'https://media.example/academy-audio/';
 const SEEDS = {
-  // As e2e/support/live.ts: Weekly rehearsal gets Paper Boats, Harbor Lights and Superstition as focus songs.
+  // As e2e/support/live.ts: Weekly rehearsal gets Paper Boats, Harbor Lights and Superstition as its songs.
   focus: `(() => {
     const k = 'bw-demo-db-v7';
     const db = JSON.parse(localStorage.getItem(k) || '{}');
@@ -171,7 +174,7 @@ const SEEDS = {
       vocal_parts: { lead: [who('Lena')], v2: [who('Marta')], bv: [who('Sam'), me] },
     });
   }`),
-  // The wedding's client has paid in full: the musicians' shares are unlocked (M1, 221), so "Pay" is on.
+  // The wedding's client has paid in full: the musicians' shares are unlocked (M1, 221), so "Mark as sent" is on.
   settled: dbSeed(`(db) => {
     db.events.find((e) => e.title === 'Hudson Valley Wedding').payment_status = 'paid';
   }`),
@@ -192,6 +195,8 @@ const SEEDS = {
     db.event_hold_answers = [['Marta', 'free'], ['Sam', 'free'], ['Lena', 'busy']]
       .map(([name, answer]) => ({ event_id: ev.id, user_id: who(name), answer, answered_at: at }));
   }`),
+  // Jazz Club Night booked: Find a sub waits for that.
+  confirmed: dbSeed(`(db) => { db.events.find((e) => e.title === 'Jazz Club Night').status = 'confirmed'; }`),
   // The calendar without the open rehearsal poll.
   nopoll: dbSeed(`(db) => { for (const t of ['rehearsal_polls', 'rehearsal_poll_options', 'rehearsal_poll_votes', 'rehearsal_poll_sub_answers', 'rehearsal_poll_unavailable']) db[t] = []; }`),
   // Someone on BandWith who isn't in the band yet, for Invite member's search.
@@ -211,7 +216,7 @@ const SEEDS = {
     Object.assign(song('Paper Boats'), { audio_url: '${AUDIO}paper-boats.wav', first_downbeat_ms: null });
   }`),
   // Ferry Lights' bar 1 and tempo map taken away: the tempo map sheet finds bar 1 in the track.
-  nobar1: dbSeed(`(db) => { Object.assign(db.songs.find((x) => x.title === 'Ferry Lights'), { first_downbeat_ms: null, tempo_map: null, line_timing: null }); }`),
+  nobar1: dbSeed(`(db) => { Object.assign(db.songs.find((x) => x.title === 'Ferry Lights'), { bpm: null, first_downbeat_ms: null, tempo_map: null, line_timing: null }); }`),
   // Every song with an audio file, for the stage manager (the e2e serves a silent WAV instead).
   audio: dbSeed(`(db) => { db.songs.forEach((s, i) => { s.audio_url = '${AUDIO}' + i + '.wav'; }); }`),
   // Open notes from the Weekly rehearsal a week back (as e2e/specs/to-practise.spec.ts):
@@ -258,19 +263,35 @@ const STAGE = ['click:Live', 'wait:1500'];
 const STAGE_WIDE = STAGE;
 /** A song's page: its row in Repertoire (Part U · U2.4; the rows of Home behind don't count). */
 const SONG = (title) => `js:(() => { const r = [...document.querySelectorAll('[data-testid=rep-song-row]')].filter((e) => e.getBoundingClientRect().width > 0 && e.innerText.toLowerCase().includes(${JSON.stringify(title.toLowerCase())}))[0]; r.scrollIntoView({ block: 'center' }); r.click(); return true; })()`;
-/** A song's editor, opened in its page (the Editor button at the bottom), in Expert on one tab (Words, Chords, Structure, Voices, Timing). */
-const SONG_EDITOR = (title, tab) => ['click:Repertoire', 'wait:800', SONG(title), 'wait:1200', 'clickin:[data-testid=song-page]|Editor',
-  `until:!!document.querySelector('[data-testid="song-editor"]')`, 'wait:600', 'clickin:[role=group][aria-label="Editor mode"]|Expert', 'wait:400',
-  `clickin:[role=tablist][aria-label="Editor sections"]|${tab}`, 'wait:800'];
-/** A row of the editor's Timing tab (Tempo changes, Song parts on the recording, Lyrics timing), by its data attribute. */
-const TIMING_ROW = (attr) => `js:(() => { const b = document.querySelector('[data-testid="song-editor"] [${attr}]'); b.scrollIntoView({ block: 'center' }); b.click(); return true; })()`;
+/**
+ * Opens a band tool on a phone (Members, Repertoire, Analytics, …): its own tap on the last one on the page, because the row can lie
+ * under the tab bar, and Home stays behind the Band page with the same words.
+ */
+const TOOL = (name) => `js:(() => { const e = [...document.querySelectorAll('button,a,[role=button]')].filter((x) => new RegExp('^${name}\\\\b').test((x.getAttribute('aria-label') || x.innerText || '').trim()) && x.getBoundingClientRect().width > 0).pop(); e.scrollIntoView({ block: 'center' }); e.click(); return true; })()`;
+/** Suggestions from members: the lyrics correction for Paper Boats (its row names the artist too, and there is a second one for the song). */
+const PAPER_BOATS_LYRICS = `js:(() => { const e = [...document.querySelectorAll('button')].filter((x) => /^Paper Boats[^]*lyrics correction/i.test(x.innerText.trim()) && x.getBoundingClientRect().width > 0).pop(); if (!e) throw new Error('no lyrics correction for Paper Boats'); e.click(); return true; })()`;
+/** A song's editor: the song's page, its menu (a tap; always there on a big screen), Edit song, then one of its three parts (Details, Lyrics & chords, Chart). */
+const SONG_MENU = `js:(() => { [...document.querySelectorAll('[data-way-in][aria-expanded=false]')].find((e) => e.getBoundingClientRect().width > 0)?.click(); return true; })()`;
+const SONG_EDITOR = (title, part) => [TOOL('Repertoire'), 'wait:1500', SONG(title), 'wait:1200', SONG_MENU, 'wait:600', 'clickin:[data-testid=song-reading]|Edit song',
+  `until:!!document.querySelector('[data-testid="song-editor"]')`, 'wait:600', `clickin:[role=tablist][aria-label="Editor"]|${part}`, 'wait:800'];
+/** A song's Options at Ready for Live: a row of its own while something is missing, under More when the song is ready. */
+const SONG_READY = [SONG_MENU, 'wait:600', 'clickin:[data-testid=song-reading]|Options', 'wait:800', `js:(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(), of = (w) => [...d.querySelectorAll('button')].find((b) => b.innerText.trim().toLowerCase().startsWith(w));
+  if (!of('ready for live')) of('more')?.click(); return true; })()`, 'wait:600', 'click:Ready for Live'];
+/** Details' Tempo & track, open, with what a phone keeps under More tools (already open on a big screen). */
+const TEMPO = [`js:(() => { const e = document.querySelector('[data-testid="song-editor"]'), of = (w) => [...e.querySelectorAll('button')].find((b) => b.innerText.trim().toLowerCase().startsWith(w));
+  const tempo = of('tempo & track'); if (tempo?.getAttribute('aria-expanded') !== 'true') tempo?.click(); of('more tools')?.click(); return !!tempo; })()`, 'wait:800'];
+/** A row at the end of Tempo & track: Song parts on the recording (parts), Lyrics timing (timing). */
+const TIMING_ROW = (step) => `js:(() => { const b = document.querySelector('[data-testid="song-editor"] [data-editor-step=${step}] button'); b.scrollIntoView({ block: 'center' }); b.click(); return true; })()`;
+/** A word of the lyrics, selected as a finger would: the voices go on it. */
+const SELECT_WORDS = (text) => `js:(() => { const a = document.querySelector('[data-testid="song-editor"] textarea[aria-label="Lyrics"]'), i = a.value.indexOf(${JSON.stringify(text)});
+  a.scrollIntoView({ block: 'center' }); a.focus(); a.setSelectionRange(i, i + ${text.length}); document.dispatchEvent(new Event('selectionchange')); return i >= 0; })()`;
 /** The button with that aria-label that is on top at its own center (a layer's, not the screen's under it). */
 const TOP_CLICK = (label) => `js:(() => { const b = [...document.querySelectorAll('[aria-label=${JSON.stringify(label)}]')].find((e) => { const r = e.getBoundingClientRect();
   return r.width > 0 && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }); b.click(); return true; })()`;
-/** On a phone held upright the stage manager's setlist is behind its "Setlist 01/10" button: open it (no-op on wider screens). */
-const OPEN_SETLIST = `js:(() => { const b = [...document.querySelectorAll('button')].find((e) => /^setlist \\d+\\/\\d+$/i.test(e.innerText.trim())); b?.click(); return true; })()`;
-/** Ferry Lights' editor on its Timing tab, in the new Live: the tempo and the steps on the recording. */
-const FERRY_FORM = ['seed:v2', 'seed:ferry', ...SONG_EDITOR('Ferry Lights', 'Timing')];
+/** On a phone held upright the stage manager's setlist opens from the strip with the song (nothing to do on wider screens). */
+const OPEN_SETLIST = `js:(() => { [...document.querySelectorAll('button[aria-label$="Open the setlist"]')].filter((e) => e.getBoundingClientRect().width > 0).pop()?.click(); return true; })()`;
+/** Ferry Lights' editor at Tempo & track: the tempo and the steps on the recording. */
+const FERRY_FORM = ['seed:v2', 'seed:ferry', ...SONG_EDITOR('Ferry Lights', 'Details'), ...TEMPO];
 /** Sync lines' big button: tap the line it shows. */
 const TAP_LINE = `js:(() => { const b = [...document.querySelectorAll('[role=dialog] button')].find((e) => /^tap\\n/i.test(e.innerText)); b.click(); return b.innerText; })()`;
 const COUNT_2 = ['click:Play', `until:document.querySelector('[data-testid="countin-number"]')?.textContent === '2'`, 'wait:120', 'now'];
@@ -281,14 +302,14 @@ const LIVE_SETLIST = `js:(() => { const b = [...document.querySelectorAll('butto
 // The leader (second tab) goes to Harbor Lights, the member opens the chord chart, the leader taps Play:
 // after the count-in the highlight moves on both. Taken on the third bar of the Verse.
 const follow = (stage) => ['seed:v2', 'seed:live', 'member', ...stage.map((s) => `lead:${s}`), 'lead:click:Next song', 'lead:wait:800', ...stage, ...LIVE_VIEW('Chord chart'), 'lead:click:Play',
-  `until:/^\\s*Em/.test(document.querySelector('[data-cell][data-follow-now]')?.innerText || '')`, 'wait:300', 'now'];
+  `until:/^\\s*Gm/.test(document.querySelector('[data-cell][data-follow-now]')?.innerText || '')`, 'wait:300', 'now'];
 // With no signal, in Stage mode: a note of mine on Paper Boats and a note for the band, both waiting on the phone.
 const offlineNotes = (openStage) => ['seed:v2', 'seed:live', 'member', 'push:event|Rooftop Session', 'offline', ...openStage, TOP_CLICK('Options'), 'wait:800',
-  'click:Add note', 'wait:800', 'click:Got it', 'wait:800', 'click:Whole song', 'wait:800', 'fill:[role=dialog] textarea|Capo 2 on the last chorus', 'click:Save note', 'wait:1500',
+  'click:Add note', 'wait:800', 'click:Continue', 'wait:800', 'click:Whole song', 'wait:800', 'fill:[role=dialog] textarea|Capo 2 on the last chorus', 'click:Save note', 'wait:1500',
   TOP_CLICK('Options'), 'wait:800', 'click:Add note', 'wait:800', 'click:Whole song', 'wait:800', 'fill:[role=dialog] textarea|Count in 4 before the bridge', 'click:Suggest to the band', 'wait:1000', 'click:Send suggestion', 'wait:2500'];
-// Harbor Lights' editor, Timing tab: 6/8, a 2-bar count-in, the band in one beat early.
-const SONG_FORM = [...SONG_EDITOR('Harbor Lights', 'Timing'),
-  'click:Time signature 6/8', 'click:2 bars', 'click:One beat earlier', 'wait:500'];
+// Harbor Lights' editor, Tempo & track: 6/8, a 2-bar count-in, the band in one beat early.
+const SONG_FORM = [...SONG_EDITOR('Harbor Lights', 'Details'), ...TEMPO,
+  'click:Time signature 6/8', 'click:2 bars', `js:(() => { document.querySelector('[data-editor-step=start] [role=group] button:nth-of-type(2)').click(); return true; })()`, 'wait:500'];
 // Tablet and web keep the song list beside the song: clicking a row lower down leaves the list scrolled
 // to it, its header cut. This puts the list back at its top (its title folds away while a song is open, so no label to look for).
 const LIST_TOP = `js:(() => { const h = document.querySelector('[data-testid=repertoire-hub]') || document.querySelector('.bw-pane-hub'); if (!h) return false;
@@ -297,11 +318,6 @@ const LIST_TOP = `js:(() => { const h = document.querySelector('[data-testid=rep
 const PICK_SATURDAY = ['click:Pick a date', 'wait:1000', 'click:Next month', 'wait:500',
   `js:(() => { const now = new Date(); const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
     const b = [...document.querySelectorAll('button[aria-label^="Saturday, "]')].filter((x) => new Date(x.ariaLabel.split(', ').slice(1, 3).join(', ')) >= next && x.getBoundingClientRect().width > 0)[1]; if (!b) return false; b.click(); return true; })()`, 'wait:800'];
-/** The open gig's scroll area brought to a label of its own (the calendar's cards behind have the same labels). */
-const GIG_TO = (text, gap = 140) => `js:(() => { const h = [...document.querySelectorAll('h2,h3,span,div')].find((x) => /^show readiness/i.test(x.innerText || '') && x.getBoundingClientRect().width > 0 && x.children.length < 3);
-  let p = h; while (p && !(p.scrollHeight > p.clientHeight + 5 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
-  const el = [...p.querySelectorAll('*')].find((x) => !x.children.length && x.textContent.trim().toLowerCase() === ${JSON.stringify(text.toLowerCase())});
-  p.scrollTop += el.getBoundingClientRect().top - p.getBoundingClientRect().top - ${gap}; return true; })()`;
 /** A day six days from now in a date picker (run twice: the first run may only turn the month). */
 const NEXT_WEEK_DAY = `js:(() => { const d = new Date(Date.now() + 6 * 864e5);
   const label = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
@@ -310,18 +326,26 @@ const NEXT_WEEK_DAY = `js:(() => { const d = new Date(Date.now() + 6 * 864e5);
   [...document.querySelectorAll('[aria-label="Next month"]')].find((e) => e.getBoundingClientRect().width > 0)?.click(); return 'next month'; })()`;
 /** Every scroll area back at its top (a click scrolls its target into view). */
 const SCROLL_TOP = `js:(() => { for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0; window.scrollTo(0, 0); return true; })()`;
+/** New gig's one page: a day six days from now and one of the band's places. */
+const NEW_GIG = ['click:Create', 'wait:800', 'clickin:[role=dialog]|New gig', 'wait:1800', NEXT_WEEK_DAY, 'wait:600', NEXT_WEEK_DAY, 'wait:600',
+  'clickin:[data-testid=gig-one-page]|Glenwood Manor', 'wait:800', SCROLL_TOP];
+/** The same on tablet and web, where the page and its live preview share the screen: the place is one of the buttons under Place. */
+const NEW_GIG_WIDE = [...NEW_GIG.slice(0, -3),
+  "js:(() => { const b = [...document.querySelectorAll('button')].filter((e) => e.getBoundingClientRect().width > 0 && e.innerText.trim().toLowerCase() === 'glenwood manor').pop(); if (!b) throw new Error('no Glenwood Manor under Place'); b.click(); return true })()",
+  'wait:800', SCROLL_TOP];
 const CENTER = (css) => `js:[...document.querySelectorAll('${css}')].filter((e) => e.getBoundingClientRect().width > 0)[0].scrollIntoView({ block: 'center' })`;
 /** 120 in the first number field of the open sheet (Miles in Add expense). */
 const MILES_120 = "js:(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(), i = d.querySelector('input[inputmode=decimal]'), set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '120'); i.dispatchEvent(new Event('input', { bubbles: true })); return true })()";
 /** The wedding's Rider & stage (a tab of the gig on tablet and web). */
 const RIDER = ['click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Open: Rider & stage', 'wait:1500'];
 const RIDER_WIDE = ['click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Rider & stage', 'wait:1500'];
-/** "Pay" for Lena P. (M1): her own method on top (PayPal, from the demo), and a note. */
-const PAY_LENA = ['click:Pay Lena P.', 'wait:1000', 'fill:[role=dialog] textarea, [role=dialog] input[maxlength="120"]|Sent after the show', 'wait:400'];
-/** The band rider (plan R6): the avatar, Band settings, Travel & sound, OPEN BAND RIDER. */
-const BAND_RIDER = ['click:LM, Open', 'wait:1200', 'click:Band settings', 'wait:1500', 'click:Travel & sound', 'wait:1000', 'click:OPEN BAND RIDER', 'wait:2000'];
-/** The new contract page, from "No contract yet" on Rooftop Session. */
-const GIG_CONTRACT = ['click:Calendar', 'wait:800', 'click:Rooftop Session', 'wait:1500', 'clickin:[aria-label="Show readiness"]|No contract yet', 'wait:2000'];
+/** "Mark as sent" for Lena P. (M1): her own method on top (PayPal, from the demo), and a note. */
+const PAY_LENA = ['click:Mark as sent: Lena P.', 'wait:1000', 'fill:[role=dialog] textarea, [role=dialog] input[maxlength="120"]|Sent after the show', 'wait:400'];
+/** The band rider (plan R6): the avatar, Prices & quotes, Travel & sound, OPEN BAND RIDER. */
+const BAND_RIDER = ['click:LM, Open', 'wait:1200', 'click:Prices & quotes', 'wait:1500', 'click:Travel & sound', 'wait:1000', 'click:OPEN BAND RIDER', 'wait:2000'];
+/** The new contract page, from "No contract yet" on Rooftop Session: on the day the checks are behind "3 things still open". */
+const GIG_CONTRACT = ['click:Calendar', 'wait:800', 'click:Rooftop Session', 'wait:1500',
+  `js:(() => { const b = [...document.querySelectorAll('[data-testid=readiness-folded][aria-expanded=false]')].find((e) => e.getBoundingClientRect().width > 0); b?.click(); return true; })()`, 'wait:600', 'clickin:[aria-label="Show readiness"]|No contract yet', 'wait:2000'];
 /** Headless Chrome has no clipboard: Copy link gets one that always works. */
 const NO_CLIPBOARD = "js:(Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.resolve() }, configurable: true }), true)";
 /** The open sheet back at its top. */
@@ -340,15 +364,16 @@ const RECIPES = {
   // Plan R5: what the venue opens from the rider link.
   'rider-venue-page': ['venue:Hudson Valley Wedding'],
   // Plan F3 + M1: paying Lena P. on a gig the client has paid in full: how she gets paid, the method, the date, a note.
-  'payout-how-paid': ['seed:settled', 'click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Fee & payouts', 'wait:1200', ...PAY_LENA, 'top:How it was paid|16', 'wait:400'],
-  'payout-how-paid@wide': ['seed:settled', 'click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Money', 'wait:1200', ...PAY_LENA, 'top:How it was paid|16', 'wait:400'],
+  'payout-how-paid': ['seed:settled', 'click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Money', 'wait:1200', ...PAY_LENA, 'top:How it was sent|16', 'wait:400'],
+  'payout-how-paid@wide': ['seed:settled', 'click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Money', 'wait:1200', ...PAY_LENA, 'top:How it was sent|16', 'wait:400'],
   // Plan F4: the demo user's own year (one gig paid by Zelle, one due, three coming up).
-  'payouts-fee-sheet': ['seed:settled', 'click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Fee & payouts', 'wait:1500'],
+  'payouts-fee-sheet': ['seed:settled', 'click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Money', 'wait:1500'],
   'payouts-fee-sheet@wide': ['seed:settled', 'click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Money', 'wait:1500', 'top:Band fee|130', 'wait:500'],
   'gig-setlist-preview': ['click:Calendar', 'click:Hudson Valley Wedding', 'wait:1500', "js:(() => { const h = [...document.querySelectorAll('h2,h3')].find((e) => /^SETLIST\\b/i.test(e.innerText.trim()) && e.getBoundingClientRect().width > 0); h.scrollIntoView({ block: 'start' }); let p = h.parentElement; while (p && p.scrollHeight <= p.clientHeight) p = p.parentElement; if (p) p.scrollTop -= 120; return true; })()", 'wait:600'],
-  'my-money': ['click:Members', 'wait:1000', 'click:Open Leo M.', 'wait:1200', 'click:My money', 'wait:1500'],
+  'my-money': [TOOL('Members'), 'wait:2000', 'click:Open Leo M.', 'wait:1500', 'click:My money', 'wait:1800'],
+  'my-money@wide': ['click:Members', 'wait:1000', 'click:Open Leo M.', 'wait:1200', 'click:My money', 'wait:1500'],
   // ── Wave 3: band rider, monitor mixes, the venue's answer, invoice, money overview, exports ──
-  // Plan R6: Velvet Static's band rider, from Band settings › Travel & sound.
+  // Plan R6: Velvet Static's band rider, from Band › Prices & quotes › Travel & sound.
   'band-rider': BAND_RIDER,
   // Plan R7: the wedding's four mixes (three wedges, one in-ear).
   'rider-monitor-mixes': [...RIDER, 'top:Monitor mixes|150', 'wait:400'],
@@ -359,42 +384,47 @@ const RECIPES = {
   'balance-invoice': ['click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Final balance', 'wait:2500', NO_CLIPBOARD, 'click:Copy link', 'wait:3000', SHEET_TOP],
   'balance-invoice@wide': ['click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Money', 'wait:1200', 'click:Final balance', 'wait:2500', NO_CLIPBOARD, 'click:Copy link', 'wait:3000', SHEET_TOP],
   // Plan F6: money in and out by payment date, and the clients who owe (Montauk is late).
-  'money-overview': ['click:Analytics', 'wait:2000', 'top:Money in and out|150', 'wait:400'],
+  // Under the two lists the Analytics picture shows: the year's six numbers, open.
+  'money-overview': [TOOL('Analytics'), 'wait:2500', 'click:This year', 'wait:800', 'top:This year · {year}|90', 'wait:400'],
+  'money-overview@wide': ['click:Analytics', 'wait:2500', 'top:This year · {year}|90', 'wait:400'],
   // Plan F7: the exports sheet, with the year-end totals and W-9 on file.
-  'exports-year-end': ['click:Analytics', 'wait:2000', 'click:Open exports', 'wait:2000', 'click:W-9 on file · Jonah R.', 'wait:800', SCROLL_TOP, 'wait:300'],
+  'exports-year-end': [TOOL('Analytics'), 'wait:2000', 'click:Exports & year-end', 'wait:2000', 'click:W-9 on file · Jonah R.', 'wait:800', SCROLL_TOP, 'wait:300'],
+  'exports-year-end@wide': ['click:Analytics', 'wait:2000', 'click:Open exports', 'wait:2000', 'click:W-9 on file · Jonah R.', 'wait:800', SCROLL_TOP, 'wait:300'],
   // Plan F2: 120 miles at the IRS rate in the Add expense sheet.
-  'gig-expense-mileage': ['click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Fee & payouts', 'wait:1200', 'click:Add expense', 'wait:1000',
+  'gig-expense-mileage': ['click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Money', 'wait:1200', 'click:Add expense', 'wait:1000',
     MILES_120, 'wait:600'],
   'gig-expense-mileage@wide': ['click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', 'click:Money', 'wait:1200', 'click:Add expense', 'wait:1000', MILES_120, 'wait:600'],
-  'gig-workspace-member': ['member', 'click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200', GIG_TO('Your fee', 380)],
-  // The song's page (U2.4) is the reader: Harbor Lights on Lyrics & chords.
-  // The reader is Practice, full screen: the song's page has other tabs.
-  'music-reader': ['click:Repertoire', 'wait:800', SONG('Harbor Lights'), 'wait:1500', 'clickin:[data-testid=song-page]|Practice', 'wait:1500'],
-  // Weekly rehearsal (tomorrow) with focus songs, in Live mode on the current song.
+  // A member's page: their fee is one of its tiles.
+  'gig-workspace-member': ['member', 'click:Calendar', 'click:Hudson Valley Wedding', 'wait:1200'],
+  // The song's page is the reader: Harbor Lights, its words and nothing else.
+  'music-reader': [TOOL('Repertoire'), 'wait:1500', SONG('Harbor Lights'), 'wait:1500'],
+  // Weekly rehearsal (tomorrow) with songs, in Live mode on the current song.
   // Tomorrow's Weekly rehearsal from Upcoming (a tap on tomorrow's day cell misses it on the last day of a month).
   'music-rehearsal-live': ['seed:v2', 'seed:focus', 'click:Calendar', 'wait:800', 'click:Weekly rehearsal', 'wait:1500', 'click:Open Live', 'wait:1500'],
   'music-song-only': ['seed:v2', 'seed:live', ...STAGE],
   // The lyrics correction on Paper Boats, with Changes selected.
   // Scrolled to the review buttons (phone and foldable).
-  'music-suggestions': ['click:Repertoire', 'wait:800', 'click:Suggestions from members', 'wait:1200', 'click:Paper Boats Lyrics correction', 'wait:1200', 'top:Changes|16', 'wait:400'],
-  // Tablet and web: Suggestions is a row of the hub's filter column.
-  'music-suggestions@wide': ['click:Repertoire', 'wait:800', 'click:Suggestions', 'wait:1200', 'click:Paper Boats Lyrics correction', 'wait:1200'],
-  'music-suggestions@duoBook': ['click:Repertoire', 'wait:800', 'click:Suggestions', 'wait:1200', 'click:Paper Boats Lyrics correction', 'wait:1200', 'top:Changes|16', 'wait:400'],
+  'music-suggestions': [TOOL('Repertoire'), 'wait:1500', 'click:Suggestions from members', 'wait:1200', PAPER_BOATS_LYRICS, 'wait:1200', 'top:Changes|16', 'wait:400'],
+    'music-suggestions@wide': ['click:Repertoire', 'wait:800', 'click:Suggestions from members', 'wait:1200', PAPER_BOATS_LYRICS, 'wait:1200'],
+  'music-suggestions@duoBook': [TOOL('Repertoire'), 'wait:1500', 'click:Suggestions from members', 'wait:1200', PAPER_BOATS_LYRICS, 'wait:1200', 'top:Changes|16', 'wait:400'],
   'music-stage': ['seed:v2', 'seed:ferry', ...STAGE, LIVE_SETLIST, 'wait:1000'],
-  'people-band-members': ['click:Members', 'wait:1000'],
-  // Jazz Club Night: Lena P. declined, so the availability sheet offers Find a sub.
-  'people-find-deputy': ['click:Calendar', 'wait:800', 'click:Jazz Club Night', 'wait:1500', 'click:Open availability details', 'wait:1200', 'click:Find a sub', 'wait:1500'],
-  'people-invite': ['seed:invitee', 'click:Members', 'wait:1000', 'click:Invite member', 'wait:800',
-    "js:(() => { const i = document.querySelector('[role=dialog] input'), set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'mar'), i.dispatchEvent(new Event('input', { bubbles: true })), i.focus() })()", 'wait:1200'],
+  'people-band-members': [TOOL('Members'), 'wait:2000'],
+  'people-band-members@wide': ['click:Members', 'wait:1000'],
+  // The open foldable: a person beside the list, as the tablet does by itself (the other half would only say to pick one).
+  'people-band-members@duoBook': [TOOL('Members'), 'wait:2000', 'click:Leo M.', 'wait:1200'],
+  // Jazz Club Night, confirmed (a sub is asked once the gig is): Lena P. declined, so the lineup's sheet offers Find a sub.
+  'people-find-deputy': ['seed:confirmed', 'click:Calendar', 'wait:800', 'click:Jazz Club Night', 'wait:1500', 'click:Open lineup details', 'wait:1200', 'click:Find a sub', 'wait:1500'],
+  'people-invite': ['seed:invitee', TOOL('Members'), 'wait:1500', 'click:Invite member', 'wait:800',
+    "js:(() => { const i = [...document.querySelectorAll('[role=dialog]')].filter((d) => d.getBoundingClientRect().width > 0 && d.querySelector('input')).pop().querySelector('input'), set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'mar'), i.dispatchEvent(new Event('input', { bubbles: true })), i.focus() })()", 'wait:1200'],
   // ── Live release: voice parts, the count-in, Follow the tempo, offline, date on hold ──
   // A member who sings the backing vocals, My part on (the default; the first-time hint closed).
-  'voice-parts-stage': ['seed:v2', 'seed:live', 'seed:voices', 'member', ...STAGE, 'click:Got it'],
-  'voice-parts-stage@wide': ['seed:v2', 'seed:live', 'seed:voices', 'member', ...STAGE_WIDE, 'click:Got it'],
-  'who-sings-what': ['seed:v2', 'seed:live', 'seed:voices', ...STAGE, 'click:Got it', 'click:Who sings what', 'wait:1000', 'click:This gig only', 'wait:800'],
-  'who-sings-what@wide': ['seed:v2', 'seed:live', 'seed:voices', ...STAGE_WIDE, 'click:Got it', 'click:Who sings what', 'wait:1000', 'click:This gig only', 'wait:800'],
-  // The editor's Voices tab on the first word of a backing line: Voice with Whole line and Backing pressed.
-  'voice-picker': ['seed:voices', ...SONG_EDITOR('Paper Boats', 'Voices'), 'wait:300', 'click:(ooh,', 'wait:1000'],
-  'voice-picker@wide': ['seed:voices', ...SONG_EDITOR('Paper Boats', 'Voices'), 'wait:300', 'click:(ooh,', 'wait:1000', LIST_TOP],
+  'voice-parts-stage': ['seed:v2', 'seed:live', 'seed:voices', 'member', ...STAGE, 'click:Close'],
+  'voice-parts-stage@wide': ['seed:v2', 'seed:live', 'seed:voices', 'member', ...STAGE_WIDE, 'click:Close'],
+  'who-sings-what': ['seed:v2', 'seed:live', 'seed:voices', ...STAGE, 'click:Close', 'click:Who sings what', 'wait:1000', 'click:This gig only', 'wait:800'],
+  'who-sings-what@wide': ['seed:v2', 'seed:live', 'seed:voices', ...STAGE_WIDE, 'click:Close', 'click:Who sings what', 'wait:1000', 'click:This gig only', 'wait:800'],
+  // The editor's words with a backing line selected: Voice, with Backing pressed.
+  'voice-picker': ['seed:voices', ...SONG_EDITOR('Paper Boats', 'Lyrics & chords'), 'wait:300', SELECT_WORDS('(ooh, down the river)'), 'wait:1000'],
+  'voice-picker@wide': ['seed:voices', ...SONG_EDITOR('Paper Boats', 'Lyrics & chords'), 'wait:300', SELECT_WORDS('(ooh, down the river)'), 'wait:1000', LIST_TOP],
   'song-live-fields': [...SONG_FORM, 'top:BPM'],
   'song-live-fields@web': [...SONG_FORM, 'top:BPM', LIST_TOP],
   'song-live-fields@tablet': [...SONG_FORM, 'top:BPM', LIST_TOP],
@@ -406,73 +436,75 @@ const RECIPES = {
   // The "setlist ready without signal" push, tapped by a member who was never asked.
   'live-pack-consent': ['seed:live', 'member', 'push:live-pack|Rooftop Session', 'wait:800'],
   'live-offline-ready': ['seed:live', 'seed:ready', 'seed:usd', 'push:event|Rooftop Session', 'click:Offline: 4 of 5 members ready', 'wait:600', CENTER('[role=group][aria-label=Offline]')],
-  // Two setlists kept (tonight's gig and tomorrow's rehearsal), then Settings › Offline & live with Automatic download on.
+  // Two setlists kept (tonight's gig and tomorrow's rehearsal), then Band › App settings › Offline & live with Automatic download on.
   'settings-offline-live': ['seed:live', 'seed:focus', 'member', 'push:event|Rooftop Session', 'click:Back', 'wait:800', 'push:event|Weekly rehearsal', 'click:Back', 'wait:800',
-    'click:Settings', 'wait:1200', 'click:Settings & account', 'wait:1200', 'click:Offline & live', 'wait:1000', 'click:Automatic download', 'wait:800'],
+    'click:Band', 'wait:1200', 'click:App settings', 'wait:1200', 'click:Offline & live', 'wait:1000', 'click:Automatic download', 'wait:800'],
   'stage-offline-banner': offlineNotes(['click:Open Live', 'wait:1500']),
-  // Jazz Club Night is still a quote: the member's hold card on Home, answered; the admin's Who's free on the quote's event.
-  // Part U: the hold question sits in Home's Your turn; Answer opens the card.
-  'quote-hold-card': ['seed:hold', 'seed:live', 'seed:usd', 'member', 'click:Answer: Possible gig', 'wait:1200', "clickin:[data-testid=date-hold-card]|I'm free", 'wait:1000'],
-  'quote-hold-answers': ['seed:hold', 'seed:live', 'seed:usd', 'push:event|Jazz Club Night', CENTER('[data-testid=date-hold-answers]')],
+  // Jazz Club Night is still a quote: the member's question on Home, answered; the admin's Who's free on the quote's event.
+  // The question sits in Home's Your turn and is answered there: "You said you're free", with Undo and Add a note.
+  'quote-hold-card': ['seed:hold', 'seed:live', 'seed:usd', 'member', 'wait:800', 'scroll:Possible gig', 'wait:400'],
+  'quote-hold-answers': ['seed:hold', 'seed:live', 'seed:usd', 'push:event|Jazz Club Night', CENTER('[aria-label="Lineup availability"]')],
   // ── The basics, gigs, people, money and chat screens (Part U, 11-29) ──
   'basics-welcome': ["js:(localStorage.removeItem('bw-demo-session'), location.reload(), true)", 'wait:3500'],
   'basics-home-admin': ['wait:300'],
-  'basics-menu': ['click:Settings', 'wait:1200'],
+  'basics-menu': ['click:Band', 'wait:1200'],
   'basics-menu@duoClosed': ['click:LM, Open profile', 'wait:1200'],
   'basics-menu@duoBook': ['click:LM, Open profile', 'wait:1200'],
   'basics-menu@duoLaptop': ['click:LM, Open profile', 'wait:1200'],
-  // Paid plans (docs switch plans): Settings › Plan for an admin on Free, with the trial, the checkout and the meters.
-  'plans-screen': ['seed:plans', 'click:Settings', 'wait:1200', 'click:Your band’s plan', 'wait:1500'],
+  // Paid plans (docs switch plans): the plan's card in Band, then Plan for an admin on Free, with the trial, the checkout and the meters.
+  'plans-screen': ['seed:plans', 'click:Band', 'wait:1200', 'click:Your band’s plan', 'wait:1500'],
   // The limit sheet, as a refused send opens it (bw:plan-limit, src/lib/planLimit.ts).
   'plans-limit': ['seed:plans', 'wait:1500', "js:(window.dispatchEvent(new CustomEvent('bw:plan-limit', { detail: { key: 'client_events_month' } })), true)", 'wait:1500'],
-  'plans-bandleader': ['seed:plans', 'seed:leader', 'click:Settings', 'wait:1200', 'click:Your band’s plan', 'wait:1500', 'top:Bandleader|16'],
-  // On the Duo the menu opens from the rail's profile button (the demo user's initials).
+  'plans-bandleader': ['seed:plans', 'seed:leader', 'click:Band', 'wait:1200', 'click:Your band’s plan', 'wait:1500', 'top:Bandleader|16'],
+  // On the Duo Band opens from the rail's profile button (the demo user's initials).
   'plans-screen@duoClosed': ['seed:plans', 'click:LM, Open profile', 'wait:1200', 'click:Your band’s plan', 'wait:1500'],
   'plans-screen@duoBook': ['seed:plans', 'click:LM, Open profile', 'wait:1200', 'click:Your band’s plan', 'wait:1500'],
   'plans-bandleader@duoClosed': ['seed:plans', 'seed:leader', 'click:LM, Open profile', 'wait:1200', 'click:Your band’s plan', 'wait:1500', 'top:Bandleader|16'],
   'plans-bandleader@duoBook': ['seed:plans', 'seed:leader', 'click:LM, Open profile', 'wait:1200', 'click:Your band’s plan', 'wait:1500', 'top:Bandleader|16'],
-  'basics-settings-privacy': ['click:Settings', 'wait:1200', 'click:Settings & account', 'wait:1200', 'click:Privacy & account', 'wait:1000', 'top:Personal gigs stay private|120'],
-  'basics-settings-privacy@duoClosed': ['click:LM, Open profile', 'wait:1200', 'click:Settings & account', 'wait:1200', 'click:Privacy & account', 'wait:1000', 'top:Personal gigs stay private|92'],
-  'basics-settings-privacy@duoBook': ['click:LM, Open profile', 'wait:1200', 'click:Settings & account', 'wait:1200', 'click:Privacy & account', 'wait:1000', 'top:Personal gigs stay private|92'],
+  'basics-settings-privacy': ['click:Band', 'wait:1200', 'click:Privacy & account', 'wait:1000', 'top:Personal gigs stay private|120'],
+  'basics-settings-privacy@duoClosed': ['click:LM, Open profile', 'wait:1200', 'click:Privacy & account', 'wait:1000', 'top:Personal gigs stay private|92'],
+  'basics-settings-privacy@duoBook': ['click:LM, Open profile', 'wait:1200', 'click:Privacy & account', 'wait:1000', 'top:Personal gigs stay private|92'],
   'basics-tablet-home': ['click:Calendar', 'wait:1000', 'click:Rooftop Session', 'wait:1500'],
   // With no open poll above it, the month and the first cards (or the day's agenda) fit the screen.
   'calendar-month': ['seed:nopoll', 'click:Calendar', 'wait:1200'],
-  'analytics': ['click:Analytics', 'wait:1500'],
+  'analytics': [TOOL('Analytics'), 'wait:1500'],
   'contracts-list': ['click:Contracts', 'wait:1200'],
-  // Show readiness › No contract yet: the new contract, filled in for the gig. It opens at its top.
+  'contracts-list@duoBook': ['click:Contracts', 'wait:1200', 'click:Spring gala agreement', 'wait:1200', SCROLL_TOP, 'wait:400'],
+  // The gig's checks › No contract yet: the new contract, filled in for the gig. It opens at its top.
   'contracts-new-for-gig': GIG_CONTRACT,
-  // Step 1, What: Emma Parker, Wedding.
-  'gig-wizard-step1': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New gig', 'wait:1800', 'fill:input[placeholder^="e.g."]|Emma Parker', 'click:Wedding', 'wait:800', SCROLL_TOP],
-  'gig-wizard-step1@duoLaptop': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New gig', 'wait:1800', 'fill:input[placeholder^="e.g."]|Emma Parker', 'click:Wedding', 'wait:800', SCROLL_TOP, 'top:Event title|8', 'wait:400'],
-  'gig-wizard-step1@duoBook': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New gig', 'wait:1800', 'fill:input[placeholder^="e.g."]|Emma Parker', 'click:Wedding', 'wait:800', SCROLL_TOP],
-  // Tablet and web: one composer, no steps.
-  'gig-wizard-step1@wide': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New gig', 'wait:1800', 'fill:input[placeholder^="e.g."]|Emma Parker', 'click:Wedding', 'click:Full band', 'wait:800', SCROLL_TOP],
+  // One page on every device: a day next week and a place, the rest only if needed.
+  'gig-wizard-step1': NEW_GIG,
+  'gig-wizard-step1@tablet': NEW_GIG_WIDE,
+  'gig-wizard-step1@web': NEW_GIG_WIDE,
   // The iPad composer: Club, a day next week (the month turns when it has to), Full band.
   'ipad-gig-composer': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New gig', 'wait:1800', 'click:Club', NEXT_WEEK_DAY, 'wait:600', NEXT_WEEK_DAY, 'wait:600', 'click:Full band', 'wait:800', SCROLL_TOP],
-  // The open foldable has the steps beside the live preview: step 2, the day picked.
-  'ipad-gig-composer@duoBook': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New gig', 'wait:1800', 'click:Club', 'click:Next', 'wait:1000', NEXT_WEEK_DAY, 'wait:600', NEXT_WEEK_DAY, 'wait:800', SCROLL_TOP],
-  'music-repertoire': ['click:Repertoire', 'wait:1200'],
+  // The open foldable has the one page beside the live preview.
+  'ipad-gig-composer@duoBook': NEW_GIG,
+  'music-repertoire': [TOOL('Repertoire'), 'wait:1500'],
+  'music-repertoire@duoBook': [TOOL('Repertoire'), 'wait:1500', SONG('Harbor Lights'), 'wait:1500', SCROLL_TOP, 'wait:400'],
   // Rooftop set's two sets as blocks, each with its own Add songs (12-11, simpler sets).
-  'music-setlist-editor': ['click:Repertoire', 'wait:800', 'click:Setlists', 'wait:800', 'click:Rooftop set', 'wait:1500', 'click:Edit', 'wait:1000', 'scroll:Add songs to Set 1', 'wait:800'],
-  'people-deputy-gigs': ['click:Settings', 'wait:1200', 'click:Sub gigs', 'wait:1200'],
+  'music-setlist-editor': [TOOL('Repertoire'), 'wait:1500', 'click:Setlists', 'wait:1200', 'click:Rooftop set', 'wait:1800', 'click:Edit', 'wait:1200', 'top:Add songs to Set 1|22', 'wait:800'],
+  'music-setlist-editor@wide': ['click:Repertoire', 'wait:800', 'click:Setlists', 'wait:800', 'click:Rooftop set', 'wait:1500', 'click:Edit', 'wait:1000', 'scroll:Add songs to Set 1', 'wait:800'],
+  'people-deputy-gigs': ['click:Band', 'wait:1200', 'click:Sub gigs', 'wait:1200'],
   'people-deputy-gigs@duoClosed': ['click:LM, Open profile', 'wait:1200', 'click:Sub gigs', 'wait:1200'],
   'people-deputy-gigs@duoBook': ['click:LM, Open profile', 'wait:1200', 'click:Sub gigs', 'wait:1200'],
-  'people-gear': ['click:Settings', 'wait:1200', 'click:Gear & inventory', 'wait:1500'],
-  'people-gear@duoClosed': ['click:LM, Open profile', 'wait:1200', 'click:Gear & inventory', 'wait:1500'],
-  'people-gear@duoBook': ['click:LM, Open profile', 'wait:1200', 'click:Gear & inventory', 'wait:1500'],
-  // The quote cards start with the client ("Year-end gala: $4,700" is the pipeline's bar).
-  'quote-client-confirmation': ['click:Active quotes', 'wait:1200', 'click:Northwind Conferences', 'wait:1800', 'top:Client confirmation|24'],
-  'quote-share': ['click:Active quotes', 'wait:1200', 'click:Rachel Kim 40th birthday party', 'wait:1800', 'click:Share quote', 'wait:2500', 'scroll:Client language'],
-  // Rachel Kim, today's date: step 3, the summary, the breakdown and the drawers.
-  // The date is asked for (no day is held until one is picked): a Saturday of next month.
-  'quote-wizard-review': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New quote', `until:!!document.querySelector('input[placeholder="Client full name"]')`, 'wait:800', 'fill:input[placeholder="Client full name"]|Rachel Kim', 'click:Next', 'wait:1500', ...PICK_SATURDAY, 'click:Next', 'wait:1500', SCROLL_TOP],
+  'people-gear': ['click:Band', 'wait:1200', 'click:Gear', 'wait:1500', 'click:Items', 'wait:800'],
+  'people-gear@duoClosed': ['click:LM, Open profile', 'wait:1200', 'click:Gear', 'wait:1500', 'click:Items', 'wait:800'],
+  'people-gear@duoBook': ['click:LM, Open profile', 'wait:1200', 'click:Gear', 'wait:1500', 'click:Items', 'wait:800', 'click:Edit Acoustic guitar', 'wait:1200', SCROLL_TOP, 'wait:400'],
+  // The quote's own page: what the client asked and what happened. Its card is in Your turn (Home, under it, names the quote too).
+  'quote-client-confirmation': ['click:Active quotes', 'wait:1200', 'clickin:[data-testid=quotes-turn]|Spring gala', 'wait:1800'],
+  'quote-share': ['click:Active quotes', 'wait:1200', 'clickin:[data-testid=quotes-drafts]|40th birthday party', 'wait:1800', `js:([...document.querySelectorAll('button')].filter((b) => b.innerText.trim().toLowerCase() === 'send' && b.getBoundingClientRect().width > 0).pop().click(), true)`, 'wait:4000'],
+  // Rachel Kim, a Saturday of next month (no day is held until one is picked): the one page, with its total.
+  'quote-wizard-review': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New quote', `until:!!document.querySelector('input[placeholder="Client full name"]')`, 'wait:800', 'fill:input[placeholder="Client full name"]|Rachel Kim', ...PICK_SATURDAY, 'wait:800', SCROLL_TOP],
+  // Tablet and web keep the composer, with everything beside its preview.
+  'quote-wizard-review@wide': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New quote', `until:!!document.querySelector('input[placeholder="Client full name"]')`, 'wait:800', 'fill:input[placeholder="Client full name"]|Rachel Kim', 'click:Next', 'wait:1500', ...PICK_SATURDAY, 'click:Next', 'wait:1500', SCROLL_TOP],
   'shot-chat-inbox': ['click:Chat', 'wait:1200'],
   'shot-event-chat': ['click:Chat', 'wait:1000', 'click:Rooftop Session', 'wait:1500'],
-  'shot-poll-builder': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New rehearsal', 'wait:1500', 'click:Poll availability', 'wait:1000'],
-  'shot-poll-card': ['click:Vote: Pick a rehearsal date', 'wait:1500'],
+  'shot-poll-builder': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New rehearsal', 'wait:1500', 'click:Not sure of the day?', 'wait:1000'],
+  'shot-poll-card': ['click:Calendar', 'wait:800', 'click:Vote: ', 'wait:1500'],
   'shot-rehearsal-wizard': ['click:Create', 'wait:800', 'clickin:[role=dialog]|New rehearsal', 'wait:1500'],
   // Home's Your turn with the songs to practise from last week's rehearsal.
-  'home-to-practise': ['seed:focus', 'seed:practise', 'wait:500', 'scroll:To practice', 'wait:400'],
+  'home-to-practise': ['seed:focus', 'seed:practise', 'wait:800', `js:([...document.querySelectorAll('button')].find((b) => /^\\d+ more$/i.test(b.innerText.trim()))?.click(), true)`, 'wait:800', 'scroll:To practice', 'wait:400'],
   // The stage manager on tonight's gig: every song's audio loaded, September playing.
   // ── Live-ready release (Dec 6): the new Live, Ready for Live, Sync lines, Sections, bar 1, the full-screen stage manager ──
   // The stage manager's full screen (#457): every song's audio loaded, Paper Boats cued (not sent yet).
@@ -481,14 +513,14 @@ const RECIPES = {
   'live-v2-screen': ['seed:v2', 'seed:ferry', ...STAGE],
   // Ferry Lights played by the leader: the second line of the verse sung, G lit in the chord row.
   'live-v2-chords-lit': ['seed:v2', 'seed:ferry', ...STAGE, 'click:Play', `until:/Staten/.test(document.querySelector('[data-line][data-follow-now]')?.innerText || '')`, 'wait:900', 'now'],
-  'live-v2-ready-song': ['seed:v2', 'seed:ferry', 'click:Repertoire', 'wait:800', SONG('Paper Boats'), 'wait:1200', 'click:Ready for Live', 'wait:1000'],
-  'live-v2-ready-song@wide': ['seed:v2', 'seed:ferry', 'click:Repertoire', 'wait:800', SONG('Paper Boats'), 'wait:1200', LIST_TOP, 'click:Ready for Live', 'wait:1000'],
+  'live-v2-ready-song': ['seed:v2', 'seed:ferry', TOOL('Repertoire'), 'wait:1500', SONG('Paper Boats'), 'wait:1200', ...SONG_READY, 'wait:1000'],
+  'live-v2-ready-song@wide': ['seed:v2', 'seed:ferry', 'click:Repertoire', 'wait:800', SONG('Paper Boats'), 'wait:1200', LIST_TOP, ...SONG_READY, 'wait:1000'],
   'live-v2-ready-setlist': ['seed:v2', 'seed:ferry', 'click:Calendar', 'wait:800', 'click:Rooftop Session', 'wait:1500', CENTER('[data-testid=setlist-live-readiness]'), 'wait:600'],
   'live-v2-ready-setlist@wide': ['seed:v2', 'seed:ferry', 'click:Calendar', 'wait:800', 'click:Rooftop Session', 'wait:1500', 'click:Setlist', 'wait:1200', CENTER('[data-testid=setlist-live-readiness]'), 'wait:600'],
   // Three lines tapped along with Ferry Lights' track, a bar apart from its bar 1.
-  'live-v2-sync-lines': [...FERRY_FORM, TIMING_ROW('data-sync-lines-row'), 'wait:1500', 'click:Play', 'wait:1000', TAP_LINE, 'wait:4000', TAP_LINE, 'wait:3000', TAP_LINE, 'wait:1200'],
-  'live-v2-track-sections': [...FERRY_FORM, TIMING_ROW('data-track-sections-row'), 'wait:1500'],
-  'live-v2-bar1-found': ['seed:nobar1', ...FERRY_FORM, TIMING_ROW('data-tempo-map-row'), `until:!!document.querySelector('[data-bar1-guess]')`, 'wait:600'],
+  'live-v2-sync-lines': [...FERRY_FORM, TIMING_ROW('timing'), 'wait:1500', 'click:Play', 'wait:1000', TAP_LINE, 'wait:4000', TAP_LINE, 'wait:3000', TAP_LINE, 'wait:1200'],
+  'live-v2-track-sections': [...FERRY_FORM, TIMING_ROW('parts'), 'wait:1500'],
+  'live-v2-bar1-found': ['seed:nobar1', ...FERRY_FORM, 'click:Find the tempo', `until:!!document.querySelector('[data-found], [data-choose]')`, 'wait:900'],
 };
 
 // Under "Wi-Fi only" the phone and tablet apps say one thing and a browser another (OfflineLiveSection):
@@ -505,6 +537,8 @@ const opt = (name, def) => {
 };
 const base = opt('--base', 'http://localhost:5185');
 const lang = opt('--lang', null);
+// --theme light: the app in its light look (the site's home); without it the pictures are the dark ones of the Academy.
+const theme = opt('--theme', null);
 const devices = opt('--devices', 'phone,tablet,web').split(',');
 const explore = opt('--explore', null);
 // Another folder for the .webp files: look at a new capture beside the old one before replacing it.
@@ -527,6 +561,10 @@ async function launch() {
   const dir = mkdtempSync(path.join(tmpdir(), 'bw-capture-'));
   const proc = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`,
     '--no-first-run', '--hide-scrollbars', '--force-color-profile=srgb', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // Stopped half way (Ctrl+C, a time limit), it leaves no browser behind.
+  const gone = () => proc.kill();
+  process.once('exit', gone);
+  proc.once('exit', () => process.off('exit', gone));
   const wsUrl = await new Promise((resolve, reject) => {
     let buf = '';
     proc.stderr.on('data', (d) => {
@@ -672,10 +710,12 @@ async function step(send, s) {
     // The label with exactly this text (in the layer on top, when there are several) goes to the top of its scroll area.
     const [text, gap = '16'] = arg.split('|');
     const ok = await evaluate(send, `(() => {
-      const want = ${JSON.stringify(text.toLowerCase())};
+      const want = ${JSON.stringify(text.toLowerCase())}.replace('{year}', new Date().getFullYear());
+      // A section's heading can carry its detail on a line of its own (Input list, 13 ch · XR18): its first line counts.
+      const said = (el) => { const t = (el.innerText || '').trim().toLowerCase(); return /^H[1-6]$/.test(el.tagName) ? t.split('\\n')[0].trim() : t; };
       const hits = [...document.querySelectorAll('body *')].filter((el) => {
         const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && (el.innerText || '').trim().toLowerCase() === want;
+        return r.width > 0 && r.height > 0 && said(el) === want;
       });
       const layer = [...document.querySelectorAll('[role=dialog]')].filter((d) => hits.some((h) => d.contains(h))).pop();
       const el = hits.filter((h) => !layer || layer.contains(h)).pop();
@@ -740,10 +780,12 @@ const clockScript = (offset) => `(() => {
   }
   window.Date = Clock;
 })()`;
+/** Live's line about Do Not Disturb is already closed: this browser is a computer, whatever screen it draws, and the line would say so on a phone's picture. */
+const QUIET = `;try { localStorage.setItem('bw:quiet-live:row', 'closed'); } catch { /* the blank page */ }`;
 const clocks = new Map();
 async function setClock(send, offset) {
   if (clocks.has(send)) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: clocks.get(send) });
-  clocks.set(send, (await send('Page.addScriptToEvaluateOnNewDocument', { source: clockScript(offset) })).identifier);
+  clocks.set(send, (await send('Page.addScriptToEvaluateOnNewDocument', { source: clockScript(offset) + QUIET })).identifier);
 }
 
 /** The device's screen, in the dark theme (the app follows the system setting; Academy shots are dark). */
@@ -771,6 +813,7 @@ async function capture({ send, newTab }, device, shotId, steps) {
   const today = day ? new Date(`${day}T00:00:00`) : new Date();
   const clock = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 9, 41, 0).getTime() - Date.now();
   await emulate(send, d);
+  if (theme) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
   await setClock(send, clock);
   await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await send('Storage.clearDataForOrigin', { origin: new URL(base).origin, storageTypes: 'all' });
@@ -834,8 +877,8 @@ async function capture({ send, newTab }, device, shotId, steps) {
   }
   await on(send);
   if (steps.at(-1) !== 'now') {
-    // The forecast comes from the network: not a picture of its placeholder (at most ten seconds).
-    for (let i = 0; i < 40 && await evaluate(send, `!!document.querySelector('[aria-label="Loading forecast"]')`); i++) await sleep(250);
+    // The forecast comes from the network: not a picture of its placeholder (at most thirty seconds).
+    for (let i = 0; i < 120 && await evaluate(send, `!!document.querySelector('[aria-label="Loading forecast"]')`); i++) await sleep(250);
     await sleep(800);
   }
   const { data } = await send('Page.captureScreenshot', { format: 'png' });
@@ -864,13 +907,16 @@ async function capture({ send, newTab }, device, shotId, steps) {
 
 const recipeOf = (shotId, device) => RECIPES[`${shotId}@${device}`] || (DEVICES[device].wide && RECIPES[`${shotId}@wide`]) || RECIPES[shotId];
 /** [picture, device] pairs to take. */
-let jobs = devices.flatMap((device) => ids.map((shotId) => [shotId, device]));
+// An id written <id>@<device> is taken on that device only.
+let jobs = ids.some((id) => id.includes('@')) ? ids.flatMap((id) => (id.includes('@') ? [id.split('@')] : devices.map((device) => [id, device])))
+  : devices.flatMap((device) => ids.map((shotId) => [shotId, device]));
 if (published) {
   const all = readdirSync(SHOTS).filter((f) => f.endsWith('.webp')).map((f) => f.slice(0, -5).split('@')).sort();
   for (const [shotId, device] of all) if (!DEVICES[device] || !recipeOf(shotId, device)) console.log(`NO RECIPE ${shotId}@${device}`);
   jobs = all.filter(([shotId, device]) => DEVICES[device] && recipeOf(shotId, device)).filter((_, i) => i % shard[1] === shard[0] - 1);
   console.log(`${jobs.length} pictures`);
 }
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.once(signal, () => process.exit(code));
 let browser = await launch();
 try {
   for (const [shotId, device] of jobs) {
@@ -878,7 +924,7 @@ try {
     const steps = shotId === 'explore' ? (explore || '').split(/;(?=(?:lead:)?(?:click|clickin|scroll|top|push|wait|js|until|fill|offline|online|now|member|seed|venue)(?::|;|$))/).filter(Boolean)
       : recipeOf(shotId, device);
     if (!steps) throw new Error(`no recipe for ${shotId}`);
-    if (!published) { await capture(browser, device, shotId, steps); continue; }
+    if (!published && jobs.length < 2) { await capture(browser, device, shotId, steps); continue; }
     // A long run goes on after a picture that fails: once more in a new browser, then it is listed.
     for (const last of [false, true]) {
       try { await capture(browser, device, shotId, steps); break; } catch (e) {

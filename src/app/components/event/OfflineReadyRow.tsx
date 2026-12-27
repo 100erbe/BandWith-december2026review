@@ -7,10 +7,13 @@ import { cn } from '@/app/components/ui/utils';
 import { AcademyHelpButton } from '@/app/components/academy/AcademyHelpButton';
 import { useWaitingChanges } from '@/app/hooks/useLiveOutbox';
 import { haptic } from '@/lib/haptics';
-import { clockTime, dateName, useT } from '@/lib/i18n';
-import { isPackReady, type LivePack } from '@/lib/livePack';
+import { clockTime, dateName, localDecimal, useT } from '@/lib/i18n';
+import { isPackReady, linkedScores, linksText, packSizeMb, type LivePack } from '@/lib/livePack';
+import { deviceFullSince } from '@/lib/deviceRoom';
 import { chooseThisEvent, hasAnswered, readChoice } from '@/lib/livePackConsent';
+import { LARGE_SCORE_BYTES } from '@/lib/pages/store';
 import { downloadPackNow } from './LivePackConsentSheet';
+import { useScoresToCome } from './useScoresToCome';
 
 type T = ReturnType<typeof useT>;
 
@@ -47,19 +50,24 @@ const OfflineReadyRowInner: React.FC<{
   const t = useT();
   const waiting = useWaitingChanges(userId);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<false | 'full' | 'other'>(false);
+  const ended = (ok: boolean, from: number) => setFailed(ok ? false : deviceFullSince(from) ? 'full' : 'other');
   // A pack kept while live_pack was off is partial, and so is one missing a
   // file of mine: not ready until completed.
   const ready = isPackReady(pack);
+  const scores = useScoresToCome(userId, pack?.songs, !ready && online);
+  // Large ones wait for this tap: how large is said before it.
+  const weigh = scores && scores.bytes > LARGE_SCORE_BYTES ? t('The scores to download are about {size} MB.', { size: localDecimal(packSizeMb(scores.bytes)) }) : '';
   React.useEffect(() => {
     if (!pending) return;
     let alive = true;
+    const from = Date.now();
     setBusy(true);
     setFailed(false);
     void pending.then((ok) => {
       if (!alive) return;
       setBusy(false);
-      setFailed(!ok);
+      ended(ok, from);
     });
     return () => {
       alive = false;
@@ -77,9 +85,10 @@ const OfflineReadyRowInner: React.FC<{
     if (!choice.auto && !choice.events.includes(eventId)) chooseThisEvent(userId, eventId);
     setBusy(true);
     setFailed(false);
+    const from = Date.now();
     const ok = await downloadPackNow({ userId, event, occurrenceDate, unknownTitle: t('Unknown Song') });
     setBusy(false);
-    setFailed(!ok);
+    ended(ok, from);
   };
   return (
     <div className={cn('bg-card rounded-[16px] p-4 flex flex-wrap items-center gap-x-4 gap-y-3', className)} role="group" aria-label={t('Offline')}>
@@ -95,11 +104,13 @@ const OfflineReadyRowInner: React.FC<{
           </span>
           <span className="bw-body-sm text-muted-foreground">
             {failed
-              ? t('Couldn’t download it. Try again with internet.')
+              ? failed === 'full'
+                ? t('This device is full. Free up some space, then try again.')
+                : t('Couldn’t download it. Try again with internet.')
               : ready
-                ? t('Lyrics, chords and your notes work in Live without signal.')
+                ? [t('Lyrics, chords and your notes work in Live without signal.'), linksText(linkedScores(pack!.songs), t)].filter(Boolean).join(' ')
                 : online
-                  ? t('Download lyrics, chords and your notes to use Live without signal.')
+                  ? [t('Download lyrics, chords and your notes to use Live without signal.'), weigh].filter(Boolean).join(' ')
                   : // No signal: the download needs it, so no button and no "Download" (audit 12-15 C-19).
                     t('Connect to the internet to save it for Live.')}
           </span>

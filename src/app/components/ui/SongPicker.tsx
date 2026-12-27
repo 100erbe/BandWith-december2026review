@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { BottomAction } from '@/app/components/bw/BottomAction';
 import { Search, Plus, X, Link, Check } from '@/app/components/icons';
 import { cn } from '@/app/components/ui/utils';
 import { BwSheet, Tag } from '@/app/components/bw/Screen';
 import { FormError, PillButton, PillField, Selector } from '@/app/components/bw/Form';
 import { getSongs, type Song } from '@/lib/services/songs';
+import { SONG_TITLE, SongFactsRow } from '@/app/components/strong/SongRows';
 import { AddSongSheet } from '@/app/components/songs/QuickAddSong';
 import { useBand } from '@/lib/BandContext';
 import { genresOf, parseGenres, songHasGenre } from '@/lib/songGenres';
@@ -15,11 +17,14 @@ import { offlineQueueUser } from '@/lib/offline/syncQueue';
 import { readRepertoire } from '@/lib/offline/repertoire';
 import { isOfflineError } from '@/lib/offline/networkErrors';
 import { usePendingRepertoire } from '@/lib/offline/repertoireQueue';
+import { EmptyState, NoMatch } from '@/app/components/ui/EmptyState';
 
 export interface PickedSong {
   id: string;
   title: string;
   artist: string;
+  /** The song's own key. */
+  key?: string | null;
   duration_seconds?: number;
   category?: string;
   source_url?: string;
@@ -129,7 +134,7 @@ export const SongPicker: React.FC<SongPickerProps> = ({
   );
   const filtered = useMemo(() => {
     if (!search.trim()) return listed;
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     return listed.filter(s =>
       s.title.toLowerCase().includes(q) ||
       (s.artist && s.artist.toLowerCase().includes(q))
@@ -151,6 +156,7 @@ export const SongPicker: React.FC<SongPickerProps> = ({
       id: song.id,
       title: song.title,
       artist: song.artist || '',
+      key: song.key,
       duration_seconds: song.duration_seconds,
       category: song.category,
     };
@@ -179,7 +185,7 @@ export const SongPicker: React.FC<SongPickerProps> = ({
     if (onRemoveSelected && unselected.size > 0) onRemoveSelected(Array.from(unselected));
     if (!onSelectMultiple) return;
     const selected = listed.filter(s => multiSelected.has(s.id)).map(s => ({
-      id: s.id, title: s.title, artist: s.artist || '',
+      id: s.id, title: s.title, artist: s.artist || '', key: s.key,
       duration_seconds: s.duration_seconds, category: s.category,
     }));
     onSelectMultiple(selected);
@@ -214,6 +220,7 @@ export const SongPicker: React.FC<SongPickerProps> = ({
       id: created.id,
       title: created.title,
       artist: created.artist || '',
+      key: created.key,
       duration_seconds: created.duration_seconds,
       category: created.category,
       source_url: created.youtube_url || created.audio_url || undefined,
@@ -238,7 +245,7 @@ export const SongPicker: React.FC<SongPickerProps> = ({
   const query = search.trim();
 
   const goToManual = () => {
-    // Carry the search over as the new song's title ("+ Add “fly” as a new song").
+    // Carry the search over as the new song's title ("Add “fly” as a new song").
     setAddTitle(query);
     setAddMounted(true);
     setAddOpen(true);
@@ -246,15 +253,11 @@ export const SongPicker: React.FC<SongPickerProps> = ({
 
   const footer =
     multiSelect && unselected.size > 0 ? (
-      <PillButton icon={<Check className="w-5 h-5" />} onClick={handleConfirmMulti}>
-        {t('Update setlist')}
+      <PillButton spoken={t('Update setlist')} icon={<Check className="w-5 h-5" />} onClick={handleConfirmMulti}>
+        {t('Save')}
       </PillButton>
     ) : multiSelect && multiSelected.size > 0 ? (
-      <PillButton icon={<Plus className="w-5 h-5" />} onClick={handleConfirmMulti}>
-        {multiSelected.size === 1
-          ? t('Add {count} song', { count: multiSelected.size })
-          : t('Add {count} songs', { count: multiSelected.size })}
-      </PillButton>
+      <BottomAction words={t('Add')} about={multiSelected.size === 1 ? t('1 song') : t('{count} songs', { count: multiSelected.size })} spoken={multiSelected.size === 1 ? t('Add {count} song', { count: multiSelected.size }) : t('Add {count} songs', { count: multiSelected.size })} icon={<Plus className="w-5 h-5" />} onClick={handleConfirmMulti} />
     ) : // Nothing picked yet: "New song" is the tab beside "From library".
     null;
 
@@ -277,7 +280,6 @@ export const SongPicker: React.FC<SongPickerProps> = ({
             <PillField
               hideLabel={laptop}
               className={laptop ? 'w-[240px] shrink-0' : undefined}
-              tone="sheet"
               label={t('Search library')}
               icon={<Search className="w-5 h-5" />}
               type="text"
@@ -303,7 +305,7 @@ export const SongPicker: React.FC<SongPickerProps> = ({
 
             {/* Category filters */}
             {categories.length > 0 && (
-              <div className={cn('flex gap-2', laptop ? 'shrink-0' : 'flex-wrap')}>
+              <div className={cn('flex gap-x-2 gap-y-4', laptop ? 'shrink-0' : 'flex-wrap')}>
                 <Selector
                   selected={!filterCategory}
                   onClick={() => setFilterCategory(null)}
@@ -326,26 +328,24 @@ export const SongPicker: React.FC<SongPickerProps> = ({
             </div>
 
             {/* Song list */}
+            <NoMatch read={!loading && !loadError} when={songs.length > 0 && displayed.length === 0} query={search} onClear={() => setSearch('')} filter={filterCategory ? { name: filterCategory, onClear: () => setFilterCategory(null) } : null} sheet />
             {loading ? (
               <p className="py-12 text-center bw-body-md text-sheet-foreground/70">{t('Loading songs…')}</p>
             ) : loadError ? (
               <div role="alert" className="py-8 flex flex-col items-center gap-3 text-center">
                 <p className="bw-label-md text-sheet-foreground">{t("Couldn't load the song library")}</p>
                 <p className="bw-body-sm text-sheet-foreground/70 max-w-[280px] [overflow-wrap:anywhere]">{loadError}</p>
-                <PillButton variant="white" size="sm" fullWidth={false} onClick={() => setReloadKey(k => k + 1)}>
+                <PillButton variant="dark" size="sm" fullWidth={false} onClick={() => setReloadKey(k => k + 1)}>
                   {t('Try again')}
                 </PillButton>
               </div>
             ) : displayed.length === 0 ? (
-              <p className="py-12 text-center bw-body-md text-sheet-foreground/70">
-                {songs.length === 0 ? t('No songs in your library yet.') : t('No matches found.')}
-              </p>
+              songs.length === 0 && <EmptyState sheet>{t('No songs in your library yet.')}</EmptyState>
             ) : (
               <div className="flex flex-col gap-3">
                 {displayed.map(song => {
                   const isChecked = allSelected.has(song.id);
                   const inSet = selectedIds.includes(song.id) && !multiSelected.has(song.id) && !unselected.has(song.id);
-                  const subtitle = [song.artist || t('Unknown artist'), parseGenres(song.genre).join(', ')].filter(Boolean).join(' · ');
                   return (
                     <button
                       key={song.id}
@@ -353,14 +353,14 @@ export const SongPicker: React.FC<SongPickerProps> = ({
                       aria-pressed={isChecked}
                       onClick={() => handleSelectSong(song)}
                       className={cn(
-                        'w-full flex items-center gap-3 p-3 rounded-full text-left transition-colors active:scale-[0.99]',
+                        'w-full flex items-center gap-3 p-3 rounded-[24px] text-left transition-colors active:scale-[0.99]',
                         isChecked ? 'bg-sheet-foreground/[0.08]' : 'hover:bg-sheet-foreground/[0.04]'
                       )}
                     >
                       <DotCheck checked={isChecked} />
-                      <span className="flex-1 min-w-0 flex flex-col">
+                      <span className="flex-1 min-w-0 flex flex-col gap-1.5">
                         <span className="flex items-center gap-2 min-w-0">
-                          <span className="bw-label-md text-sheet-foreground truncate">{song.title}</span>
+                          <span className={cn(SONG_TITLE, 'min-w-0')}>{song.title}</span>
                           {inSet && (
                             <Tag className="bg-sheet-foreground/[0.12] text-sheet-foreground">{t('In set')}</Tag>
                           )}
@@ -372,7 +372,7 @@ export const SongPicker: React.FC<SongPickerProps> = ({
                             </Tag>
                           )}
                         </span>
-                        <span className="bw-body-sm text-sheet-foreground/85 truncate">{subtitle}</span>
+                        <SongFactsRow on artist={song.artist} songKey={song.key} state={parseGenres(song.genre).join(', ')} />
                       </span>
                       {song.duration_seconds ? (
                         <span className="bw-label-sm text-sheet-foreground/85 shrink-0 tabular-nums">
@@ -385,15 +385,11 @@ export const SongPicker: React.FC<SongPickerProps> = ({
               </div>
             )}
 
-            {/* "+ Add … as a new song" (Figma Button SM, accent text) */}
+            {/* "Add … as a new song" */}
             {!loading && (
-              <button
-                type="button"
-                onClick={goToManual}
-                className="self-start h-9 inline-flex items-center bw-button-sm text-accent active:scale-[var(--press-scale,0.97)] transition-transform"
-              >
-                {query ? t('+ Add “{query}” as a new song', { query }) : t('+ Add a new song')}
-              </button>
+              <PillButton variant="outline" size="md" fullWidth={false} icon={<Plus className="w-[18px] h-[18px] shrink-0" />} className="self-start max-w-full" onClick={goToManual}>
+                {query ? t('Add “{query}” as a new song', { query }) : t('Add a new song')}
+              </PillButton>
             )}
           </>
         )}

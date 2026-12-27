@@ -50,6 +50,24 @@ describe('invoice PDF (plan F5)', () => {
       expect(out).toContain(s);
   });
 
+  it('long names are whole, on more lines: who pays, what for, the account, the link', () => {
+    const long = 'The Velvet Static and Hudson River Brass Orchestra of Lower Manhattan and Red Hook';
+    const link = `https://buy.stripe.com/${'test0'.repeat(24)}`;
+    const out = text(
+      buildInvoicePdfBytes({
+        ...input,
+        bandName: long,
+        eventTitle: long,
+        venue: long,
+        balance: { ...balance, stripeUrl: link, bank: [{ label: 'Account holder', value: long }], invoice: { ...balance.invoice!, payer: { name: long, company: long, email: 'events@example.com' } } },
+      }),
+    );
+    expect(out).not.toContain('\x85');
+    const drawn = [...out.matchAll(/\(((?:\\.|[^\\()])*)\) Tj/g)].map((m) => m[1]);
+    expect(drawn.join('')).toContain(link);
+    expect(drawn.join(' ').split(long).length - 1).toBe(5);
+  });
+
   it('the money, always two decimals: agreed total, what was received, what is due', () => {
     const out = text(buildInvoicePdfBytes(input));
     expect(out).toContain('($4,700.00) Tj');
@@ -75,6 +93,17 @@ describe('invoice PDF (plan F5)', () => {
     expect(out).toMatch(/\(Balance due\) Tj[\s\S]*\(\$0\.00\) Tj/);
     expect(out).not.toContain('021000021');
     expect(out).not.toContain('buy.stripe.com');
+  });
+
+  it('a receipt says the sums it is given (receiptMoney); on a gig called off no balance is asked', () => {
+    const receipt = (money: InvoicePdfInput['money']) => text(buildInvoicePdfBytes({ ...input, kind: 'receipt', paidOn: '2026-12-18', money }));
+    const lowered = receipt({ total: 4000, paid: 4000, due: 0 });
+    expect(lowered).toMatch(/\(Agreed total\) Tj[\s\S]*\(\$4,000\.00\) Tj[\s\S]*\(-\$4,000\.00\) Tj[\s\S]*\(\$0\.00\) Tj/);
+    expect(lowered).not.toContain('4,700');
+    expect(receipt({ total: 4700, paid: 4000, due: 700 })).toMatch(/\(\$4,700\.00\) Tj[\s\S]*\(-\$4,000\.00\) Tj[\s\S]*\(\$700\.00\) Tj/);
+    expect(receipt({ total: 4700, paid: 4000, due: null })).not.toContain('Balance due');
+    // No gig to read: the balance as it was sent.
+    expect(receipt(null)).toMatch(/\(-\$4,700\.00\) Tj[\s\S]*\(\$0\.00\) Tj/);
   });
 
   it('Italian: "Richiesta di saldo" with the bare number, and it is not a fiscal invoice', () => {

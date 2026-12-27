@@ -13,6 +13,10 @@ vi.mock('@/lib/haptics', () => ({
 }));
 
 import { SyncLinesSheet } from '../SyncLinesSheet';
+import { onQuietChange, soundNow } from '@/lib/liveMode';
+import { keepTapsWith } from '@/lib/syncLinesDraft';
+import { liveLines, lyricsHash } from '@/lib/lineTiming';
+import { timingFromLineBars } from '@/lib/syncLines';
 import { meterOf } from '@/lib/meter';
 import { handleBackFromStack } from '@/lib/backStack';
 import { runGuarded } from '@/lib/unsavedGuard';
@@ -87,6 +91,21 @@ describe('Lyrics timing: closing with lines tapped asks first (case 38)', () => 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /Save 3 lines\?/ })).toBeNull());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText('3 of 6 lines')).toBeTruthy();
+  });
+
+  it('Quiet Live: the track that plays says so (the phone is told too), until it stops or the page closes', async () => {
+    const told: boolean[] = [];
+    const off = onQuietChange(() => told.push(soundNow()));
+    const { unmount } = open();
+    const dialog = await screen.findByRole('dialog', { name: /Lyrics timing/ });
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /^Tap/ })).not.toBeDisabled());
+    const el = document.querySelector('audio')!;
+    act(() => void fireEvent.play(el));
+    act(() => void fireEvent.pause(el));
+    act(() => void fireEvent.play(el));
+    unmount();
+    off();
+    expect(told).toEqual([true, false, true, false]);
   });
 
   it('Back asks the same question', async () => {
@@ -165,6 +184,148 @@ describe('Lyrics timing: closing with lines tapped asks first (case 38)', () => 
     open({ lyrics: LYRICS.replace('Calling everyone I know', 'Calling everyone') });
     const again = await screen.findByRole('dialog', { name: /Lyrics timing/ });
     expect(within(again).getByText('0 of 6 lines')).toBeTruthy();
+  });
+
+  it('taps are of the recording they were made on: another one starts from line 1, and the first keeps its own', async () => {
+    const first = open({ recording: 'a1' });
+    await tapLines(3);
+    first.unmount();
+    const other = open({ recording: 'b2' });
+    expect(within(await screen.findByRole('dialog', { name: /Lyrics timing/ })).getByText('0 of 6 lines')).toBeTruthy();
+    other.unmount();
+    open({ recording: 'a1' });
+    expect(within(await screen.findByRole('dialog', { name: /Lyrics timing/ })).getByText('3 of 6 lines')).toBeTruthy();
+  });
+
+  it('a picked file gets its place on the server with the song’s save: its taps go with it', async () => {
+    const first = open({ recording: 'take.m4a:4' });
+    await tapLines(3);
+    first.unmount();
+    keepTapsWith('song-1', 'take.m4a:4', 'c3');
+    open({ recording: 'c3' });
+    expect(within(await screen.findByRole('dialog', { name: /Lyrics timing/ })).getByText('3 of 6 lines')).toBeTruthy();
+  });
+
+  // Kept by the app before (1.1.0): the draft doesn't say on which recording.
+  const old = `bw:sync-lines-draft:song-1:${lyricsHash(LYRICS)}`;
+  const keepOld = (over = {}) => localStorage.setItem(old, JSON.stringify({ v: 1, mode: 'tap', taps: [1000, 5000, 9000], ...over }));
+  const opened = async () => within(await screen.findByRole('dialog', { name: /Lyrics timing/ }));
+
+  it('taps kept by the app before: they don’t say on which recording, so it asks on the song’s own too', async () => {
+    keepOld();
+    const first = open({ recording: 'a1' });
+    const dialog = await opened();
+    expect(dialog.getByText('0 of 6 lines')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Yes, pick up from there' }));
+    expect(dialog.getByText('3 of 6 lines')).toBeTruthy();
+    first.unmount();
+    // Now they say their recording: asked once, and still there.
+    expect(localStorage.getItem(old)).toBeNull();
+    open({ recording: 'a1' });
+    expect((await opened()).getByText('3 of 6 lines')).toBeTruthy();
+  });
+
+  it('on a song timed in bars too: it opens where the question is', async () => {
+    keepOld();
+    open({ recording: 'a1', stored: timingFromLineBars(LYRICS, liveLines(LYRICS).map(() => 2), meterOf('4/4')) });
+    expect((await opened()).getByText('You tapped 3 lines before. Was it on this recording?')).toBeTruthy();
+  });
+
+  it('on a file just picked it asks; closing without an answer loses nothing', async () => {
+    keepOld();
+    const first = open({ recording: 'take.m4a:4', picked: true });
+    const dialog = await opened();
+    expect(dialog.getByText('0 of 6 lines')).toBeTruthy();
+    expect(dialog.getByText('You tapped 3 lines before. Was it on this recording?')).toBeTruthy();
+    first.unmount();
+    expect(localStorage.getItem(old)).toContain('9000');
+
+    open({ recording: 'take.m4a:4', picked: true });
+    fireEvent.click((await opened()).getByRole('button', { name: 'Yes, pick up from there' }));
+    expect((await opened()).getByText('3 of 6 lines')).toBeTruthy();
+    expect((await opened()).queryByText(/You tapped 3 lines before/)).toBeNull();
+    expect(localStorage.getItem(old)).toBeNull();
+    expect(localStorage.getItem(`${old}:take.m4a:4`)).toContain('9000');
+  });
+
+  it('not answered, and the file is the song’s own now: it still asks', async () => {
+    keepOld();
+    open({ recording: 'take.m4a:4', picked: true }).unmount();
+    open({ recording: 'a1' });
+    const dialog = await opened();
+    expect(dialog.getByText('0 of 6 lines')).toBeTruthy();
+    expect(dialog.getByText('You tapped 3 lines before. Was it on this recording?')).toBeTruthy();
+  });
+
+  it('a device that can’t write, and Discard: they are gone for good', async () => {
+    keepOld();
+    const no = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    open({ recording: 'a1' });
+    fireEvent.click((await opened()).getByRole('button', { name: 'Yes, pick up from there' }));
+    fireEvent.click((await opened()).getByRole('button', { name: 'Close' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    no.mockRestore();
+    expect(localStorage.getItem(old)).toBeNull();
+  });
+
+  it('they go only when I say so', async () => {
+    keepOld();
+    open({ recording: 'take.m4a:4', picked: true });
+    fireEvent.click((await opened()).getByRole('button', { name: 'Discard' }));
+    expect((await opened()).queryByText(/You tapped 3 lines before/)).toBeNull();
+    expect(localStorage.getItem(old)).toBeNull();
+  });
+
+  it('not answered, then every line tapped anew and saved: the old ones go, and it doesn’t ask again', async () => {
+    keepOld();
+    const first = open({ recording: 'a1' });
+    const dialog = await tapLines(6);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(first.onClose).toHaveBeenCalled());
+    first.unmount();
+    expect(localStorage.getItem(old)).toBeNull();
+    open({ recording: 'a1' });
+    expect((await opened()).queryByText(/You tapped 3 lines before/)).toBeNull();
+  });
+
+  it('not answered, and the save failed: they stay', async () => {
+    keepOld();
+    open({ recording: 'a1', onSave: async () => new Error('no') });
+    const dialog = await tapLines(6);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await screen.findByText('Couldn’t save the lines. Try again.');
+    expect(localStorage.getItem(old)).toContain('9000');
+  });
+
+  it('lines already tapped on this recording stay, and so do the ones from before', async () => {
+    keepOld();
+    localStorage.setItem(`${old}:a1`, JSON.stringify({ v: 1, mode: 'tap', taps: [700] }));
+    open({ recording: 'a1' });
+    const dialog = await opened();
+    expect(dialog.getByText('1 of 6 lines')).toBeTruthy();
+    expect(localStorage.getItem(old)).toContain('9000');
+    // None left on this one: now it asks.
+    fireEvent.click(dialog.getByRole('button', { name: 'Undo' }));
+    expect(dialog.getByText('You tapped 3 lines before. Was it on this recording?')).toBeTruthy();
+  });
+
+  it('a device that can’t write keeps them where they were', async () => {
+    keepOld();
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    open({ recording: 'a1' });
+    fireEvent.click((await opened()).getByRole('button', { name: 'Yes, pick up from there' }));
+    expect((await opened()).getByText('3 of 6 lines')).toBeTruthy();
+    expect(localStorage.getItem(old)).toContain('9000');
+  });
+
+  it('bars per line kept by the app before belong to the words: picked up on any recording', async () => {
+    const bars = liveLines(LYRICS).map(() => 7);
+    keepOld({ mode: 'bars', taps: [], bars });
+    open({ recording: 'take.m4a:4', picked: true });
+    const again = await opened();
+    expect(again.getByRole('tab', { name: 'Bars per line' }).getAttribute('aria-selected')).toBe('true');
+    expect(again.queryByText(/lines before/)).toBeNull();
+    expect(localStorage.getItem(old)).toBeNull();
   });
 
   it('saving every line clears the draft', async () => {

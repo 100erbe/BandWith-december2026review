@@ -8,7 +8,7 @@ vi.mock('@/lib/BandContext', () => ({ useBand: () => ({ selectedBand: null }) })
 vi.mock('@/lib/AuthContext', () => ({ useAuth: () => ({ user: { id: 'leo' } }) }));
 vi.mock('@/lib/usePlan', () => ({ usePlan: () => null }));
 vi.mock('@/app/hooks/useData', () => ({ useDashboardData: () => ({ data: null, loading: false, error: null, refetch: () => {} }) }));
-vi.mock('@/app/hooks/usePayoutsDue', () => ({ usePayoutsDue: () => [] }));
+vi.mock('@/app/hooks/usePayoutsDue', () => ({ usePayoutsStatus: () => ({ due: [], awaiting: [] }) }));
 vi.mock('@/app/components/dashboard/MemberStatsCard', () => ({ MemberStatsCard: () => null }));
 vi.mock('@/app/components/academy/AcademyHelpButton', () => ({ AcademyHelpButton: () => null }));
 vi.mock('@/app/components/duo/FoldSplit', () => ({ useLaptopPose: () => false }));
@@ -27,7 +27,7 @@ const dashboard = { eventStats: { totalRevenue: 0, totalEvents: 0, confirmedEven
 describe('Analytics with no band', () => {
   it('shows the empty state, not a spinner that never ends', () => {
     render(<AnalyticsView onClose={() => {}} dashboardData={dashboard} isAdmin />);
-    expect(screen.queryByRole('status', { name: 'Loading…' })).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Loading your numbers' })).toBeNull();
     expect(document.querySelector('.animate-spin')).toBeNull();
     expect(screen.getByText('No booked gigs this year yet.')).toBeTruthy();
   });

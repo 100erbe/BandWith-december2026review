@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@/lib/supabase', () => ({ supabase: {}, isDemoMode: false }));
@@ -23,7 +23,11 @@ vi.mock('@/lib/lyrics', async (importOriginal) => ({
 }));
 
 import { SongPage, type SongPageProps } from '../SongPage';
-import type { Song } from '@/lib/services/songs';
+import { getSongUsage, type Song } from '@/lib/services/songs';
+import { reportNetworkStatus } from '@/lib/offline/networkState';
+
+// The pages from before 2.0, still shipped behind the server's switch (app_flags song_page_v2).
+beforeEach(() => localStorage.setItem('bw-song-page-v2', 'off'));
 
 const song = {
   id: 'song-1',
@@ -123,6 +127,7 @@ describe('SongPage (Part U · U2.4)', () => {
 
   it('the Chart view has Transpose too, and the structure follows it', () => {
     localStorage.clear();
+    localStorage.setItem('bw-song-page-v2', 'off');
     render(<SongPage {...props()} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Chart' }));
     const panel = screen.getByRole('tabpanel', { name: 'Chart' });
@@ -155,6 +160,15 @@ describe('SongPage (Part U · U2.4)', () => {
     expect(screen.getByRole('button', { name: 'Add a file' })).toBeTruthy();
     // The score is a view of the song too.
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toContain('Score');
+  });
+
+  it('Files with nothing in them say what goes there', () => {
+    const words = 'A recording, a score, or a link: here for the whole band.';
+    render(<SongPage {...props({ song: { ...song, audio_url: null, chart_url: null, youtube_url: null, spotify_id: null } as unknown as Song })} />);
+    expect(screen.getByText(words)).toBeTruthy();
+    cleanup();
+    render(<SongPage {...props()} />);
+    expect(screen.queryByText(words)).toBeNull();
   });
 
   it('Files: a picture score shows its preview (case 45)', async () => {
@@ -234,5 +248,36 @@ describe('SongPage: first-time clarity (ux-band 12-15)', () => {
   it('with lyrics there is no add button', () => {
     render(<SongPage {...props()} />);
     expect(screen.queryByRole('button', { name: 'Add lyrics & chords' })).toBeNull();
+  });
+
+  describe('Options says what Delete does before the tap', () => {
+    const hint = async (over: Partial<Song> = {}) => {
+      render(<SongPage {...props({ song: { ...song, ...over } as Song })} />);
+      const page = screen.getByTestId('song-page');
+      await waitFor(() => expect(getSongUsage).toHaveBeenCalled());
+      fireEvent.click(within(page).getByRole('button', { name: 'Options' }));
+      return (await screen.findByRole('button', { name: /^Delete/ })).textContent;
+    };
+    const uploaded = { chart_url: 'sb://song-files/band-1/song-1/chart.pdf' };
+    afterEach(() => reportNetworkStatus(true));
+
+    it('no gig plays it: the Undo, and with files what comes after it', async () => {
+      expect(await hint()).toBe('DeleteYou can undo for 10 seconds');
+      cleanup();
+      expect(await hint(uploaded)).toBe('DeleteYou can undo for 10 seconds, then its files are deleted for good');
+    });
+
+    it('an upcoming gig plays it: no Undo, in the words of its question', async () => {
+      vi.mocked(getSongUsage).mockResolvedValue({ setlists: [], gigs: [{ title: 'Rooftop Session', date: '2026-12-31' }] });
+      expect(await hint()).toBe('DeleteThis can’t be undone.');
+      cleanup();
+      expect(await hint(uploaded)).toBe('DeleteIts uploaded recording and chart are deleted for good. This can’t be undone.');
+      vi.mocked(getSongUsage).mockResolvedValue({ setlists: ['Wedding main set', 'Friday club', 'Gala'], gigs: [] });
+    });
+
+    it('no signal: the gigs can’t be looked up, so it asks, and there is no Undo', async () => {
+      reportNetworkStatus(false);
+      expect(await hint()).toBe('DeleteThis can’t be undone.');
+    });
   });
 });

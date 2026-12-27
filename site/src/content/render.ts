@@ -13,7 +13,6 @@ import { pricingPage } from './pricingRender';
 import { deviceOf, doorOrder, isPhone } from '../core/device';
 import { INAPP_CLOSED_KEY, chromeIntentUrl, inAppBrowser } from '../core/inApp';
 import * as H from './home';
-import { ASK } from './homeData';
 import { homeAcademy, ACADEMY_COUNT } from './homeAcademy';
 import { featurePage, appActs } from './featurePage';
 import { communityMain } from './community';
@@ -23,9 +22,13 @@ import { compare } from './guides/compare';
 import { compareBandhelper } from './guides/compareBandhelper';
 import { splitBandPay } from './guides/splitBandPay';
 import { songsInASetlist } from './guides/songsInASetlist';
+import { sheetMusicApp } from './guides/sheetMusicApp';
+import { whatsNew } from './guides/whatsNew';
+import { transposeASong } from './guides/transposeASong';
 import { setlistMaker } from './guides/setlistMaker';
 import { stagePlotMaker } from './guides/stagePlotMaker';
 import { templates } from './guides/templates';
+import { freeTools, guidesHub } from './guides/hubs';
 import { techRider } from './guides/techRider';
 import { bandContract } from './guides/bandContract';
 import { bandInvoice } from './guides/bandInvoice';
@@ -186,7 +189,7 @@ export function inAppBar() {
       `<button type="button" class="iab__go" data-iab-os="other" data-iab-copy aria-live="polite" hidden>` +
         `<span data-iab-copy-label>Copy link</span><span data-iab-copied hidden>Link copied</span>` +
       `</button>` +
-      `<button type="button" class="iab__x" aria-label="Close" data-iab-close><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>` +
+      `<button type="button" class="iab__x" aria-label="Close" data-iab-close><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6L9.5 9.5M14.5 14.5L18 18M18 6L14.5 9.5M9.5 14.5L6 18M12 12h0" fill="none"/></svg></button>` +
     `</aside>` +
     '<script>(function(){try{' +
       `var u=navigator.userAgent,a=(${inAppBrowser})(u);if(!a)return;` +
@@ -237,25 +240,17 @@ export const GENERATED: Record<string, (arg?: string) => string> = {
   'made-by': () => madeBy(),
   'inapp-bar': inAppBar,
   // Home (content/home.ts): every word in the page, the scripts only animate it.
-  'home-pick': H.heroPick,
   'home-six': H.sixThread,
   'home-when': H.sixWhen,
-  'home-chapters': H.filmChapters,
   'home-pads': H.padsKit,
   'home-tools': () => JSON.stringify(H.TOOLS).replace(/</g, '\\u003c'),
   'home-patch': H.patchRig,
-  'home-feeds': H.pageFeeds,
-  'home-site': H.pageSite,
-  'home-sen': () => H.askSentence(ASK[0]),
-  'home-tabs': H.subTabs,
-  'home-pins': () => H.askPins(ASK[0]),
-  'home-rq': H.agencyQuestion,
-  'home-grid': () => H.agencyGrid(),
-  'home-grid-text': H.agencySummary,
   'home-plans': H.homePlans,
   'home-academy': homeAcademy,
   'foot-tools': H.footTools,
   'home-what': H.homeWhat,
+  'home-peek': H.homePeek,
+  'home-new': H.homeNew,
   feature: (slug) => featurePage(slug ?? ''),
   'app-acts': appActs,
   'academy-count': () => String(ACADEMY_COUNT),
@@ -268,8 +263,11 @@ export const GENERATED: Record<string, (arg?: string) => string> = {
   'compare-bandhelper': compareBandhelper,
   'split-band-pay': splitBandPay,
   'songs-in-a-setlist': songsInASetlist,
+  'sheet-music-app': () => sheetMusicApp(),
+  'whats-new': () => whatsNew(),
+  'transpose-a-song': transposeASong,
   'stage-plot-maker': stagePlotMaker,
-  templates, 'tech-rider': techRider, 'band-contract': bandContract, 'band-invoice': bandInvoice, 'start-a-band': startABand, 'compare-onsong': compareOnsong, 'bring-your-band': bringYourBand,
+  'free-tools': freeTools, 'guides-hub': guidesHub, templates, 'tech-rider': techRider, 'band-contract': bandContract, 'band-invoice': bandInvoice, 'start-a-band': startABand, 'compare-onsong': compareOnsong, 'bring-your-band': bringYourBand,
   'setlist-maker': setlistMaker,
   'own-link': ownLink,
 };

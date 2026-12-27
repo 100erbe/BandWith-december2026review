@@ -94,7 +94,7 @@ export const DayOfShowSheet: React.FC<{
     setOpened(start);
   });
   const dirty = open && JSON.stringify(form) !== JSON.stringify(opened);
-  const field = 'h-12 rounded-full bg-sheet-foreground/[0.08] text-sheet-foreground [color-scheme:dark] px-4 bw-body-md outline-none focus:ring-2 focus:ring-white/60 min-w-0';
+  const field = 'h-12 rounded-full bg-sheet-foreground/[0.08] text-sheet-foreground px-4 bw-body-md outline-none focus:ring-2 focus:ring-foreground/60 min-w-0';
   const input = (key: keyof ShowInfo, label: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className="flex flex-col gap-2 min-w-0">
       <span className="bw-label-sm text-sheet-foreground/70">{label}</span>
@@ -122,7 +122,7 @@ export const DayOfShowSheet: React.FC<{
       title={t('Day of show')}
       footer={
         // Same cleaning as what is read back (trimmed, times as HH:MM).
-        <SheetSaveFooter saving={sheet.saving} failed={sheet.failed} onSave={() => void sheet.save(asShowInfo(form))} />
+        <SheetSaveFooter saving={sheet.saving} failed={sheet.failed} idle={!dirty && !sheet.unsettled} onSave={() => void sheet.save(asShowInfo(form))} />
       }
     >
       <div className="flex flex-col gap-4">

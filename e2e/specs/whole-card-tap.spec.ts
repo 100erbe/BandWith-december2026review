@@ -69,7 +69,7 @@ test.describe('whole-card tap, Your turn', () => {
     if ((await turn.locator('[data-turn]').count()) >= 5 && (await more.isVisible())) await more.click();
     const row = turn.locator('[data-turn="practise"]', { hasText: FOCUS[1] });
     await expect(row).toBeVisible();
-    await tapBody(app, row.getByText(app.t('To practice: {title}', { title: FOCUS[1] })));
+    await tapBody(app, row.getByText(FOCUS[1], { exact: true }));
     await app.settle();
     await expect(app.page.getByRole('group', { name: app.t('From rehearsals') })).toBeVisible();
     await app.check('Your turn row body → the song page');
@@ -77,17 +77,19 @@ test.describe('whole-card tap, Your turn', () => {
 });
 
 test.describe('whole-card tap, Band members', () => {
-  test('@smoke Band members: a tap on the row padding opens the person; the … menu stays its own', async ({ app }) => {
+  test('@smoke Band members: a tap on the row padding opens the person; the … stays its own', async ({ app }) => {
     await openHub(app);
     await app.page.getByRole('button', { name: new RegExp(`^${escapeRe(app.t('Members'))} \\(\\d+\\)`) }).first().click();
     await app.settle();
     const row = app.page.getByTestId('member-row').filter({ has: app.page.getByRole('button', { name: 'Open Marta C.' }) }).filter({ visible: true }).first();
     await expect(row).toBeVisible();
-    // The … menu opens its menu, not the person.
+    // The … opens its Options, not the person.
     await row.getByRole('button', { name: /Marta C\./ }).last().click();
     await app.settle();
-    await expect(app.page.locator('.bw-member-detail').filter({ visible: true })).toHaveCount(0);
-    await row.getByRole('button', { name: /Marta C\./ }).last().click(); // close the menu again
+    await expect(app.page.locator('.bw-member-detail').filter({ hasText: 'Marta C.', visible: true })).toHaveCount(0);
+    const options = app.page.getByRole('dialog', { name: app.t('Options') }).filter({ visible: true });
+    await options.getByRole('button', { name: app.t('Close'), exact: true }).click();
+    await expect(options).toHaveCount(0);
     await app.settle();
     // The row's own padding: the strip above the name, outside its button's box
     // (not the very corner: the row is rounded there).

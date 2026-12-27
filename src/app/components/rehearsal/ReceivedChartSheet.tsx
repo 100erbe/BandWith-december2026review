@@ -1,7 +1,10 @@
 import React from 'react';
+import { LIST_TITLE } from '@/app/components/home/HomeLabel';
+import { NoMatch, SkeletonRows } from '@/app/components/ui/EmptyState';
+import { SONG_TITLE, SongFactsRow } from '@/app/components/strong/SongRows';
 import { AlertCircle, Check, FileMusic, Loader2, RefreshCw, Search, X } from '@/app/components/icons';
 import { BwSheet, PillButton, PillField } from '@/app/components/bw';
-import { chartSource, chartSummary } from '@/app/components/ui/ChordChart';
+import { chartSource, chartSummary, WrittenForNote } from '@/app/components/ui/ChordChart';
 import { chartBarCount, type SongChart } from '@/lib/ireal';
 import { onReceivedChart, peekReceivedChart, receivedFileProblem, setReceivedFileProblem, takeReceivedChart } from '@/lib/chartInbox';
 import { getSongs, updateSong, type Song } from '@/lib/services/songs';
@@ -136,8 +139,8 @@ export const ReceivedChartSheet: React.FC = () => {
                 ? t('This file has no chords or lyrics.')
                 : t('This file couldn’t be read. Open a MusicXML score (.musicxml, .mxl or .xml).')}
           </p>
-          <PillButton variant="white" size="md" fullWidth={false} onClick={dismiss}>
-            {t('OK')}
+          <PillButton variant="dark" size="md" fullWidth={false} onClick={dismiss}>
+            {t('Close')}
           </PillButton>
         </div>
       </BwSheet>
@@ -168,7 +171,7 @@ export const ReceivedChartSheet: React.FC = () => {
           <div className="flex flex-wrap gap-2">
             {!suggested && (
             <PillButton
-              variant="white"
+              variant="dark"
               size="md"
               fullWidth={false}
               onClick={() => {
@@ -195,18 +198,18 @@ export const ReceivedChartSheet: React.FC = () => {
         <div className="flex items-start gap-3 p-3 rounded-[16px] bg-sheet-foreground/[0.08]">
           <FileMusic className="w-5 h-5 shrink-0 mt-0.5" aria-hidden />
           <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-            <span className="bw-label-md truncate">{c.title}</span>
+            <span className={LIST_TITLE}>{c.title}</span>
             <span className="bw-body-sm text-sheet-foreground/70">
               {[chartSummary(c), t('{count} bars', { count: chartBarCount(c) })].filter(Boolean).join(' · ')}
             </span>
             <span className="bw-body-sm text-sheet-foreground/70 truncate">{chartSource(c, t)}</span>
+            <WrittenForNote chart={c} className="text-sheet-foreground/70" />
           </span>
         </div>
         <p className="bw-body-sm text-sheet-foreground/80">
           {t('Choose the song it belongs to. For a new song, add the song first: the file waits in Import chords and lyrics › From file.')}
         </p>
         <PillField
-          tone="sheet"
           label={t('Find a song')}
           hideLabel
           icon={<Search className="w-5 h-5" />}
@@ -226,6 +229,7 @@ export const ReceivedChartSheet: React.FC = () => {
             {error}
           </p>
         )}
+        <NoMatch read={!loadFailed && !!songs} when={!!songs?.length && matches.length === 0} query={search} onClear={() => setSearch('')} sheet />
         {loadFailed ? (
           <div role="alert" className="flex flex-col gap-3 p-3 rounded-[16px] border-2 border-destructive">
             <p className="flex gap-3 items-start bw-body-md font-medium">
@@ -235,16 +239,14 @@ export const ReceivedChartSheet: React.FC = () => {
                 <span className="bw-body-sm font-normal text-sheet-foreground/80">{t('Check your connection and try again.')}</span>
               </span>
             </p>
-            <PillButton variant="white" size="sm" fullWidth={false} className="self-start" icon={<RefreshCw className="w-4 h-4" />} onClick={() => setLoadTry((n) => n + 1)}>
+            <PillButton variant="dark" size="sm" fullWidth={false} className="self-start" icon={<RefreshCw className="w-4 h-4" />} onClick={() => setLoadTry((n) => n + 1)}>
               {t('Try again')}
             </PillButton>
           </div>
         ) : songs == null ? (
-          <div className="flex justify-center py-6" role="status" aria-label={t('Loading your songs')}>
-            <Loader2 className="w-6 h-6 animate-spin text-sheet-foreground/70" />
-          </div>
+          <SkeletonRows look="plain" label={t('Loading your songs')} />
         ) : matches.length === 0 ? (
-          <p className="bw-body-sm text-sheet-foreground/75">{songs.length ? t('No songs match.') : t('No songs in the repertoire yet.')}</p>
+          songs.length === 0 && <p className="bw-body-sm text-sheet-foreground/75">{t('No songs in the repertoire yet.')}</p>
         ) : (
           <ul className="@container grid grid-cols-1 @min-[600px]:grid-cols-2 gap-1 -mx-2" aria-label={t('Songs')}>
             {matches.slice(0, LIST_MAX).map((s) => (
@@ -255,11 +257,10 @@ export const ReceivedChartSheet: React.FC = () => {
                   onClick={() => void attach(s)}
                   className="w-full min-h-12 px-3 py-2 rounded-2xl text-left flex items-center gap-2 hover:bg-sheet-foreground/[0.06] active:bg-sheet-foreground/[0.12] disabled:opacity-60"
                 >
-                  <span className="flex-1 min-w-0 flex flex-col">
-                    <span className="bw-label-md truncate">{s.title}</span>
-                    <span className="bw-body-sm text-sheet-foreground/70 truncate">
-                      {[s.artist, s.chord_chart ? t('Has a chord chart: it will be replaced') : null].filter(Boolean).join(' · ')}
-                    </span>
+                  <span className="flex-1 min-w-0 flex flex-col gap-1.5">
+                    <span className={SONG_TITLE}>{s.title}</span>
+                    <SongFactsRow on artist={s.artist} songKey={s.key} />
+                    {s.chord_chart && <span className="bw-body-sm text-sheet-foreground/70">{t('Has a chord chart: it will be replaced')}</span>}
                   </span>
                   {busy === s.id && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
                 </button>

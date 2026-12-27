@@ -8,6 +8,7 @@
  * PDF and already in the client's language. Editing a sent quote publishes
  * a new version: the same link then shows the latest one.
  */
+import { isCancelledStatus } from '@/lib/eventStatus';
 import { conditionsKey, quoteConditionRows } from '@/lib/quoteConditions';
 import { isTbdVenue } from '@/lib/venueTbd';
 import { supabase } from '@/lib/supabase';
@@ -33,14 +34,16 @@ import type { ClientBalance, ClientQuoteChoice, ClientQuoteItem, ClientQuoteOpti
 import type { AssignedInvoice } from '@/lib/invoice';
 import { bankDetailRows, hasBankAccount, type BandPricingSettings } from '@/lib/services/pricing';
 import { safePaymentUrl } from '@/lib/quoteBalance';
+import { readAmount } from '@/lib/paidAmount';
 import { fetchBandPlan } from '@/lib/usePlan';
 import { madeWithMark } from '@/lib/planText';
 import { quoteBrandOf } from '@/lib/quoteBrand';
 import { quoteTaxLabel } from '@/lib/quoteTax';
 import { lineupName } from '@/lib/clientText';
-import { chosenOption, hasProductionLine, quoteBandSize, quoteSets } from '@/lib/quoteFacts';
+import { chosenOption, hasProductionLine, quoteBandSize, quoteOccasion, quoteSets } from '@/lib/quoteFacts';
+import { quoteChanged } from '@/lib/quoteChanged';
 import { unpricedProposalOption } from '@/lib/quoteOptionFloor';
-import { quoteEmailWaitMs } from '../../../supabase/functions/_shared/quote-email-claim';
+import { QUOTE_EMAIL_INTERVAL_MS, quoteEmailWaitMs } from '../../../supabase/functions/_shared/quote-email-claim';
 
 export type { ClientQuoteSnapshot, QuoteLinkStatus } from '@/quote/types';
 
@@ -74,8 +77,13 @@ export interface QuoteLinkRow {
   /** 183 round 5: who the link was published for (null before 183, or before the first publish). */
   recipient_name?: string | null;
   recipient_email?: string | null;
+  /** 183: the deposit recorded as received on the quote. */
+  deposit_received_amount?: number | string | null;
   /** 185: the balance the client was sent (what their page shows). */
   balance_sent?: ClientBalance | null;
+  /** The version their page shows, and (187) the one they accepted. */
+  snapshot?: ClientQuoteSnapshot | null;
+  accepted_snapshot?: ClientQuoteSnapshot | null;
 }
 
 export type QuoteActivityKind =
@@ -107,6 +115,8 @@ export interface QuoteActivity {
   created_at: string;
   /** 183: the link the row belongs to (a conversation line stays on its client's link). */
   link_id?: string | null;
+  /** Who wrote it: null for the client's own, on their page. */
+  actor_id?: string | null;
 }
 
 type Result<T> = { data: T | null; error: Error | null };
@@ -178,7 +188,7 @@ export function clientQuoteItems(
   const items: ClientQuoteItem[] = [];
   items.push({
     label: tr('MAIN BAND'),
-    detail: lineupName(count, lang),
+    detail: count ? lineupName(count, lang) : null,
     amount: mainFee,
   });
 
@@ -222,7 +232,7 @@ export function clientQuoteItems(
     items.push({ label: tr('ACCOMMODATION'), detail: tr('Hotel & lodging'), amount: quote.accommodationFee || 0 });
   }
   if (quote.mealsIncluded === false && (quote.mealsFee || 0) > 0) {
-    items.push({ label: tr('CATERING / MEALS'), detail: tr('{count} persons', { count }), amount: quote.mealsFee || 0 });
+    items.push({ label: tr('CATERING / MEALS'), detail: count ? tr('{count} persons', { count }) : null, amount: quote.mealsFee || 0 });
   }
 
   return items;
@@ -409,8 +419,9 @@ function snapshotIn(quote: Partial<Quote>, lang: Locale, defaults: SnapshotDefau
   return {
     v: 1,
     ref: quote.quoteNumber || '',
-    title: (quote.eventName || quote.eventTitle || tr(getEventTypeLabel(quote.eventType))).slice(0, 160),
-    eventType: quote.eventType ? tr(getEventTypeLabel(quote.eventType)) : null,
+    // The key reads the title and the kind as before 2.0, so a page already out keeps its version.
+    title: (forKey ? quote.eventName || quote.eventTitle || tr(getEventTypeLabel(quote.eventType)) : quoteOccasion(quote, lang).text).slice(0, 160),
+    eventType: quote.eventType ? tr(getEventTypeLabel(quote.eventType)) : forKey ? tr('Other') : null,
     date: quote.eventDate || null,
     start: quote.eventTimeStart ? quote.eventTimeStart.slice(0, 5) : null,
     end: quote.eventTimeEnd ? quote.eventTimeEnd.slice(0, 5) : null,
@@ -418,7 +429,7 @@ function snapshotIn(quote: Partial<Quote>, lang: Locale, defaults: SnapshotDefau
     venue: isTbdVenue(quote.venueName) ? (clean(quote.venueCity, 120) ? null : tr('TBD', { context: 'doc' })) : clean(quote.venueName, 160),
     city: clean(quote.venueCity, 120),
     guests: quote.guestCount || null,
-    lineup: lineupName(count, lang),
+    lineup: count ? lineupName(count, lang) : null,
     sets: setsText(numSets, setDur),
     items,
     currency,
@@ -463,11 +474,11 @@ export function clientLinkMessage(
   opts: { bandName: string; url: string; lang: Locale; kind: QuoteMessageKind; total: string; signer?: string | null },
 ): string {
   const tr = (s: string, vars?: TranslateVars) => translate(opts.lang, s, vars);
-  const event = quote.eventName || quote.eventTitle || tr(getEventTypeLabel(quote.eventType));
+  const event = quoteOccasion(quote, opts.lang);
   const date = quote.eventDate
     ? parseLocalDate(quote.eventDate).toLocaleDateString(intlLocale(opts.lang), { day: 'numeric', month: 'long', year: 'numeric' })
     : null;
-  const what = date ? `"${event}" · ${date}` : `"${event}"`;
+  const what = event.isDate ? event.text : date ? `"${event.text}" · ${date}` : `"${event.text}"`;
   const first = (quote.clientName || '').trim().split(/\s+/)[0];
   const lead =
     opts.kind === 'reminder'
@@ -556,7 +567,7 @@ export async function publishQuoteLink(
   }
   if (error) return { data: null, error: asError(error) };
   const row = (Array.isArray(data) ? data[0] : data) as { token: string; status: QuoteLinkStatus; version: number; revoked: boolean } | null;
-  return row?.token ? { data: row, error: null } : { data: null, error: new Error('No link') };
+  return row?.token ? quoteChanged({ data: row, error: null }) : { data: null, error: new Error('No link') };
 }
 
 /**
@@ -578,7 +589,7 @@ export async function markQuoteLinkSent(
   };
   let { data, error } = await supabase.rpc('bw_quote_link_mark_sent', { ...args, ...extra });
   if (error && Object.keys(extra).length && missingParam(error)) ({ data, error } = await supabase.rpc('bw_quote_link_mark_sent', args));
-  return error ? { data: null, error: asError(error) } : { data: data as QuoteLinkStatus, error: null };
+  return error ? { data: null, error: asError(error) } : quoteChanged({ data: data as QuoteLinkStatus, error: null });
 }
 
 /**
@@ -590,7 +601,7 @@ export async function markQuoteLinkSent(
  */
 export async function undoQuoteLinkEmailSend(quoteId: string, version: number): Promise<Result<boolean>> {
   const { data, error } = await supabase.rpc('bw_quote_link_send_failed', { p_quote_id: quoteId, p_version: version });
-  return error ? { data: null, error: asError(error) } : { data: data === true, error: null };
+  return error ? { data: null, error: asError(error) } : quoteChanged({ data: data === true, error: null });
 }
 
 /**
@@ -602,25 +613,25 @@ export async function replyToQuoteClient(quoteId: string, body: string, token?: 
   const args = { p_quote_id: quoteId, p_body: body };
   let { data, error } = await supabase.rpc('bw_quote_reply', token ? { ...args, p_token: token } : args);
   if (error && token && missingParam(error)) ({ data, error } = await supabase.rpc('bw_quote_reply', args));
-  return error ? { data: null, error: asError(error) } : { data: String(data), error: null };
+  return error ? { data: null, error: asError(error) } : quoteChanged({ data: String(data), error: null });
 }
 
 export async function rotateQuoteLink(quoteId: string): Promise<Result<string>> {
   const { data, error } = await supabase.rpc('bw_quote_link_rotate', { p_quote_id: quoteId });
-  return error ? { data: null, error: asError(error) } : { data: String(data), error: null };
+  return error ? { data: null, error: asError(error) } : quoteChanged({ data: String(data), error: null });
 }
 
 export async function revokeQuoteLink(quoteId: string): Promise<Result<boolean>> {
   const { data, error } = await supabase.rpc('bw_quote_link_revoke', { p_quote_id: quoteId });
-  return error ? { data: null, error: asError(error) } : { data: Boolean(data), error: null };
+  return error ? { data: null, error: asError(error) } : quoteChanged({ data: Boolean(data), error: null });
 }
 
 const LINK_COLUMNS =
-  'id, quote_id, token, lang, status, version, version_at, pdf_url, pdf_version, sent_at, first_viewed_at, responded_at, accepted_name, accepted_version, decline_reason, revoked_at';
+  'id, quote_id, token, lang, status, version, version_at, pdf_url, pdf_version, sent_at, first_viewed_at, responded_at, accepted_name, accepted_version, decline_reason, revoked_at, snapshot, accepted_snapshot';
 // 168: read separately, so the quote detail keeps working before 168 is applied.
 const BALANCE_COLUMNS = 'balance, balance_version, balance_at, balance_sent_at, balance_paid_at';
-// 183 round 5: who the link was published for (the conversation's client).
-const RECIPIENT_COLUMNS = 'recipient_name, recipient_email';
+// 183: who the link was published for (the conversation's client), and the deposit received.
+const RECIPIENT_COLUMNS = 'recipient_name, recipient_email, deposit_received_amount';
 // 185: what the client was sent, read with a fallback before 185 is applied.
 const SENT_COLUMNS = 'balance_sent';
 
@@ -685,11 +696,11 @@ export async function getQuoteLinkState(quoteId: string): Promise<Result<{ link:
   const linkOf = (columns: string) => supabase.from('quote_links').select(columns).eq('quote_id', quoteId).maybeSingle();
   const [first, firstActivity] = await Promise.all([
     linkOf(`${LINK_COLUMNS}, ${BALANCE_COLUMNS}, ${SENT_COLUMNS}, ${RECIPIENT_COLUMNS}`),
-    activityOf('id, kind, body, channel, version, created_at, link_id'),
+    activityOf('id, kind, body, channel, version, created_at, link_id, actor_id'),
   ]);
   // Before 183 the timeline has no link_id: read it without.
   const activity = firstActivity.error && /link_id/.test(firstActivity.error.message || '')
-    ? await activityOf('id, kind, body, channel, version, created_at')
+    ? await activityOf('id, kind, body, channel, version, created_at, actor_id')
     : firstActivity;
   // Before 183 / 185 / 168 the newer columns don't exist: drop the missing ones and read again.
   let link = first;
@@ -798,10 +809,19 @@ export async function getQuoteEmailWait(quoteId: string, linkId?: string | null,
     const { data, error } = await (linkId ? q.eq('id', linkId) : q).maybeSingle();
     if (error || !data) return 0;
     const row = data as { last_emailed_at?: string | null; version_at?: string | null };
-    return quoteEmailWaitMs({ lastEmailedAt: row.last_emailed_at, versionAt: row.version_at }, now);
+    const wait = quoteEmailWaitMs({ lastEmailedAt: row.last_emailed_at, versionAt: row.version_at }, now);
+    // Longer than the rule itself: this phone's clock is behind the server's. The server decides then.
+    return wait > QUOTE_EMAIL_INTERVAL_MS ? 0 : wait;
   } catch {
     return 0;
   }
+}
+
+/** When the link's last email went, as the server has it (null: none). Throws when it can't be read. */
+export async function lastQuoteEmailAt(quoteId: string): Promise<string | null> {
+  const { data, error } = await supabase.from('quote_links').select('last_emailed_at').eq('quote_id', quoteId).maybeSingle();
+  if (error) throw error;
+  return (data as { last_emailed_at?: string | null } | null)?.last_emailed_at ?? null;
 }
 
 // ------------------------------------------------------------------ balance (168)
@@ -917,6 +937,7 @@ export async function publishQuoteBalance(
   const row = data as { token?: string; balance_version?: number; changed?: boolean; kind?: string | null; pending?: boolean } | null;
   if (!row?.token) return { data: null, error: new Error('No link') };
   const recorded = checked && !!send && row.kind != null;
+  if (recorded) quoteChanged(null);
   return {
     data: {
       token: row.token,
@@ -973,7 +994,7 @@ export async function markQuoteBalanceSent(
   }
   return error
     ? { data: null, error: asError(error) }
-    : { data: data == null ? null : String(data), error: null, ...(pending != null ? { pending: usedPending && pending === true } : {}) };
+    : quoteChanged({ data: data == null ? null : String(data), error: null, ...(pending != null ? { pending: usedPending && pending === true } : {}) });
 }
 
 /**
@@ -983,7 +1004,7 @@ export async function markQuoteBalanceSent(
  */
 export async function undoQuoteBalanceSend(quoteId: string, balanceVersion: number): Promise<Result<boolean>> {
   const { data, error } = await supabase.rpc('bw_quote_balance_send_failed', { p_quote_id: quoteId, p_balance_version: balanceVersion });
-  return error ? { data: null, error: asError(error) } : { data: data === true, error: null };
+  return error ? { data: null, error: asError(error) } : quoteChanged({ data: data === true, error: null });
 }
 
 /**
@@ -1010,7 +1031,7 @@ export async function markQuoteBalancePaid(quoteId: string, paid: boolean): Prom
   const { data, error } = await supabase.rpc('bw_quote_balance_mark_paid', { p_quote_id: quoteId, p_paid: paid });
   if (error) return { data: null, error: asError(error) };
   const row = (data || {}) as { paid?: boolean; event_id?: string | null };
-  return { data: { paid: !!row.paid, event_id: row.event_id ?? null }, error: null };
+  return quoteChanged({ data: { paid: !!row.paid, event_id: row.event_id ?? null }, error: null });
 }
 
 /**
@@ -1027,6 +1048,14 @@ export interface BalanceGigRow {
   deposit_amount: number | null;
   deposit_paid: boolean;
   payment_status: string | null;
+  /** What the client really paid (338); absent: a database before it. */
+  paid_amount?: number | null;
+  paid_later_amount?: number | null;
+  kept_amount?: number | null;
+  /** Holds what had come in of the deposit and the price an answer was given at (lib/paidAmount). */
+  internal_notes?: string | null;
+  venue_name?: string | null;
+  venue_city?: string | null;
 }
 
 export async function getBalanceGig(quoteId: string, eventId?: string | null): Promise<Result<BalanceGigRow | null>> {
@@ -1044,7 +1073,7 @@ export async function getBalanceGig(quoteId: string, eventId?: string | null): P
   }
   if (!id) return { data: null, error: null };
   const [{ data: ev, error }, { getEventPrivate }] = await Promise.all([
-    supabase.from('events').select('id, status, currency, event_date').eq('id', id).maybeSingle(),
+    supabase.from('events').select('id, status, currency, event_date, venue_name, venue, venue_city').eq('id', id).maybeSingle(),
     import('@/lib/services/eventPrivate'),
   ]);
   if (error) return { data: null, error: asError(error) };
@@ -1053,17 +1082,23 @@ export async function getBalanceGig(quoteId: string, eventId?: string | null): P
   if (money.error) return { data: null, error: asError(money.error) };
   const priv = money.data[0]?.private ?? {};
   const num = (v: unknown) => (v == null || v === '' ? null : Number(v));
-  const e = ev as { id: string; status?: string | null; currency?: string | null; event_date?: string | null };
+  const e = ev as { id: string; status?: string | null; currency?: string | null; event_date?: string | null; venue_name?: string | null; venue?: string | null; venue_city?: string | null };
   return {
     data: {
       id: e.id,
       status: e.status ?? null,
       currency: e.currency ?? null,
       event_date: e.event_date ?? null,
+      venue_name: e.venue_name || e.venue || null,
+      venue_city: e.venue_city ?? null,
       fee: num(priv.fee ?? priv.price),
       deposit_amount: num(priv.deposit_amount),
       deposit_paid: !!priv.deposit_paid,
       payment_status: (priv.payment_status as string | null) ?? null,
+      paid_amount: readAmount(priv.paid_amount),
+      paid_later_amount: readAmount(priv.paid_later_amount),
+      kept_amount: readAmount(priv.kept_amount),
+      internal_notes: (priv.internal_notes as string | null) ?? null,
     },
     error: null,
   };
@@ -1129,6 +1164,9 @@ export interface QuoteGigSchedule {
   date: string | null;
   start: string | null;
   end: string | null;
+  status?: string | null;
+  /** The accepted page's place (2.0): absent when the summary didn't say one. */
+  place?: { venue: string | null; city: string | null };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1150,15 +1188,15 @@ export async function getQuoteGigSchedule(
   try {
     const { data, error } = await supabase
       .from('events')
-      .select('id, event_date, date, start_time, time, end_time, created_at')
+      .select('id, event_date, date, start_time, time, end_time, created_at, status')
       .eq('band_id', bandId)
       .or(conv ? `quote_id.eq.${id},id.eq.${conv}` : `quote_id.eq.${id}`);
     if (error || !Array.isArray(data) || !data.length) return null;
-    type Row = { id: string; event_date?: string | null; date?: string | null; start_time?: string | null; time?: string | null; end_time?: string | null; created_at?: string | null };
+    type Row = { id: string; event_date?: string | null; date?: string | null; start_time?: string | null; time?: string | null; end_time?: string | null; created_at?: string | null; status?: string | null };
     const rows = [...(data as Row[])].sort((a, b) =>
       Number(b.id === conv) - Number(a.id === conv) || String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')));
     const e = rows[0];
-    return { date: e.event_date || e.date || null, start: e.start_time || e.time || null, end: e.end_time || null };
+    return { date: e.event_date || e.date || null, start: e.start_time || e.time || null, end: e.end_time || null, status: e.status ?? null };
   } catch {
     return null;
   }
@@ -1182,6 +1220,20 @@ export function gigScheduleConflict(quote: Partial<Quote>, gig: QuoteGigSchedule
   );
 }
 
+/**
+ * The quote's day and times put to its gig's, only the ones that are not the same: what an admin saves to make them
+ * match. Null when they match, or when the gig is canceled (there is nothing to follow).
+ */
+export function gigSchedulePatch(quote: Partial<Quote>, gig: QuoteGigSchedule | null): Partial<Quote> | null {
+  if (!gig || isCancelledStatus(gig.status) || !gigScheduleConflict(quote, gig)) return null;
+  const apart = (day: Partial<Quote>) => gigScheduleConflict(day, gig);
+  return {
+    ...(apart({ eventDate: quote.eventDate }) ? { eventDate: gig.date!.slice(0, 10) } : {}),
+    ...(apart({ eventTimeStart: quote.eventTimeStart }) ? { eventTimeStart: gig.start!.slice(0, 5) } : {}),
+    ...(apart({ eventTimeEnd: quote.eventTimeEnd }) ? { eventTimeEnd: gig.end!.slice(0, 5) } : {}),
+  };
+}
+
 /** The error of a publish refused because the quote and its gig disagree (round 3). */
 export const GIG_MISMATCH = 'BW_GIG_MISMATCH';
 export const isGigMismatchError = (e: unknown): boolean => (e as { code?: string } | null)?.code === GIG_MISMATCH;
@@ -1199,21 +1251,26 @@ export async function getAcceptedSchedule(quoteId: string): Promise<QuoteGigSche
     const snap = (data as { accepted_snapshot?: Record<string, unknown> | null } | null)?.accepted_snapshot;
     if (error || !snap || typeof snap !== 'object') return null;
     const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-    return { date: str(snap.date), start: str(snap.start), end: str(snap.end) };
+    return {
+      date: str(snap.date), start: str(snap.start), end: str(snap.end),
+      ...(snap.venue !== undefined ? { place: { venue: isTbdVenue(str(snap.venue)) ? null : str(snap.venue), city: str(snap.city) } } : {}),
+    };
   } catch {
     return null;
   }
 }
 
-/** The quote with the accepted page's date and times (re-audit #5). */
+/** The quote with the accepted page's date and times (re-audit #5), and its place (2.0). */
 export function withAcceptedSchedule<T extends Partial<Quote>>(quote: T, accepted: QuoteGigSchedule | null): T {
   if (!accepted) return quote;
-  return { ...quote, eventDate: accepted.date ?? '', eventTimeStart: accepted.start ?? '', eventTimeEnd: accepted.end ?? undefined };
+  const at = accepted.place;
+  const moved = !!at && ((at.venue ?? '') !== (isTbdVenue(quote.venueName) ? '' : quote.venueName ?? '') || (at.city ?? '') !== (quote.venueCity ?? ''));
+  return { ...quote, ...(at && moved ? { venueName: at.venue ?? '', venueCity: at.city ?? '', venueAddress: undefined } : {}), eventDate: accepted.date ?? '', eventTimeStart: accepted.start ?? '', eventTimeEnd: accepted.end ?? undefined };
 }
 
 /**
  * A sent quote was edited: publish the new version on the client's page,
- * with its PDF, in the language the client already got. Returns the new
+ * then its PDF, in the language the client already got. Returns the new
  * version, or null when the quote has no sent link (nothing to do) or the
  * client already answered. `newRecipient`: the client changed (183), the
  * quote waits to be sent to the new one.
@@ -1233,6 +1290,23 @@ export async function republishClientQuote(
   if (unpriced >= 0) {
     return { data: null, error: new Error(`Option ${String.fromCharCode(65 + unpriced)} has no price`), previous: link.version };
   }
+  const pub = await publishClientVersion(quote, bandId, bandName, link.lang, link.token, link.version);
+  return { data: pub.data?.version ?? null, error: pub.error, previous: link.version };
+}
+
+/**
+ * The quote as it is saved, on the client's page: the summary first, then its PDF. `token` and
+ * `version`: the link as it was read (null and 0: there was none); replaced meanwhile (new
+ * client), or a newer version published since, nothing is published.
+ */
+export async function publishClientVersion(
+  quote: Quote,
+  bandId: string,
+  bandName: string,
+  lang: Locale,
+  token: string | null,
+  version: number,
+): Promise<Result<{ token: string; status: QuoteLinkStatus; version: number; revoked: boolean }>> {
   try {
     const [{ getBandPricing }, { generateQuotePdf, uploadQuotePdfForSharing }] = await Promise.all([
       import('@/lib/services/pricing'),
@@ -1241,26 +1315,26 @@ export async function republishClientQuote(
     // Re-audit #1, round 3: a quote whose gig disagrees with it is not published (266 would
     // answer "stale"): the admin makes them match first.
     const [settings, gig] = await Promise.all([getBandPricing(bandId), getQuoteGigSchedule(quote, bandId)]);
-    if (gigScheduleConflict(quote, gig)) return { data: null, error: gigMismatchError(), previous: link.version };
+    if (gigScheduleConflict(quote, gig)) return { data: null, error: gigMismatchError() };
     // The client's language (the snapshot below), maybe not the app's.
-    await loadLocale(link.lang);
-    let pdfUrl: string | null = null;
+    await loadLocale(lang);
+    // 2.0 (the quote journey, Q5): the new version leaves at once, before its PDF. The PDF takes
+    // seconds on a phone, and an app closed in between left the client on the old day for good.
+    const snapshot = buildClientQuoteSnapshot(quote, lang, settings);
+    const pub = await publishQuoteLink(quote.id, snapshot, lang, null, token, version);
+    if (!pub.data) return pub;
     try {
       const plan = await fetchBandPlan(bandId).catch(() => null);
-      const pdf = await generateQuotePdf(quote, bandName, settings, link.lang, { madeWith: madeWithMark(plan) });
-      pdfUrl = await uploadQuotePdfForSharing(bandId, quote.quoteNumber || 'DRAFT', pdf.pdfBlob, pdf.fileName);
+      const pdf = await generateQuotePdf(quote, bandName, settings, lang, { madeWith: madeWithMark(plan) });
+      const pdfUrl = await uploadQuotePdfForSharing(bandId, quote.quoteNumber || 'DRAFT', pdf.pdfBlob, pdf.fileName);
+      // The same summary, with its PDF: the same version. Another one out by now keeps its own.
+      if (pdfUrl) await publishQuoteLink(quote.id, snapshot, lang, pdfUrl, pub.data.token, pub.data.version);
     } catch (e) {
       console.warn('[quoteLinks] PDF of the new version not created:', e);
     }
-    // The link and the version read above (round 5): replaced meanwhile (new
-    // client), or a newer version published while the PDF was made, nothing
-    // is published (a late PDF never overwrites newer terms).
-    const pub = await publishQuoteLink(quote.id, buildClientQuoteSnapshot(quote, link.lang, settings), link.lang, pdfUrl, link.token, link.version);
-    return pub.error
-      ? { data: null, error: pub.error, previous: link.version }
-      : { data: pub.data?.version ?? null, error: null, previous: link.version };
+    return pub;
   } catch (e) {
-    return { data: null, error: asError(e), previous: link.version };
+    return { data: null, error: asError(e) };
   }
 }
 

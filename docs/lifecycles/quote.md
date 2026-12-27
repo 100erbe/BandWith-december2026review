@@ -38,40 +38,40 @@ stateDiagram-v2
 | State | The user sees |
 | --- | --- |
 | `home` | Home. |
-| `draft` | Q-2026-0012 "40th birthday party": Draft, "Mark as sent", and no Accepted / Declined. |
+| `draft` | Quote no. 0012 "40th birthday party": Draft, "Mark as sent" under More, and no Accepted / Declined. |
 | `sent` | Sent, "Client answered by phone or in person?" with Declined and Accepted; saved as sent. |
 | `declined` | Declined, and no Accepted / Declined buttons any more; saved as declined. |
-| `accepted` | Next steps: "Mark deposit received" and, on the gig row, "Create gig"; "Prepare contract"; saved as accepted. |
+| `accepted` | Next steps: "Create gig from quote" and, on the deposit row, "Mark deposit received"; "Prepare contract"; saved as accepted. |
 | `contractForm` | "Read it, then send it" with the title "Performance agreement · 40th birthday party". |
 | `contract` | Contracts & docs lists the new contract as a draft for 40th birthday party. |
 | `gig` | "Gig created from the quote"; the gig "40th birthday party" is open, confirmed, with Revert to quote (Options); the quote points to it. |
 | `rider` | Rider & stage of the new gig: CREATE RIDER. |
 | `revertPrompt` | "Revert to quote?" with Revert to quote and Keep the gig. |
-| `quoteAgain` | A quote again: CONFIRM AS GIG, no Revert to quote (Options); event tentative, quote back to sent. |
-| `tentativeQuote` | Jazz Club Night is a quote: CONFIRM AS GIG, no Revert to quote (Options). |
+| `quoteAgain` | A quote again: Confirm gig, no Revert to quote (Options); event tentative, quote back to sent. |
+| `tentativeQuote` | Jazz Club Night is a quote: Confirm gig, no Revert to quote (Options). |
 | `confirmed` | "Quote confirmed as Gig!" with UNDO; the event is confirmed. |
 | `undone` | UNDO: the event is a quote (tentative) again. |
-| `noRevert` | A past gig (Summer Fest Opening) or a rehearsal: no Revert to quote (Options). *(EventDetail.tsx canRevertToQuote / isPast)* |
+| `noRevert` | A past gig (Uptown Fest Opening) or a rehearsal: no Revert to quote (Options). *(EventDetail.tsx canRevertToQuote / isPast)* |
 
 ## Events
 
 | Event | The user does |
 | --- | --- |
 | `OPEN_DRAFT_QUOTE` | Home → Drafts → the quote draft → Quotes → "40th birthday party". |
-| `MARK_SENT` | Tap Mark as sent: the quote stays open, now Sent ("Marked as sent", with Undo). |
+| `MARK_SENT` | More → Mark as sent: the quote stays open, now Sent ("Marked as sent", with Undo). |
 | `CLIENT_DECLINES` | The client says no by phone: tap Declined ("Marked as declined", with Undo); the quote stays open. |
 | `CLIENT_ACCEPTS` | The client says yes by phone: tap Accepted ("Quote accepted. Next: create the gig.", with Undo); the quote stays open. |
-| `CREATE_GIG` | Tap Create gig on the gig row of Next steps. |
+| `CREATE_GIG` | Tap Create gig from quote. |
 | `PREPARE_CONTRACT` | Tap Prepare contract. |
 | `CREATE_CONTRACT` | Tap Save for later. |
 | `OPEN_RIDER` | Open Rider & stage from the gig. |
 | `REVERT` | Options → Revert to quote. |
 | `KEEP_GIG` | Tap Keep the gig. |
 | `CONFIRM_REVERT` | Tap Revert to quote. |
-| `CONFIRM_AS_GIG` | Tap CONFIRM AS GIG. |
+| `CONFIRM_AS_GIG` | Tap Confirm gig. |
 | `UNDO` | Tap UNDO on the toast. |
 | `OPEN_TENTATIVE` | Open Jazz Club Night (a tentative gig: a quote) from the calendar. |
-| `OPEN_PAST_GIG` | Open Summer Fest Opening (past) from the calendar's search. |
+| `OPEN_PAST_GIG` | Open Uptown Fest Opening (past) from the calendar's search. |
 | `OPEN_REHEARSAL` | Open Weekly rehearsal from the calendar. |
 
 ## Generated paths

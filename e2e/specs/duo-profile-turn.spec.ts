@@ -14,7 +14,7 @@ import { escapeRe } from '../support/flows';
  */
 
 const editor = (app: App) => app.page.locator('.bw-identity-detail').filter({ visible: true });
-const whoYouAre = (app: App) => app.page.getByRole('heading', { name: app.t('Who you are'), exact: true });
+const whoYouAre = (app: App) => app.page.getByRole('searchbox', { name: app.t('Find a tool or a setting') });
 
 /** The Duo changes posture, as the native shell reports it (window size + display regions). */
 async function turn(app: App, w: number, h: number, regions: DuoRegions) {
@@ -47,7 +47,7 @@ test('@duo-book closed → book → Laptop with Band members open: the hub stays
   await toLaptop(app);
 
   await expect(editor(app)).toHaveCount(0);
-  await expect(app.page.getByRole('heading', { name: app.t('Band members') }).filter({ visible: true }).first()).toBeInViewport();
+  await expect(app.page.getByRole('heading', { name: app.t('Members') }).filter({ visible: true }).first()).toBeInViewport();
   // Back walks the pages on screen, never one hidden under the editor.
   const back = app.page
     .getByRole('button', { name: new RegExp(`^(${escapeRe(app.t('Go back'))}|${escapeRe(app.t('Back'))})$`) })

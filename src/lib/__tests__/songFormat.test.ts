@@ -3,7 +3,9 @@ import {
   applyKeyFix,
   attachChords,
   availableViews,
+  hasSomethingToRead,
   canonicalSectionName,
+  checkChartKey,
   checkKey,
   chordsMissingFromChart,
   copySectionChords,
@@ -66,6 +68,13 @@ describe('chords attached to words', () => {
     expect(attachChords('[C] Paper boats on the [G] river')).toBe('[C]Paper boats on the [G]river');
     expect(attachChords('[C] [G] [Am]')).toBe('[C] [G] [Am]');
   });
+  it('a chord right after a word never glues it to the next one', () => {
+    expect(attachChords('Hold[C] the[Am][G]  rail')).toBe('Hold [C]the  [Am][G]rail');
+    expect(normalizeLyrics('Hold[C] the rail')).toBe('Hold [C]the rail');
+    expect(attachChords('(x2)[C] again')).toBe('(x2) [C]again');
+    expect(attachChords('[x2][C] again')).toBe('[x2] [C]again');
+    expect(attachChords('[C][G] Hold')).toBe('[C][G]Hold');
+  });
   it('merges a chord line over a lyric line', () => {
     expect(isBareChordLine('C        G')).toBe(true);
     expect(isBareChordLine('A lantern')).toBe(false);
@@ -122,11 +131,24 @@ describe('sections', () => {
   });
 });
 
+describe('a bracket left open', () => {
+  it('"[" typed before a chord is a line of words, not a section called "new [F"', () => {
+    expect(normalizeLyrics('[new [F]\nPaper boats')).toBe('[new [F]\nPaper boats');
+    expect(normalizeLyrics('[Bridge]\nPaper boats')).toBe('# Bridge\nPaper boats');
+  });
+});
+
 describe('checks', () => {
   it('finds chords the chart doesn’t play', () => {
     expect(chordsMissingFromChart('[C]a [Am]b [Bb]c [G7]d', CHART)).toEqual(['Bb']);
     expect(chordsMissingFromChart('[A#]a', { ...CHART, sections: [{ label: null, bars: [{ chords: ['Bb'] }] }] })).toEqual([]);
   });
+  it('seventh chords count as the notes they are', () => {
+    expect(guessKey(['A7', 'D7', 'E7', 'A7'])).toMatchObject({ pc: 9, minor: false, fit: 1 });
+    expect(checkKey('[A7]a [D7]b [E7]c [A7]d', 'A')).toBeNull();
+    expect(checkKey('[G7]a [C7]b [Dm7]c [Bb6]d [F]e', 'F')).toBeNull();
+  });
+
   it('guesses the key and proposes a transposition', () => {
     expect(guessKey(['D', 'A', 'Bm', 'G', 'D'])).toMatchObject({ pc: 2, minor: false });
     const fix = checkKey('[D]a [A]b [Bm]c [G]d [D]e', 'C');
@@ -134,6 +156,16 @@ describe('checks', () => {
     expect(applyKeyFix('[D]a [A]b [Bm]c [G]d', fix!)).toBe('[C]a [G]b [Am]c [F]d');
     expect(checkKey('[C]a [G]b [Am]c [F]d', 'C')).toBeNull();
     expect(checkKey('[Am]a [F]b [C]c [G]d [Am]e', 'Am')).toBeNull();
+  });
+  it('the chart alone in another key: how far to move it, and only if that brings it closer to the words', () => {
+    const chart = { v: 1, source: 'ireal', title: 'x', key: 'G', sections: [{ label: null, bars: ['G', 'D', 'E-', 'C'].map((c) => ({ chords: [c] })) }] } as SongChart;
+    expect(checkChartKey('[A]a [E]b [F#m]c [D]d', 'A', chart)).toEqual({ found: 'G', expected: 'A', semitones: 2 });
+    // The same chords: only the key written on the chart is odd.
+    expect(checkChartKey('[G]a [D]b [Em]c [C]d', 'A', chart)).toBeNull();
+    // Really other chords, in the same key.
+    expect(checkChartKey('[G]a [Bb]b', 'G', chart)).toBeNull();
+    expect(checkChartKey('[A]a', null, chart)).toBeNull();
+    expect(checkChartKey('[A]a', 'A', null)).toBeNull();
   });
 });
 
@@ -147,6 +179,9 @@ describe('views', () => {
   });
   it('falls back to what the song has', () => {
     expect(availableViews({ lyrics: 'Just words' })).toEqual(['lyrics']);
+    // One answer for Live, the gig's page and Home: something to read is a view to open.
+    for (const song of [{ lyrics: 'Just words' }, { chart: CHART }, { score: 'sb://song-files/b1/chart/1.pdf' }, { lyrics: ' ' }, {}])
+      expect(hasSomethingToRead(song)).toBe(availableViews(song).length > 0);
     expect(resolveView('structure', { lyrics: 'Just words' })).toBe('lyrics');
     expect(availableViews({ lyrics: '[C]words', chart: CHART })).toEqual(['lyrics', 'chords', 'structure']);
     expect(resolveView('lyrics', { chart: CHART })).toBe('chords');

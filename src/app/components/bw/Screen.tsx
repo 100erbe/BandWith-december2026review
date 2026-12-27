@@ -1,10 +1,13 @@
 import React from 'react';
+import { AboveButtonHome, AboveButtonSlot } from '@/app/components/bw/AboveButton';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, ChevronRight, Search, X } from '@/app/components/icons';
 import { cn } from '@/app/components/ui/utils';
 import { t } from '@/lib/i18n';
 import { RailHeaderActions, useRailAction, useRailBack, useRailHeaderSlot, useRailOwnsChrome, useRailSearch } from '@/lib/railActions';
+import { MARK_AT_THE_EDGE, OfflineDot, useOfflineNamed } from '@/app/components/bw/OfflineDot';
+import { SheetTitle } from '@/app/components/bw/SheetTitle';
 import { useSheetDrag } from '@/app/components/bw/useSheetDrag';
 import { useWordFit, WORD_FIT_STEPS } from '@/app/components/bw/useWordFit';
 import { useRailLayout } from '@/lib/deviceRegions';
@@ -12,6 +15,8 @@ import { useSystemBack } from '@/lib/backStack';
 import { useFocusTrap } from '@/lib/focusTrap';
 import { presets } from '@/styles/motion';
 import { useLeaveGuard, type LeaveGuardOptions } from '@/app/components/bw/LeaveGuard';
+import { useSheetTone } from '@/lib/onStage';
+import { watchSize } from '@/lib/watchSize';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Screen building blocks, 1:1 with the Figma components:
@@ -22,11 +27,13 @@ import { useLeaveGuard, type LeaveGuardOptions } from '@/app/components/bw/Leave
 
 /* ────────────────────────────── Icon Button ────────────────────────────── */
 
-export type IconButtonStyle = 'outline' | 'filled' | 'ghost' | 'event' | 'sheet';
+export type IconButtonStyle = 'outline' | 'filled' | 'accent' | 'ghost' | 'event' | 'sheet';
 
 const ICON_BTN_STYLE: Record<IconButtonStyle, string> = {
   outline: 'border-[1.5px] border-foreground text-foreground',
   filled: 'bg-surface-inverse text-surface-inverse-foreground',
+  /** The page's one main action, when it is an icon (Send). */
+  accent: 'bg-accent text-accent-foreground',
   ghost: 'text-foreground',
   event: 'border-[1.5px] border-current',
   sheet: 'border-[1.5px] border-sheet-foreground/85 text-sheet-foreground',
@@ -43,6 +50,8 @@ export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEl
   railIcon?: React.ReactNode;
   /** Unread count shown on the button in the iPhone Duo rail. */
   railBadge?: number;
+  /** The page's way back, or the last button of the top bar: with no signal and no bar it says so. */
+  offlineMark?: boolean | 'edge';
   /** Filled disc in the rail (defaults to the Filled variant). Closes never are. */
   railProminent?: boolean;
 }
@@ -56,7 +65,8 @@ const RailSlotIconButton = React.forwardRef<
   IconButtonProps & { railSlot: { pane?: boolean; base?: boolean } }
 >(({ railSlot: slot, railIcon, railBadge, railProminent, ...props }, ref) => {
   const { label, icon, variant, className, onClick, disabled } = props;
-  const run = onClick ? () => onClick({} as React.MouseEvent<HTMLButtonElement>) : undefined;
+  // The rail's button stands for this one: a menu opens beside it (with no button at all, More opened nothing on the Duo).
+  const run = onClick ? (button?: HTMLElement) => onClick({ currentTarget: button, target: button } as unknown as React.MouseEvent<HTMLButtonElement>) : undefined;
   const inRail = useRailAction(run, {
     label,
     icon: railIcon ?? icon,
@@ -82,12 +92,14 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>((
 IconButton.displayName = 'IconButton';
 
 const PlainIconButton = React.forwardRef<HTMLButtonElement, Omit<IconButtonProps, 'railIcon' | 'railBadge' | 'railProminent'>>(
-  ({ label, icon, variant = 'outline', size = 'md', className, type = 'button', ...rest }, ref) => (
+  ({ label, icon, variant = 'outline', size = 'md', className, type = 'button', offlineMark = false, ...rest }, ref) => {
+    const { name, off } = useOfflineNamed(label, !!offlineMark);
+    return (
     <button
       ref={ref}
       type={type}
-      aria-label={label}
-      title={label}
+      aria-label={name}
+      title={name}
       className={cn(
         'relative inline-flex items-center justify-center rounded-full shrink-0 transition-[transform,opacity]',
         'active:scale-[var(--press-scale,0.97)] disabled:opacity-40',
@@ -101,8 +113,10 @@ const PlainIconButton = React.forwardRef<HTMLButtonElement, Omit<IconButtonProps
       {...rest}
     >
       {icon}
+      {off && <OfflineDot className={cn(offlineMark === 'edge' && MARK_AT_THE_EDGE, variant === 'event' && 'bg-black text-white')} />}
     </button>
-  ),
+    );
+  },
 );
 PlainIconButton.displayName = 'PlainIconButton';
 
@@ -134,7 +148,7 @@ export const NavBackButton: React.FC<
 > = ({ label = t('Back'), onClick, icon, pane = false, keepTabs = false, ...rest }) => {
   const inRail = useRailBack(onClick, label, true, pane, false, keepTabs);
   if (inRail) return null;
-  return <IconButton label={label} icon={icon ?? <ArrowLeft />} onClick={onClick} {...rest} />;
+  return <IconButton label={label} icon={icon ?? <ArrowLeft />} onClick={onClick} offlineMark {...rest} />;
 };
 
 /**
@@ -189,6 +203,7 @@ export const Tag: React.FC<{ children: React.ReactNode; variant?: TagStyle; icon
   className,
 }) => (
   <span
+    data-tag=""
     className={cn(
       'inline-flex items-center gap-1 h-4 px-1.5 rounded-full bw-label-xs whitespace-nowrap shrink-0 [&_svg]:w-2.5 [&_svg]:h-2.5',
       TAG_STYLE[variant],
@@ -268,7 +283,8 @@ export interface ScreenHeaderProps {
  * The collapsing header (U1.3): `collapsed` is true once the big title has
  * gone under the pinned Back/actions row.
  */
-function useCollapsingHeader(on: boolean) {
+/** `at`: another column than before (a tablet turned): looked at again. */
+export function useCollapsingHeader(on: boolean, at?: string) {
   const rowRef = React.useRef<HTMLDivElement>(null);
   const titleRef = React.useRef<HTMLHeadingElement>(null);
   const [collapsed, setCollapsed] = React.useState(false);
@@ -277,7 +293,8 @@ function useCollapsingHeader(on: boolean) {
     const row = rowRef.current;
     const title = titleRef.current;
     if (!row || !title) return;
-    const check = () => setCollapsed(title.getBoundingClientRect().bottom <= row.getBoundingClientRect().bottom);
+    // 6: the space under the letters. A short page may stop there, with neither the big name nor the small one in sight.
+    const check = () => setCollapsed(title.getBoundingClientRect().bottom <= row.getBoundingClientRect().bottom + (title.offsetHeight ? 6 : 0));
     check();
     // The page scroller is the nearest scrolling ancestor (hubs scroll their own pane).
     let scroller: HTMLElement | Window = window;
@@ -290,27 +307,43 @@ function useCollapsingHeader(on: boolean) {
     }
     scroller.addEventListener('scroll', check, { passive: true });
     return () => scroller.removeEventListener('scroll', check);
-  }, [on]);
+  }, [on, at]);
   return { rowRef, titleRef, collapsed };
 }
 
 /**
- * A pinned header that takes most of the screen (a phone on its side with larger text) would
+ * The page's small name in the pinned row, once the big one has gone under it. Until then it is not there for
+ * anybody (`invisible`), only its place. A long one takes two lines of the row ("ROOFTOP SE…" said nothing,
+ * 12-26); with the phone's text enlarged as many as it needs, every word whole (src/styles/large-text.css,
+ * lib/wholeWords.ts).
+ */
+export const HeadName: React.FC<{ shown: boolean; children: React.ReactNode }> = ({ shown, children }) => (
+  <span
+    aria-hidden
+    className={cn(
+      'bw-head-name bw-whole-words flex-1 min-w-0 line-clamp-2 [overflow-wrap:anywhere] bw-h3 transition-[opacity,visibility] duration-150',
+      shown ? 'opacity-100' : 'opacity-0 invisible',
+    )}
+  >
+    {children}
+  </span>
+);
+
+/**
+ * A pinned header that takes more than half the screen (a phone on its side with larger text) would
  * leave the page no room: then it scrolls away with the page.
  */
-function useRoomToPin(on: boolean) {
+export function useRoomToPin(on: boolean) {
   const headerRef = React.useRef<HTMLElement>(null);
   const [room, setRoom] = React.useState(true);
   React.useLayoutEffect(() => {
     const header = headerRef.current;
-    if (!on || !header || typeof ResizeObserver === 'undefined') return;
-    const check = () => setRoom(header.offsetHeight <= window.innerHeight * 0.6);
-    check();
-    const seen = new ResizeObserver(check);
-    seen.observe(header);
+    if (!on || !header) return;
+    const check = () => setRoom(header.offsetHeight <= window.innerHeight * 0.5);
+    const stop = watchSize(header, check);
     window.addEventListener('resize', check);
     return () => {
-      seen.disconnect();
+      stop();
       window.removeEventListener('resize', check);
     };
   }, [on]);
@@ -320,14 +353,15 @@ function useRoomToPin(on: boolean) {
 /**
  * A hyphenated word in a title ("year-end", "sound-check") stays whole: the
  * browser would otherwise break after the hyphen on a narrow screen and leave
- * "END" alone on the next line. Other words still wrap. Only plain-string
+ * "END" alone on the next line. Other words still wrap. A word wider than the
+ * whole line (large text) breaks: nothing runs off the screen. Only plain-string
  * titles are touched; a node is the caller's own markup.
  */
 export const keepHyphenatedWhole = (title: React.ReactNode): React.ReactNode => {
   if (typeof title !== 'string' || !/\p{L}-\p{L}/u.test(title)) return title;
   return title.split(/(\S*\p{L}-\p{L}\S*)/u).map((part, i) =>
     i % 2 === 1 ? (
-      <span key={i} className="whitespace-nowrap">
+      <span key={i} className="inline-block max-w-full">
         {part}
       </span>
     ) : (
@@ -382,22 +416,16 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
     style={collapse ? undefined : { paddingTop: 'calc(var(--safe-top) + 8px)' }}
   >
     {hasRow && (
+      // Collapsing, the row is a child of the page's own column: a long list squeezed it, and Back lay over the
+      // band's name (12-26).
       <div
         ref={rowRef}
-        className={cn('flex items-center gap-3 min-h-11', collapse && 'sticky top-0 z-30 px-4 pb-2 bg-background')}
+        className={cn('bw-head-row flex items-center gap-3 min-h-11', collapse && cn('shrink-0 sticky top-0 z-30 px-4 pb-2 bg-background', className))}
         style={collapse ? { paddingTop: 'calc(var(--safe-top) + 8px)' } : undefined}
       >
-        {showBack && <IconButton label={backLabel} icon={<ArrowLeft />} onClick={onBack} />}
+        {showBack && <IconButton label={backLabel} icon={<ArrowLeft />} onClick={onBack} offlineMark />}
         {collapse ? (
-          <span
-            aria-hidden
-            className={cn(
-              'flex-1 min-w-0 truncate bw-h3 transition-opacity duration-150',
-              collapsed ? 'opacity-100' : 'opacity-0',
-            )}
-          >
-            {collapseTitle}
-          </span>
+          <HeadName shown={collapsed}>{collapseTitle}</HeadName>
         ) : (
           <div className="flex-1" />
         )}
@@ -406,7 +434,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
     )}
     {actions && railOwns && <RailHeaderActions pane={pane}>{actions}</RailHeaderActions>}
     {(overline || title) && (
-      <div className={cn('flex flex-col gap-1 min-w-0', collapse && 'px-4 pt-1')}>
+      <div className={cn('bw-head-titles flex flex-col gap-1 min-w-0', collapse && cn('shrink-0 px-4 pt-1', className))}>
         {overline && <p className="bw-label-sm text-muted-foreground">{overline}</p>}
         {title && (
           <h1
@@ -430,6 +458,11 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
   );
 };
 
+/** A `bw-fold-form`'s one column. As a laptop its two halves are the scroller's own children; elsewhere head and rows
+ *  share a box, so the head's Back (`collapseTitle`) stays all the way down. */
+export const FoldColumn: React.FC<{ split: boolean; children: React.ReactNode }> = ({ split, children }) =>
+  split ? <>{children}</> : <div className="max-w-2xl mx-auto w-full">{children}</div>;
+
 /* ───────────────────────────── Search field ───────────────────────────── */
 
 export interface SearchFieldProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange'> {
@@ -443,10 +476,15 @@ export interface SearchFieldProps extends Omit<React.InputHTMLAttributes<HTMLInp
    */
   inline?: boolean;
   inputRef?: React.Ref<HTMLInputElement>;
+  /** Said instead of the placeholder where that would be cut (a long language, large text): a hint can't go on two lines. */
+  shortHint?: string;
 }
 
 /** Figma "Input" used as a search: 52pt white pill, search icon, Body/LG. */
-export const SearchField: React.FC<SearchFieldProps> = ({ value, onChange, label = t('Search'), placeholder, className, inline = false, inputRef, ...rest }) => {
+export const SearchField: React.FC<SearchFieldProps> = ({ value, onChange, label = t('Search'), placeholder, className, inline = false, inputRef, shortHint, ...rest }) => {
+  const pillRef = React.useRef<HTMLLabelElement>(null);
+  const wordsRef = React.useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = React.useState(false);
   // iPhone Duo: the search moves into the side rail (Figma "Duo/Rail Search Field").
   const inRail = useRailSearch(inline ? null : {
     label,
@@ -456,24 +494,41 @@ export const SearchField: React.FC<SearchFieldProps> = ({ value, onChange, label
     autoFocus: !!rest.autoFocus,
     onKeyDown: rest.onKeyDown,
   });
-  if (inRail && !inline) return null;
+  const away = inRail && !inline;
+  // The hint's own words, out of sight, against the room they have: both change with the pane and with the phone's text.
+  React.useLayoutEffect(
+    () => {
+      if (!shortHint || away) return;
+      const words = wordsRef.current;
+      const field = pillRef.current?.querySelector('input');
+      return words && field ? watchSize([field, words], () => setCut(words.offsetWidth > field.clientWidth)) : undefined;
+    },
+    [shortHint, placeholder, away],
+  );
+  if (away) return null;
   return (
   <label
+    ref={pillRef}
     className={cn(
-      'flex items-center gap-3 h-[52px] px-4 rounded-full bg-field border border-border text-foreground',
+      'relative flex items-center gap-3 h-[52px] px-4 rounded-full bg-field border border-border text-foreground',
       'focus-within:border-2 focus-within:border-foreground transition-[border-color]',
       className,
     )}
   >
     <span className="sr-only">{label}</span>
     <Search className="w-5 h-5 shrink-0" aria-hidden />
+    {shortHint && (
+      <span aria-hidden className="absolute inset-0 overflow-hidden invisible pointer-events-none">
+        <span ref={wordsRef} className="absolute left-0 top-0 whitespace-nowrap bw-body-lg">{placeholder}</span>
+      </span>
+    )}
     <input
       ref={inputRef}
       type="search"
       enterKeyHint="search"
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
+      placeholder={cut && shortHint ? shortHint : placeholder}
       className="flex-1 min-w-0 bg-transparent outline-none bw-body-lg placeholder:text-muted-foreground/60 [&::-webkit-search-cancel-button]:hidden"
       {...rest}
     />
@@ -539,18 +594,22 @@ export interface BwSheetProps {
   onClose: () => void;
   title: React.ReactNode;
   overline?: React.ReactNode;
-  /** Dark (default, Figma Sheet Header Style=Dark) or Light. */
+  /** Left out, the sheet is as light or dark as the page it opens from, and black in Live. `dark`: always black. */
   tone?: 'dark' | 'light';
   /** Pinned bottom area (primary action). */
   footer?: React.ReactNode;
   children?: React.ReactNode;
   closeLabel?: string;
+  /** Ids of what is read out with the title when it opens (a question's consequences). */
+  describedBy?: string;
   zIndex?: number;
   /**
    * iPhone Duo open: the sheet belongs to the leading page instead of the
    * trailing one (Figma "Open · Home / Switch band | Band / Create band").
    */
   leading?: boolean;
+  /** The Duo as a laptop: a tap on the upright half closes it too, and does nothing else (a list of options). */
+  closesAnywhere?: boolean;
   /**
    * Render on <body> (default). iOS WebKit clips a fixed layer to any
    * scrolling ancestor: a sheet declared inside a list-column hub (Members,
@@ -590,19 +649,22 @@ export interface BwSheetProps {
 
 /**
  * Bottom sheet with the Figma "Sheet Header" (grabber, overline, H1 title,
- * Outline SM close). Dark tone uses bg/sheet; content inherits the sheet colours.
+ * Outline SM close). What is inside uses the page's own colors (bg-card, text-muted-foreground…): on a
+ * black sheet they are the dark theme's by themselves.
  */
 export const BwSheet: React.FC<BwSheetProps> = ({
   open,
   onClose: close,
   title,
   overline,
-  tone = 'dark',
+  tone,
   footer,
   children,
   closeLabel = t('Close'),
+  describedBy,
   zIndex: ownZ = 90,
   leading = false,
+  closesAnywhere = false,
   portal = true,
   picker = false,
   navAnchor = false,
@@ -612,7 +674,9 @@ export const BwSheet: React.FC<BwSheetProps> = ({
   appear = true,
 }) => {
   const titleId = React.useId();
-  const dark = tone === 'dark';
+  const live = useSheetTone();
+  const [onDark, setOnDark] = React.useState(false);
+  const dark = (tone ?? (onDark ? 'dark' : live)) === 'dark';
   // On <body> the sheet no longer sits inside the stacking context of the
   // layer that opened it (a hub at z 70, a detail at z 120…): an anchor left
   // in place reads that layer's z-index so the scrim and the sheet stay above
@@ -621,6 +685,9 @@ export const BwSheet: React.FC<BwSheetProps> = ({
   const [hostZ, setHostZ] = React.useState(0);
   React.useLayoutEffect(() => {
     if (!open || !portal) return;
+    // Opened from something always dark (not from the dark theme, which is on <html>).
+    const around = anchorRef.current?.closest('.dark');
+    setOnDark(!!around && around !== document.documentElement);
     let z = 0;
     for (let el = anchorRef.current?.parentElement ?? null; el && el !== document.body; el = el.parentElement) {
       const v = Number.parseInt(getComputedStyle(el).zIndex, 10);
@@ -673,7 +740,7 @@ export const BwSheet: React.FC<BwSheetProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className={cn('bw-rail-sheet fixed inset-0 bg-black/60', leading && 'bw-leading-sheet')}
+            className={cn('bw-rail-sheet fixed inset-0 bg-black/60', leading && 'bw-leading-sheet', closesAnywhere && 'bw-scrim-whole')}
             style={{ zIndex: zIndex - 1 }}
             onClick={onClose}
           />
@@ -683,6 +750,7 @@ export const BwSheet: React.FC<BwSheetProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
+            aria-describedby={describedBy}
             tabIndex={-1}
             initial={enter}
             animate={card ? { opacity: 1, y: 0, scale: 1 } : { y: 0 }}
@@ -693,29 +761,31 @@ export const BwSheet: React.FC<BwSheetProps> = ({
               leading && 'bw-leading-sheet',
               picker && 'bw-picker',
               navAnchor && 'bw-nav-popover',
-              dark ? 'bg-sheet text-sheet-foreground' : 'bg-background text-foreground',
+              dark ? 'dark bg-sheet text-sheet-foreground' : 'bw-sheet-page bg-background text-foreground',
               className,
             )}
             data-state="open"
             style={{ zIndex }}
             {...drag.sheet}
           >
-            <div className="shrink-0 px-5 pt-3 pb-2 flex flex-col gap-3" {...drag.handle}>
+            <AboveButtonHome>
+            <div className={cn('shrink-0 px-5 pb-2 flex flex-col gap-3', card && !navAnchor ? 'pt-5' : 'pt-3')} {...drag.handle}>
               {!card && (
-                <span className={cn('mx-auto w-10 h-[5px] rounded-full', dark ? 'bg-sheet-foreground/85' : 'bg-muted-foreground/55')} />
+                <span className={cn('mx-auto w-10 h-[5px] rounded-full', dark ? 'bg-foreground/85' : 'bg-muted-foreground/55')} />
               )}
               <div className="flex items-start gap-3">
                 <div className="flex-1 min-w-0 flex flex-col gap-1">
-                  {overline && <p className={cn('bw-label-sm', dark ? 'text-sheet-foreground/85' : 'text-muted-foreground')}>{overline}</p>}
-                  <h2 id={titleId} className="bw-h1 [overflow-wrap:anywhere]">{keepHyphenatedWhole(title)}</h2>
+                  {overline && <p className="bw-label-sm text-muted-foreground">{overline}</p>}
+                  <SheetTitle id={titleId}>{keepHyphenatedWhole(title)}</SheetTitle>
                 </div>
                 {headerAction}
-                <IconButton label={closeLabel} icon={<X />} size="sm" variant={dark ? 'sheet' : 'outline'} onClick={onClose} />
+                <IconButton label={closeLabel} icon={<X />} size="sm" onClick={onClose} />
               </div>
             </div>
             {/* A tab stop, so a long list without buttons scrolls by keyboard too. */}
             <div className="flex-1 overflow-y-auto px-5 pt-3 pb-4" tabIndex={0}>
               {children}
+              <AboveButtonSlot />
             </div>
             {footer && (
               <div className="shrink-0 px-5 pt-2" style={{ paddingBottom: 'calc(var(--safe-bottom) + 16px)' }}>
@@ -723,6 +793,7 @@ export const BwSheet: React.FC<BwSheetProps> = ({
               </div>
             )}
             {!footer && <div style={{ height: 'var(--safe-bottom)' }} />}
+            </AboveButtonHome>
           </motion.div>
         </>
       )}

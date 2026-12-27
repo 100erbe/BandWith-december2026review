@@ -7,12 +7,18 @@
 // after the answer, the page shows what changed and asks "Still OK?".
 // With ?stop=<token> instead: the sub's "Stop these emails" page (292).
 
+import './styles/accidentals.css';
+import { accidentalNodes } from './lib/accidentalNodes';
+import { formatClock } from './lib/clockFormat';
 import { deputyCalendarUrl, googleCalendarUrl } from './lib/deputyCalendar';
 import { addressWithoutCity } from './lib/eventAddress';
 import { APP_URL as WEB_APP_URL } from './lib/appUrl';
 import { instrumentKeys } from './lib/instruments';
-import { iconNode } from './app/components/icons/glyphs';
+import './styles/geist-mono.css';
+import { iconNode, type GlyphName } from './app/components/icons/glyphs';
+import { playedKey } from './deputy/playedKey';
 import { DEPUTY_STRINGS, closedCopy, fill, pickDeputyLang, repeatsText, roleLabel, type DeputyStrings, type Repeats } from './deputy/strings';
+import { pageLargeText } from './lib/pageLargeText';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
@@ -79,6 +85,8 @@ interface SetlistSong {
   title: string;
   artist: string | null;
   key: string | null;
+  /** 337: the song's own key, sent only where the setlist keeps another. */
+  own_key?: string | null;
   bpm: number | null;
   set: number | null;
 }
@@ -108,13 +116,15 @@ function h<K extends keyof HTMLElementTagNameMap>(
   for (const c of children) if (c) el.append(c);
   return el;
 }
-const arrow = () => iconNode('arrowUpRight', { className: 'arrow' });
+/** A button's icon, before its word, as in the app. */
+const ico = (name: GlyphName) => iconNode(name, { size: 20 });
 
 // ---------------------------------------------------------------- formatting
 
 /** A gig's show; a rehearsal has only its time. */
 const timeLabel = (v: Pick<View, 'event_type'>) => (v.event_type === 'rehearsal' ? S.rhTime : S.show);
-const hhmm = (v?: string | null) => (v ? v.slice(0, 5) : '');
+/** "7 PM" in English, "19:00" in the other languages, as the client's page and the app. */
+const hhmm = (v?: string | null) => formatClock(v?.slice(0, 5), lang === 'en');
 const longDate = (v?: string | null) => {
   if (!v) return '';
   const [y, m, d] = v.split('-').map(Number);
@@ -173,8 +183,8 @@ async function answer(a: Answer) {
 
 // ---------------------------------------------------------------- views
 
-function simpleCard(kicker: string, title: string, body: string, ink = true) {
-  return h('section', { class: `card ${ink ? 'ink' : 'lime'}` }, h('div', { class: 'kicker' }, kicker), h('h1', {}, title), h('p', {}, body));
+function simpleCard(kicker: string, title: string, body: string) {
+  return h('section', { class: 'card ink' }, h('div', { class: 'kicker' }, kicker), title ? h('h1', {}, title) : null, h('p', {}, body));
 }
 
 // The calendar links use the request's read-only keys (182), never the reply
@@ -210,7 +220,8 @@ function gigCard(v: View) {
   const rehearsal = v.event_type === 'rehearsal';
   return h(
     'section',
-    { class: 'card lime' },
+    // Black, as the client's quote and contract: lime is the answer's button.
+    { class: 'card ink' },
     h('div', { class: 'kicker' }, `BandWith · ${rehearsal ? S.rhKicker : S.kicker}`),
     h('h1', {}, rehearsal ? (v.status === 'pending' ? S.rhTitle : v.event_title || S.rhKicker) : v.event_title || v.band_name),
     rehearsal && v.for_title ? h('p', { class: 'mute' }, fill(S.rhFor, { gig: v.for_title })) : null,
@@ -254,8 +265,8 @@ function changesCard(v: View) {
     h(
       'div',
       { class: 'stack' },
-      h('button', { class: 'btn lime', type: 'button', disabled: busy, onclick: () => answer(same) }, S.stillOk, arrow()),
-      h('button', { class: 'btn light', type: 'button', disabled: busy, onclick: () => answer('unavailable') }, S.cantNow, arrow()),
+      h('button', { class: 'btn lime', type: 'button', disabled: busy, onclick: () => answer(same) }, ico('check'), S.stillOk),
+      h('button', { class: 'btn light', type: 'button', disabled: busy, onclick: () => answer('unavailable') }, ico('x'), S.cantNow),
     ),
   );
 }
@@ -269,13 +280,16 @@ function noteField(v: View) {
   );
 }
 
+/** Not sure yet has none: it is neither the yes nor the no. */
+const ANSWER_ICON: Partial<Record<Answer, GlyphName>> = { available: 'check', unavailable: 'x' };
+
 function answerButtons(options: Answer[], primary: Answer | null) {
   const text: Record<Answer, string> = { available: S.yes, maybe: S.maybe, unavailable: S.no };
   return h(
     'div',
     { class: 'stack' },
     ...options.map((a) =>
-      h('button', { class: `btn ${a === primary ? '' : 'light'}`, type: 'button', disabled: busy, onclick: () => answer(a) }, text[a], arrow()),
+      h('button', { class: `btn ${a === primary ? 'lime' : 'light'}`, type: 'button', disabled: busy, onclick: () => answer(a) }, ANSWER_ICON[a] ? ico(ANSWER_ICON[a]) : null, text[a]),
     ),
   );
 }
@@ -287,7 +301,7 @@ function rehearsalAnswerCard(v: View) {
       'div',
       { class: 'stack' },
       ...options.map((a) =>
-        h('button', { class: `btn ${a === primary ? '' : 'light'}`, type: 'button', disabled: busy, onclick: () => answer(a) }, a === 'available' ? S.rhYes : S.rhNo, arrow()),
+        h('button', { class: `btn ${a === primary ? 'lime' : 'light'}`, type: 'button', disabled: busy, onclick: () => answer(a) }, ico(a === 'available' ? 'check' : 'x'), a === 'available' ? S.yes : S.no),
       ),
     );
   if (v.status === 'pending') {
@@ -337,7 +351,7 @@ function pollCard(p: Poll) {
     list,
     sent
       ? h('p', { class: 'mute', role: 'status' }, S.pollSent)
-      : h('button', { class: 'btn', type: 'button', disabled: busy, onclick: () => void sendPoll(p) }, S.pollSend, arrow()),
+      : h('button', { class: 'btn', type: 'button', disabled: busy, onclick: () => void sendPoll(p) }, ico('send'), S.pollSend),
   );
 }
 
@@ -382,7 +396,7 @@ function answerCard(v: View) {
   return card;
 }
 
-/** The booked sub's setlist (253, audit 12-15 D-16): titles, artist, key, BPM. */
+/** The booked sub's setlist (253, audit 12-15 D-16): titles, artist, key (and how far it is from the song's own, 337), BPM. */
 function setlistCard(songs: SetlistSong[], title: string) {
   const sets = new Set(songs.map((x) => x.set ?? 1));
   const list = h('ol', { class: 'setlist' });
@@ -393,16 +407,32 @@ function setlistCard(songs: SetlistSong[], title: string) {
       current = n;
       list.append(h('li', { class: 'kicker set' }, fill(S.setNumber, { n: String(n) })));
     }
-    const meta = [song.artist, song.key, song.bpm ? `${song.bpm} BPM` : null].filter(Boolean).join(' · ');
-    list.append(h('li', {}, h('strong', {}, song.title), meta ? h('span', { class: 'mute' }, meta) : null));
+    // The order of every list of songs: title, artist, then the key with its tempo.
+    const key = playedKey(song, S);
+    const bpm = song.bpm ? `${song.bpm} BPM` : '';
+    list.append(
+      h('li', {},
+        h('strong', {}, song.title),
+        song.artist ? h('span', { class: 'mute' }, song.artist) : null,
+        key || bpm
+          ? h('span', { class: 'mute' },
+              key?.by
+                ? h('span', { class: 'moved' }, h('span', { 'aria-hidden': 'true' }, ...accidentalNodes(key.key), h('small', {}, ` ${key.by}`)), h('span', { class: 'said' }, key.spoken!))
+                : key ? h('span', {}, ...accidentalNodes(key.key)) : null,
+              key && bpm ? ' · ' : '', bpm)
+          : null),
+    );
   }
   return h('section', { class: 'card' }, h('h2', {}, title), list);
 }
 
 /** The band's notes for the gig (b8 12-20 #280): what to wear, where to park. */
 function notesCard(notes: string) {
-  return h('section', { class: 'card' }, h('h2', {}, S.notesTitle), h('p', { class: 'notes' }, notes));
+  return h('section', { class: 'card' }, h('h2', {}, S.notesTitle), h('p', { class: 'notes' }, ...accidentalNodes(notes)));
 }
+
+/** The band changed the gig and waits for the answer: that is the page's main action. */
+const changing = (v: View) => v.changes.length > 0 && (v.status === 'available' || v.status === 'maybe');
 
 function calendarCard(v: View) {
   const sub = feedUrl(v, false);
@@ -421,15 +451,15 @@ function calendarCard(v: View) {
     h(
       'div',
       { class: 'stack' },
-      file ? h('a', { class: 'btn', href: file }, S.calApple, arrow()) : null,
+      file ? h('a', { class: 'btn light', href: file }, ico('calendar'), S.calApple) : null,
       // A one-date Google entry would miss the other dates: the subscription has them.
-      v.repeats ? null : h('a', { class: 'btn light', href: googleCalendarUrl(gig, { loadIn: S.loadIn, soundcheck: S.soundcheck, show: timeLabel(v), role: S.role }), target: '_blank', rel: 'noopener' }, S.calGoogle, arrow()),
-      webcal ? h('a', { class: 'btn lime', href: webcal }, S.calSubscribe, arrow()) : null,
+      v.repeats ? null : h('a', { class: 'btn light', href: googleCalendarUrl(gig, { loadIn: S.loadIn, soundcheck: S.soundcheck, show: timeLabel(v), role: S.role }), target: '_blank', rel: 'noopener' }, ico('calendar'), S.calGoogle),
+      webcal ? h('a', { class: `btn ${changing(v) ? 'light' : 'lime'}`, href: webcal }, ico('calendar'), S.calSubscribe) : null,
     ),
     webcal
       ? h(
           'p',
-          { class: 'mute', style: 'font-size:14px;line-height:20px' },
+          { class: 'mute small' },
           fill(S.calSubscribeNote, vars(v)),
           ' ',
           h('a', { href: `https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}`, target: '_blank', rel: 'noopener', style: 'color:inherit' }, S.calSubscribeGoogle),
@@ -445,7 +475,7 @@ function appCard(v: View) {
     h('h2', {}, fill(S.appTitle, vars(v))),
     h('p', {}, fill(S.appBody, vars(v))),
     // The app links this account to the band's deputy entry (bw_deputy_claim, 086).
-    h('div', { class: 'stack' }, h('a', { class: 'btn lime', href: `${APP_URL}?deputy=${token}`, target: '_blank', rel: 'noopener' }, S.appCta, arrow())),
+    h('div', { class: 'stack' }, h('a', { class: 'btn light', href: `${APP_URL}?deputy=${token}`, target: '_blank', rel: 'noopener' }, ico('arrowUpRight'), S.appCta)),
   );
 }
 
@@ -453,7 +483,7 @@ function render() {
   app.replaceChildren();
   if (offline) {
     const card = simpleCard('BandWith', S.offlineTitle, S.offlineBody);
-    card.append(h('div', { class: 'stack' }, h('button', { class: 'btn light', type: 'button', onclick: () => void load() }, S.retry, arrow())));
+    card.append(h('div', { class: 'stack' }, h('button', { class: 'btn lime', type: 'button', onclick: () => void load() }, ico('rotateCw'), S.retry)));
     app.append(card);
     return;
   }
@@ -472,7 +502,7 @@ function render() {
     app.append(simpleCard(`BandWith · ${v.band_name}`, t, fill(b, vars(v))));
     return;
   }
-  if (v.changes.length && (v.status === 'available' || v.status === 'maybe')) app.append(changesCard(v));
+  if (changing(v)) app.append(changesCard(v));
   app.append(gigCard(v), answerCard(v));
   if ((v.status === 'available' || v.status === 'maybe') && v.notes?.trim()) app.append(notesCard(v.notes.trim()));
   if (rehearsal ? !!v.setlist?.length : v.status === 'available' && !!v.setlist?.length) app.append(setlistCard(v.setlist!, rehearsal ? S.songsTitle : S.setlistTitle));
@@ -514,12 +544,12 @@ function renderStop(state: StopState | null, error = false, waiting = false) {
   const card = h('section', { class: 'card' }, h('div', { class: 'kicker' }, 'BandWith'));
   if (!state) {
     card.append(
-      h('h2', { style: 'margin-top:12px' }, S.offlineTitle),
+      h('h2', {}, S.offlineTitle),
       h('p', {}, S.offlineBody),
-      h('div', { class: 'stack' }, h('button', { class: 'btn light', type: 'button', onclick: () => void loadStop() }, S.retry, arrow())),
+      h('div', { class: 'stack' }, h('button', { class: 'btn lime', type: 'button', onclick: () => void loadStop() }, ico('rotateCw'), S.retry)),
     );
   } else if (!state.found) {
-    card.append(h('h2', { style: 'margin-top:12px' }, S.stopTitle), h('p', {}, S.stopInvalid));
+    card.append(h('h2', {}, S.stopTitle), h('p', {}, S.stopInvalid));
   } else {
     const press = async () => {
       renderStop(state, false, true);
@@ -531,12 +561,12 @@ function renderStop(state: StopState | null, error = false, waiting = false) {
       app.querySelector<HTMLElement>('[data-focus]')?.focus();
     };
     card.append(
-      h('h2', { style: 'margin-top:12px', 'data-focus': true, tabindex: '-1' }, S.stopTitle),
+      h('h2', { 'data-focus': true, tabindex: '-1' }, S.stopTitle),
       h('p', {}, state.stopped ? S.stopOffBody : S.stopOnBody),
       h(
         'div',
         { class: 'stack' },
-        h('button', { class: `btn ${state.stopped ? 'light' : ''}`, type: 'button', disabled: waiting, onclick: () => void press() }, state.stopped ? S.stopResume : S.stopButton, arrow()),
+        h('button', { class: `btn ${state.stopped ? 'light' : 'lime'}`, type: 'button', disabled: waiting, onclick: () => void press() }, ico(state.stopped ? 'bell' : 'bellOff'), state.stopped ? S.stopResume : S.stopButton),
       ),
     );
     if (error) card.append(h('p', { class: 'mute', role: 'alert' }, S.error));
@@ -546,7 +576,7 @@ function renderStop(state: StopState | null, error = false, waiting = false) {
 
 async function loadStop() {
   document.title = 'BandWith';
-  app.replaceChildren(simpleCard('BandWith', S.loading, '', false));
+  app.replaceChildren(simpleCard('BandWith', '', S.loading));
   try {
     renderStop(await stopRpc());
   } catch {
@@ -566,9 +596,23 @@ function demoSeries(): View {
   } as View;
 }
 
+/** Dev and e2e only (/deputy.html?t=demo&state=booked): a gig said yes to, with its setlist. */
+function demoBooked(): View {
+  return {
+    ...demoSeries(), status: 'available', fee: 180, event_title: 'Rooftop Session', event_type: 'gig', end_time: '23:00:00', load_in_time: '17:00:00', soundcheck_time: '18:00:00',
+    venue_name: 'Harbor Hall', venue_city: 'Brooklyn', for_title: null, repeats: undefined, new_date: false, notes: 'All black. The opener is in E♭ tonight.',
+    setlist: [
+      { title: 'Paper Boats', artist: 'June Calloway', key: 'Eb', bpm: 96, set: 1 },
+      { title: 'Harbor Lights', artist: 'Nora Whitfield', key: 'F#m', bpm: 88, set: 1 },
+      { title: 'Lantern Street', artist: 'Marlowe & Pine', key: 'Bbm', bpm: 104, set: 2 },
+      { title: 'Late Bus Home', artist: null, key: 'G', bpm: null, set: 2 },
+    ],
+  } as View;
+}
+
 async function load() {
   if (import.meta.env.DEV && token === 'demo') {
-    view = demoSeries();
+    view = params.get('state') === 'booked' ? demoBooked() : demoSeries();
     document.title = `${view.event_title} · ${view.band_name}`;
     render();
     return;
@@ -577,7 +621,7 @@ async function load() {
     render();
     return;
   }
-  app.replaceChildren(simpleCard('BandWith', S.loading, '', false));
+  app.replaceChildren(simpleCard('BandWith', '', S.loading));
   offline = false;
   try {
     const [v, extras] = await Promise.all([
@@ -604,4 +648,5 @@ async function load() {
   render();
 }
 
+pageLargeText();
 void (stopToken === null ? load() : loadStop());

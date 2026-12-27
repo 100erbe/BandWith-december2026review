@@ -8,6 +8,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { BwSheet, IconButton } from '@/app/components/bw/Screen';
+import { SkeletonRows } from '@/app/components/ui/EmptyState';
 import { ArrowLeft, ArrowRight, Plus, X } from '@/app/components/icons';
 import { PillButton, Selector } from '@/app/components/bw/Form';
 import { EventMark } from '@/app/components/bw';
@@ -47,7 +48,11 @@ export interface WhoIsFreeSheetProps {
 
 const day = (ymd: string) => new Date(`${ymd}T12:00:00`);
 
-const cellLabel: Record<FreeCell, () => string> = {
+/** 'maybe': free as far as the band sees, on a day someone has something else (the server counts it, never who). */
+type ShownCell = FreeCell | 'maybe';
+
+const cellLabel: Record<ShownCell, () => string> = {
+  maybe: () => t('Maybe free'),
   // The free day, not the price ("Libero", not "Gratis"; audit 12-17 05 #9).
   free: () => t('Free', { context: 'day' }),
   busy: () => t('Busy'),
@@ -55,7 +60,7 @@ const cellLabel: Record<FreeCell, () => string> = {
   rehearsal: () => t('Rehearsal'),
 };
 
-const Cell: React.FC<{ kind: FreeCell }> = ({ kind }) => {
+const Cell: React.FC<{ kind: ShownCell }> = ({ kind }) => {
   if (kind === 'gig' || kind === 'rehearsal') return <EventMark kind={kind} size={20} />;
   if (kind === 'busy') {
     return (
@@ -67,7 +72,7 @@ const Cell: React.FC<{ kind: FreeCell }> = ({ kind }) => {
       </span>
     );
   }
-  return <span className="w-2.5 h-2.5 rounded-full bg-sheet-foreground" aria-hidden="true" />;
+  return <span className={cn('w-2.5 h-2.5 rounded-full', kind === 'maybe' ? 'text-sheet-foreground/80 shadow-[inset_0_0_0_1.5px_currentColor]' : 'bg-sheet-foreground')} data-cell={kind} aria-hidden="true" />;
 };
 
 export const WhoIsFreeSheet: React.FC<WhoIsFreeSheetProps> = ({ open, onClose, bandId, bandName, members, events, startDay, today, currentUserId, bandChoices, onPickBand, onCreate }) => {
@@ -115,6 +120,10 @@ export const WhoIsFreeSheet: React.FC<WhoIsFreeSheetProps> = ({ open, onClose, b
   // fallback while they load or offline.
   const serverFree = useBandFreeDays({ bandId, from: days[0], to: days[6], enabled: open });
   const totals = useMemo(() => freeTotals(days, grid.free, members.length, serverFree), [days, grid.free, members.length, serverFree]);
+  // Fewer free than the grid's cells: someone has another band's date or a gig of their own. Who stays
+  // theirs, so on that day no cell says "Free" of anyone in particular (five dots and "3/5" didn't add up).
+  const elsewhere = useMemo(() => totals.map((n, i) => Math.max(0, (grid.free[i] ?? 0) - n.free)), [totals, grid.free]);
+  const shown = (c: FreeCell, i: number): ShownCell => (c === 'free' && elsewhere[i] > 0 ? 'maybe' : c);
   // You first, then by first name.
   const order = useMemo(
     () =>
@@ -150,7 +159,7 @@ export const WhoIsFreeSheet: React.FC<WhoIsFreeSheetProps> = ({ open, onClose, b
             }}
           />
         ) : !loaded ? (
-          <p className="bw-body-sm text-sheet-foreground/70" role="status">{t('Loading…')}</p>
+          <SkeletonRows look="plain" lead="circle" />
         ) : (
           <>
             <div className="overflow-x-auto -mx-1 px-1">
@@ -210,9 +219,9 @@ export const WhoIsFreeSheet: React.FC<WhoIsFreeSheetProps> = ({ open, onClose, b
                           <span className="sr-only">{name}</span>
                         </th>
                         {row.cells.map((c, i) => (
-                          <td key={days[i]} className="py-1.5 text-center align-middle" aria-label={`${name}, ${dateName(day(days[i]), { weekday: 'short', month: 'short', day: 'numeric' })}: ${cellLabel[c]()}`}>
+                          <td key={days[i]} className="py-1.5 text-center align-middle" aria-label={`${name}, ${dateName(day(days[i]), { weekday: 'short', month: 'short', day: 'numeric' })}: ${cellLabel[shown(c, i)]()}`}>
                             <span className="inline-flex items-center justify-center w-full h-9">
-                              <Cell kind={c} />
+                              <Cell kind={shown(c, i)} />
                             </span>
                           </td>
                         ))}
@@ -230,7 +239,8 @@ export const WhoIsFreeSheet: React.FC<WhoIsFreeSheetProps> = ({ open, onClose, b
                           tabIndex={-1}
                           aria-hidden="true"
                           onClick={() => setPicked((p) => (p === days[i] ? null : days[i]))}
-                          className="w-full cursor-pointer"
+                          // 44 px to touch, up over the last row, which is only to read.
+                          className="relative w-full cursor-pointer after:absolute after:inset-x-0 after:-top-[29px] after:bottom-0 after:content-['']"
                         >
                           {n.free}/{n.total}
                         </button>
@@ -243,8 +253,15 @@ export const WhoIsFreeSheet: React.FC<WhoIsFreeSheetProps> = ({ open, onClose, b
             {picked && days.includes(picked) && (
               <div className="rounded-[16px] bg-sheet-foreground/[0.08] p-4 flex flex-col gap-3" data-testid="who-is-free-day">
                 <h3 className="bw-h3">{dayFreeLabel(picked)}</h3>
+                {elsewhere[days.indexOf(picked)] > 0 && (
+                  <p className="bw-body-sm text-sheet-foreground/85" data-testid="who-is-free-elsewhere">
+                    {elsewhere[days.indexOf(picked)] === 1
+                      ? t('1 person has something else that day.')
+                      : t('{count} people have something else that day.', { count: elsewhere[days.indexOf(picked)] })}
+                  </p>
+                )}
                 {bandChoices && bandChoices.length > 1 && onPickBand && (
-                  <div className="flex flex-wrap gap-2" role="group" aria-label={t('Band')}>
+                  <div className="flex flex-wrap gap-x-2 gap-y-4" role="group" aria-label={t('Band')}>
                     {bandChoices.map((b) => (
                       <Selector
                         key={b.id}
@@ -276,6 +293,12 @@ export const WhoIsFreeSheet: React.FC<WhoIsFreeSheetProps> = ({ open, onClose, b
                 <Cell kind="free" />
                 <span className="bw-label-sm text-sheet-foreground/70">{t('Free', { context: 'day' })}</span>
               </span>
+              {elsewhere.some((n) => n > 0) && (
+                <span className="flex items-center gap-2">
+                  <Cell kind="maybe" />
+                  <span className="bw-label-sm text-sheet-foreground/70">{t('Maybe free')}</span>
+                </span>
+              )}
               <span className="flex items-center gap-2">
                 <Cell kind="busy" />
                 <span className="bw-label-sm text-sheet-foreground/70">{t('Marked busy')}</span>
@@ -292,7 +315,9 @@ export const WhoIsFreeSheet: React.FC<WhoIsFreeSheetProps> = ({ open, onClose, b
           </>
         )}
         <p className="bw-body-sm text-sheet-foreground/70">
-          {t("Shows the days each member marked busy and the band's own dates. Other calendars only count toward the free totals.")}
+          {loaded && !failed && elsewhere.some((n) => n > 0)
+            ? t('Maybe free: someone has something else that day. It counts in the total, and only they see what it is.')
+            : t("Shows the days each member marked busy and the band's own dates. Other calendars only count toward the free totals.")}
         </p>
       </div>
     </BwSheet>

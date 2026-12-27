@@ -112,7 +112,7 @@ const addThreeSongs = () => {
 const songIds = (sent: any): string[] => (sent.setlist || []).flatMap((s: any) => (s.songs || []).map((sg: any) => sg.songId));
 /** Save changes: nothing is sent (no save call carries a setlist), and the form says why. */
 const saveIsRefused = async (onCreate: ReturnType<typeof vi.fn>) => {
-  fireEvent.click(screen.getByText('Save changes'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await act(async () => {});
   expect(onCreate.mock.calls.map((c) => ({ songs: songIds(c[0]), expected: (c[0] as any)._setlistExpected }))).toEqual([]);
   // Over the Save button (and in the section, when it is open).
@@ -166,11 +166,11 @@ describe('editing a gig whose setlist is slow to load', () => {
     expect(addSongs()).not.toBeNull();
 
     addThreeSongs();
-    fireEvent.click(screen.getByText('Save changes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
     const sent = (onCreate.mock.calls[0] as unknown[])[0] as any;
     expect(songIds(sent)).toEqual([...rows.map((r) => r.song_id), 'S1', 'S2', 'S3']);
-    expect(sent._setlistExpected).toEqual({ id: 'sl-25', songs: rows.map((r) => ({ id: r.id, song_id: r.song_id, set_number: 1 })) });
+    expect(sent._setlistExpected).toEqual({ id: 'sl-25', songs: rows.map((r) => ({ id: r.id, song_id: r.song_id, set_number: 1, key: null })) });
     expect(sent._setlistCleared).toBe(false);
   });
 
@@ -182,7 +182,7 @@ describe('editing a gig whose setlist is slow to load', () => {
     openSetlist();
     expect(loadingShown()).toBe(true);
     expect(addSongs()).toBeNull();
-    fireEvent.click(screen.getByText('Save changes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
     const sent = (onCreate.mock.calls[0] as unknown[])[0] as any;
     expect(songIds(sent)).toEqual([]);
@@ -210,7 +210,7 @@ describe('editing a gig whose setlist did not load (Codex C1)', () => {
       // The rest of the gig still saves. No songs and not "emptied": the app
       // leaves the gig's setlist as it is (AuthenticatedApp persistSetlist /
       // offlineExtras, eventExtras saveSetlist).
-      fireEvent.click(screen.getByText('Save changes'));
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
       await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
       const sent = (onCreate.mock.calls[0] as unknown[])[0] as any;
       expect(songIds(sent)).toEqual([]);
@@ -242,14 +242,14 @@ describe('editing a gig whose setlist did not load (Codex C1)', () => {
     await settle();
     openSetlist();
     addThreeSongs();
-    fireEvent.click(screen.getByText('Save changes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).toBeNull();
     const sent = (onCreate.mock.calls[0] as unknown[])[0] as any;
     expect(songIds(sent)).toEqual(['A', 'B', 'S1', 'S2', 'S3']);
     expect(sent._setlistExpected).toEqual({
       id: 'sl-25',
-      songs: [{ id: 'r1', song_id: 'A', set_number: 1 }, { id: 'r2', song_id: 'B', set_number: 1 }],
+      songs: [{ id: 'r1', song_id: 'A', set_number: 1, key: null }, { id: 'r2', song_id: 'B', set_number: 1, key: null }],
     });
     expect(sent._setlistCleared).toBe(false);
   });
@@ -263,7 +263,7 @@ describe('editing a gig whose setlist did not load (Codex C1)', () => {
     expect(loadingShown()).toBe(false);
     expect(addSongs()).not.toBeNull();
     addThreeSongs();
-    fireEvent.click(screen.getByText('Save changes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
     const sent = (onCreate.mock.calls[0] as unknown[])[0] as any;
     expect(songIds(sent)).toEqual(['S1', 'S2', 'S3']);
@@ -296,13 +296,13 @@ describe('a draft given together with a gig being edited', () => {
     const onCreate = vi.fn(async () => true);
     render(<CreateEventModal onClose={vi.fn()} onCreate={onCreate} editingEvent={gig} draft={draft as any} currentUserId="me" />);
     await settle();
-    fireEvent.click(screen.getByText('Save changes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
     const sent = (onCreate.mock.calls[0] as unknown[])[0] as any;
     expect(songIds(sent)).toEqual(['A', 'B']);
     expect(sent._setlistExpected).toEqual({
       id: 'sl-25',
-      songs: [{ id: 'r1', song_id: 'A', set_number: 1 }, { id: 'r2', song_id: 'B', set_number: 1 }],
+      songs: [{ id: 'r1', song_id: 'A', set_number: 1, key: null }, { id: 'r2', song_id: 'B', set_number: 1, key: null }],
     });
   });
 
@@ -311,7 +311,7 @@ describe('a draft given together with a gig being edited', () => {
     const onCreate = vi.fn(async () => true);
     render(<CreateEventModal onClose={vi.fn()} onCreate={onCreate} editingEvent={gig} draft={draft as any} currentUserId="me" />);
     await settle();
-    fireEvent.click(screen.getByText('Save changes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await act(async () => {});
     // Either refused, or saved with no songs: never the draft's songs with no baseline.
     for (const call of onCreate.mock.calls) {

@@ -6,41 +6,50 @@
  * CSS transitions move them, so the same screen visibly rearranges itself.
  */
 
+import { dayLabel, dayOfMonth, DEMO, monthOf, weekdayOf, type DemoScene } from '../../content/demoDates';
+
 export type Dev = 'phone' | 'tablet' | 'web' | 'duoClosed' | 'duoBook' | 'duoLaptop';
 type Kind = 'gig' | 'rehearsal' | 'personal' | 'quote';
 type Ev = { id: string; day: number; kind: Kind; title: string; when: string; where: string; status: string; rows: [string, string][]; people?: string[] };
 
 export const DEVICES: { id: Dev; label: string; note: string; pane: 'one' | 'two' | 'laptop' }[] = [
   { id: 'phone', label: 'Phone', pane: 'one', note: 'Phone: one screen at a time, the tab bar at the bottom.' },
-  { id: 'tablet', label: 'Tablet', pane: 'two', note: 'Tablet: the calendar in the list column, the event you open beside it, a floating tab pill with labels.' },
+  { id: 'tablet', label: 'Tablet', pane: 'two', note: 'Tablet: the tabs with their names down the side, the events in a column, the month beside them. An event you open takes the month’s place.' },
   { id: 'web', label: 'Web', pane: 'two', note: 'Web: from 744 px wide, the same layout as a tablet. A narrow window gets the phone layout.' },
   { id: 'duoClosed', label: 'Dual · closed', pane: 'one', note: 'Dual-screen, closed: one page. The tabs, Back, Search and your profile live in the side rail.' },
-  { id: 'duoBook', label: 'Dual · book', pane: 'two', note: 'Dual-screen, as a book: the calendar on the left page, the event you open on the right, the hinge between them.' },
+  { id: 'duoBook', label: 'Dual · book', pane: 'two', note: 'Dual-screen, as a book: the events on the left page, the month on the right. An event you open takes the right page.' },
   { id: 'duoLaptop', label: 'Dual · laptop', pane: 'laptop', note: 'Dual-screen, as a laptop: the Planner. The month and its counts on top, the day’s agenda and + Gig / + Rehearsal below.' },
 ];
 
-export const EVENTS: Ev[] = [
-  { id: 'roof', day: 15, kind: 'gig', title: 'Rooftop session', when: 'Sun, Nov 15 · 9:00 PM', where: 'Aurora Rooftop, Brooklyn', status: 'Confirmed', rows: [['Show', '9:00 PM'], ['Fee', '$1,800']], people: ['Leo M.', 'Sara', 'Nico', 'Tom', 'Lena P.'] },
-  { id: 'reh', day: 17, kind: 'rehearsal', title: 'Wedding set', when: 'Tue, Nov 17 · 7:00–10:00 PM', where: 'Rehearsal room', status: 'Rehearsal', rows: [['Start', '7:00 PM'], ['End', '10:00 PM']], people: ['Leo M.', 'Sara', 'Nico', 'Tom', 'Lena P.'] },
-  { id: 'pers', day: 18, kind: 'personal', title: 'Teaching', when: 'Wed, Nov 18 · 4:00 PM', where: 'Your own gig', status: 'Personal', rows: [['Start', '4:00 PM']] },
-  { id: 'wed', day: 21, kind: 'gig', title: 'Hudson Valley Wedding', when: 'Sat, Nov 21 · 8:30 PM', where: 'Glenwood Manor, 14 Orchard Rd, Rhinebeck, NY', status: 'Confirmed', rows: [['Load-in', '3:00 PM'], ['Soundcheck', '4:30 PM'], ['Show', '8:30 PM'], ['Fee', '$2,400']], people: ['Leo M.', 'Sara', 'Nico', 'Tom', 'Ivo M. for Lena P.'] },
-  { id: 'quote', day: 26, kind: 'quote', title: 'Northwind Gala Dinner', when: 'Thu, Nov 26 · 8:00 PM', where: 'Quote sent, waiting', status: 'Quote', rows: [['Show', '8:00 PM']] },
+/** The band's month: the wedding's (content/demoDates.ts). */
+export const eventsOf = (s: DemoScene): Ev[] => [
+  { id: 'roof', day: dayOfMonth(s.roof), kind: 'gig', title: 'Rooftop session', when: `${dayLabel(s.roof)} · 9:00 PM`, where: 'Aurora Rooftop, Brooklyn', status: 'Confirmed', rows: [['Show', '9:00 PM'], ['Fee', '$1,800']], people: ['Leo M.', 'Sara', 'Nico', 'Tom', 'Lena P.'] },
+  { id: 'reh', day: dayOfMonth(s.rehearsal), kind: 'rehearsal', title: 'Wedding set', when: `${dayLabel(s.rehearsal)} · 7:00–10:00 PM`, where: 'Rehearsal room', status: 'Rehearsal', rows: [['Start', '7:00 PM'], ['End', '10:00 PM']], people: ['Leo M.', 'Sara', 'Nico', 'Tom', 'Lena P.'] },
+  { id: 'pers', day: dayOfMonth(s.teaching), kind: 'personal', title: 'Teaching', when: `${dayLabel(s.teaching)} · 4:00 PM`, where: 'Your own gig', status: 'Personal', rows: [['Start', '4:00 PM']] },
+  { id: 'wed', day: dayOfMonth(s.gig), kind: 'gig', title: 'Hudson Valley Wedding', when: `${dayLabel(s.gig)} · 8:30 PM`, where: 'Glenwood Manor, 14 Orchard Rd, Rhinebeck, NY', status: 'Confirmed', rows: [['Load-in', '3:00 PM'], ['Soundcheck', '4:30 PM'], ['Show', '8:30 PM'], ['Fee', '$2,400']], people: ['Leo M.', 'Sara', 'Nico', 'Tom', 'Ivo M. for Lena P.'] },
+  { id: 'quote', day: dayOfMonth(s.northwind), kind: 'quote', title: 'Northwind Gala Dinner', when: `${dayLabel(s.northwind)} · 8:00 PM`, where: 'Quote sent, waiting', status: 'Quote', rows: [['Show', '8:00 PM']] },
 ];
+/** Weekends (a Saturday and its Sunday) with nothing on them, among the month's Saturdays. */
+export function freeWeekends(s: DemoScene) {
+  const m = monthOf(s.gig), taken = eventsOf(s).map((e) => e.day);
+  return Array.from({ length: m.length }, (_, i) => i + 1).filter((d) => weekdayOf(m.day(d)) === 'Sat' && !taken.includes(d) && !taken.includes(d + 1)).length;
+}
+const EVENTS = eventsOf(DEMO), MONTH = monthOf(DEMO.gig), GIG_DAY = dayOfMonth(DEMO.gig);
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const KIND: Record<Kind, string> = { gig: 'Gig', rehearsal: 'Rehearsal', personal: 'Personal', quote: 'Quote' };
-const DAY = (d: number) => `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][(d - 1) % 7]}, Nov ${d}`; // Nov 1, 2026 is a Sunday
+const DAY = (d: number) => dayLabel(MONTH.day(d));
 const ico = (id: string) => `<svg class="ico" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const HOME = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 11 12 4l9 7M6 10v10M18 10v10M10 20v-5M14 20v-5"/></svg>';
 const SEARCH = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>';
 const MENU = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>';
 
-/** The month: Monday first, Nov 1, 2026 on a Sunday, six weeks. */
+/** The month: Monday first, six weeks. */
 function month(): string {
   const cells: string[] = [];
   for (let i = 0; i < 42; i++) {
-    const d = i - 5;
-    if (d < 1 || d > 30) { cells.push(`<span class="ddm__d is-out">${d < 1 ? 31 + d : d - 30}</span>`); continue; }
+    const d = i - MONTH.before + 1;
+    if (d < 1 || d > MONTH.length) { cells.push(`<span class="ddm__d is-out">${d < 1 ? MONTH.last + d : d - MONTH.length}</span>`); continue; }
     const ev = EVENTS.find((e) => e.day === d);
     cells.push(ev
       ? `<button type="button" class="ddm__d" data-k="${ev.kind}" data-day="${d}" data-ev="${ev.id}" aria-label="${DAY(d)}: ${esc(ev.title)}">${d}</button>`
@@ -52,11 +61,11 @@ function month(): string {
 const rows = () => EVENTS.map((e) =>
   `<li data-day="${e.day}"><button type="button" class="ddl__row" data-k="${e.kind}" data-ev="${e.id}"><i aria-hidden="true"></i><span><b>${esc(e.title)}</b><em>${esc(e.when)}</em></span></button></li>`).join('');
 
-/** The detail pane: the open event, or the empty page. */
-export function detailHtml(id: string | null, dev: Dev): string {
+/** The detail pane: the open event, or nothing (the month shows in its place). */
+export function detailHtml(id: string | null): string {
   const e = EVENTS.find((x) => x.id === id);
   if (!e) {
-    return `<div class="ddx ddx--empty"><p class="ddx__kick">BandWith${dev.startsWith('duo') ? ' · Duo' : ''}</p><p class="ddx__title">Pick an event</p><p class="ddx__line">Details open on this side.</p></div>`;
+    return '<div class="ddx ddx--empty"></div>';
   }
   return `<div class="ddx" data-k="${e.kind}">` +
     `<div class="ddx__hero"><button type="button" class="ddx__back" data-dd-back aria-label="Back to the calendar">${ico('arrow-left')}</button>` +
@@ -72,25 +81,24 @@ export function detailHtml(id: string | null, dev: Dev): string {
 export function screenHtml(): string {
   const nav = [
     ['back', ico('arrow-left'), 'Back'], ['home', HOME, 'Home'], ['cal', ico('calendar'), 'Calendar'], ['plus', ico('plus'), ''],
-    ['chat', ico('message-circle'), 'Chat'], ['menu', MENU, 'Settings'], ['help', '<b>?</b>', ''], ['search', SEARCH, ''], ['me', '<b>LM</b>', ''],
+    ['chat', ico('message-circle'), 'Chat'], ['menu', MENU, 'Band'], ['help', '<b>?</b>', ''], ['search', SEARCH, ''], ['me', '<b>LM</b>', ''],
   ].map(([k, i, l]) => k === 'back'
     ? `<button type="button" class="ddn__i ddn__i--back" data-dd-back aria-label="Back to the calendar">${i}</button>`
     : `<span class="ddn__i ddn__i--${k}" aria-hidden="true">${i}${l ? `<em>${l}</em>` : ''}</span>`).join('');
   return `<div class="ddb ddb--head">` +
-      `<div class="ddh ddh--cal"><p class="ddh__kick"><i></i>Velvet Static · Schedule</p><p class="ddh__title">Calendar</p>` +
-      `<p class="ddf" aria-hidden="true"><span class="is-on">All 5</span><span>Gigs</span><span>Rehearsals</span><span>Quotes</span></p></div>` +
-      `<div class="ddh ddh--plan"><p class="ddh__title">November 2026</p><p class="ddh__counts"><b>2</b> Gigs <b>1</b> Rehearsals <b>$4,200</b> Fees <b>2</b> Free weekends</p></div>` +
+      `<div class="ddh ddh--cal"><p class="ddh__kick"><i></i>Velvet Static</p><p class="ddh__title">Calendar</p>` +
+      `</div>` +
+      `<div class="ddh ddh--plan"><p class="ddh__title" data-month>${MONTH.name}</p><p class="ddh__counts"><b>2</b> Gigs <b>1</b> Rehearsals <b>$4,200</b> Fees <b>${freeWeekends(DEMO)}</b> Free weekends</p></div>` +
     `</div>` +
-    `<div class="ddb ddb--cal"><p class="ddm__t" aria-hidden="true"><span class="ddm__arr">${ico('arrow-left')}</span><span class="ddm__arr">${ico('arrow-right')}</span>November 2026</p>${month()}</div>` +
+    `<div class="ddb ddb--cal"><p class="ddm__t" aria-hidden="true"><span class="ddm__arr">${ico('arrow-left')}</span><span class="ddm__arr">${ico('arrow-right')}</span><b data-month>${MONTH.name}</b></p>${month()}</div>` +
     `<div class="ddb ddb--list">` +
-      `<p class="ddl__h ddl__h--up">Upcoming</p>` +
-      `<p class="ddf ddf--deck" aria-hidden="true"><span class="is-on">All 5</span><span>Gigs</span><span>Rehearsals</span><span>Quotes</span></p>` +
+      `<p class="ddl__top"><span class="ddl__h ddl__h--up">Upcoming</span><span class="ddf" aria-hidden="true">All types${ico('chevron-down')}</span></p>` +
       `<div class="ddl__day"><button type="button" data-dd-day="-1" aria-label="Previous day">${ico('chevron-left')}</button><b data-dd-dayname></b><button type="button" data-dd-day="1" aria-label="Next day">${ico('chevron-right')}</button></div>` +
       `<p class="ddl__h ddl__h--ag">Agenda</p>` +
       `<ul class="ddl">${rows()}</ul><p class="ddl__none">Nothing on this day.</p>` +
     `</div>` +
     `<div class="ddb ddb--acts" aria-hidden="true"><span class="is-gig">${ico('plus')}Gig</span><span>${ico('plus')}Rehearsal</span></div>` +
-    `<div class="ddb ddb--detail" data-dd-detail>${detailHtml(null, 'phone')}</div>` +
+    `<div class="ddb ddb--detail" data-dd-detail>${detailHtml(null)}</div>` +
     `<div class="ddb ddb--nav">${nav}</div>` +
     `<div class="ddb ddb--hinge" aria-hidden="true"></div>`;
 }
@@ -99,6 +107,7 @@ export function initDevicesDemo(root: HTMLElement | null, reduce: boolean) {
   if (!root) return;
   const detail = root.querySelector<HTMLElement>('[data-dd-detail]');
   const note = root.querySelector<HTMLElement>('[data-dd-note]');
+  const cal = root.querySelector<HTMLElement>('.ddb--cal');
   const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-dd-dev]'));
   const dayName = root.querySelector<HTMLElement>('[data-dd-dayname]');
   if (!detail) return;
@@ -107,7 +116,7 @@ export function initDevicesDemo(root: HTMLElement | null, reduce: boolean) {
 
   let dev: Dev = 'phone';
   let open: string | null = null;
-  let day = 21;
+  let day = GIG_DAY;
   const pane = () => DEVICES.find((d) => d.id === dev)!.pane;
 
   const render = (fill = false) => {
@@ -119,11 +128,12 @@ export function initDevicesDemo(root: HTMLElement | null, reduce: boolean) {
       c.tabIndex = on ? 0 : -1;
     });
     if (fill) {
-      detail.innerHTML = detailHtml(open, dev);
+      detail.innerHTML = detailHtml(open);
       if (!reduce && pane() === 'two') detail.firstElementChild?.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
     }
-    // In single-pane layouts a closed detail is out of reach for keyboards and readers.
-    detail.inert = !open && pane() !== 'two';
+    // A closed detail is out of reach for keyboards and readers; so is the month behind an open one.
+    detail.inert = !open;
+    if (cal) cal.inert = !!open;
     root.querySelectorAll<HTMLElement>('[data-ev]').forEach((b) => {
       b.classList.toggle('is-sel', b.dataset.ev === open);
       if (b.classList.contains('ddl__row')) b.setAttribute('aria-pressed', String(b.dataset.ev === open));
@@ -145,7 +155,7 @@ export function initDevicesDemo(root: HTMLElement | null, reduce: boolean) {
     render(true);
     const p = pane();
     say(p === 'two'
-      ? `${e.title} opens ${dev === 'duoBook' ? 'on the right page' : 'beside the calendar'}; it stays outlined in the list.`
+      ? `${e.title} ${dev === 'duoBook' ? 'opens on the right page' : 'opens beside the list, in place of the month'}; it stays outlined in the list.`
       : p === 'laptop'
         ? `${e.title}: the event on the top half, its details on the bottom half. Back is in the rail.`
         : `${e.title} takes the screen. ${dev === 'duoClosed' ? 'Back is in the side rail.' : 'Back returns to the calendar.'}`);
@@ -173,10 +183,10 @@ export function initDevicesDemo(root: HTMLElement | null, reduce: boolean) {
     const b = (ev.target as HTMLElement).closest<HTMLButtonElement>('button');
     if (!b || !root.contains(b)) return;
     if (b.dataset.ddDev) return setDev(b.dataset.ddDev as Dev);
-    if (b.hasAttribute('data-dd-reset')) { dev = 'phone'; open = null; day = 21; render(true); say('Back to the start: the phone, the calendar on screen.'); return; }
+    if (b.hasAttribute('data-dd-reset')) { dev = 'phone'; open = null; day = GIG_DAY; render(true); say('Back to the start: the phone, the calendar on screen.'); return; }
     if (b.hasAttribute('data-dd-back')) return closeEvent();
     if (b.dataset.ddDay) {
-      day = Math.min(30, Math.max(1, day + Number(b.dataset.ddDay)));
+      day = Math.min(MONTH.length, Math.max(1, day + Number(b.dataset.ddDay)));
       render();
       const e = EVENTS.find((x) => x.day === day);
       say(`${DAY(day)}: ${e ? e.title : 'Nothing on this day.'}`);

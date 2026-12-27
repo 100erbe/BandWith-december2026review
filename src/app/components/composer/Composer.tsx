@@ -11,6 +11,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, X } from '@/app/components/icons';
 import { cn } from '@/app/components/ui/utils';
 import { IconButton, PillButton } from '@/app/components/bw';
+import { StatusDot } from '@/app/components/bw/StatusDot';
 import { useRailLayout } from '@/lib/deviceRegions';
 import { useT } from '@/lib/i18n';
 import { useFocusTrap } from '@/lib/focusTrap';
@@ -61,7 +62,8 @@ export interface ComposerShellProps {
   subline?: React.ReactNode;
   closeLabel: string;
   onClose: () => void;
-  ready: { done: number; total: number };
+  /** "3 of 4 ready"; a page that says what is missing in words leaves it out. */
+  ready?: { done: number; total: number };
   /** Centre of the header (e.g. Schedule directly | Poll availability). */
   headerCenter?: React.ReactNode;
   onSaveDraft?: () => void;
@@ -108,27 +110,31 @@ export const ComposerShell: React.FC<ComposerShellProps> = ({
           '--wizard-accent': accent,
           '--wizard-accent-fg': accentFg ?? 'var(--accent-gig-fg)',
           paddingTop: 'calc(var(--safe-top, 0px) + 16px)',
-          paddingBottom: 'calc(var(--safe-bottom, 0px) + 24px)',
         } as React.CSSProperties
       }
-      className={cn('fixed inset-0 bg-background text-foreground overflow-y-auto overscroll-contain outline-none animate-in fade-in duration-200', zClassName)}
+      className={cn('fixed inset-0 flex flex-col bg-background text-foreground outline-none animate-in fade-in duration-200', zClassName)}
     >
-      <div className="mx-auto w-full max-w-[1280px] px-8 flex flex-col gap-5">
-        <header className="flex items-center gap-4 min-h-[56px] flex-wrap">
-          <IconButton label={closeLabel} icon={<X />} variant="outline" size="md" onClick={onClose} />
-          <div className="flex flex-col gap-1 min-w-0 flex-1">
-            <h1 className="bw-h1 truncate">{title}</h1>
-            {subline && <p className="bw-label-xs text-muted-foreground truncate">{subline}</p>}
-          </div>
-          {headerCenter}
-          <ReadinessDashes done={ready.done} total={ready.total} color={accent} />
-          {onSaveDraft && (
-            <PillButton variant="outline" size="md" fullWidth={false} onClick={onSaveDraft}>
-              {t('Save draft')}
-            </PillButton>
-          )}
-        </header>
-        {children}
+      {/* Always in view, as on the phone: the name, the way out and Save draft. Only the columns scroll. */}
+      <header className="shrink-0 mx-auto w-full max-w-[1280px] px-8 pb-4 flex items-center gap-4 min-h-[72px] flex-wrap">
+        <IconButton label={closeLabel} icon={<X />} variant="outline" size="md" onClick={onClose} offlineMark />
+        <div className="flex flex-col gap-1 min-w-0 flex-1">
+          <h1 className="bw-h1 line-clamp-2 [overflow-wrap:anywhere]">{title}</h1>
+          {subline && <p className="bw-label-xs text-muted-foreground [overflow-wrap:anywhere]">{subline}</p>}
+        </div>
+        {headerCenter}
+        {ready && <ReadinessDashes done={ready.done} total={ready.total} color={accent} />}
+        {onSaveDraft && (
+          <PillButton variant="outline" size="md" fullWidth={false} onClick={onSaveDraft}>
+            {t('Save draft')}
+          </PillButton>
+        )}
+      </header>
+      <div
+        data-composer-scroll
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain"
+        style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 24px)' }}
+      >
+        <div className="mx-auto w-full max-w-[1280px] px-8 flex flex-col gap-5">{children}</div>
       </div>
     </div>
   );
@@ -183,7 +189,7 @@ export const ComposerPreview: React.FC<{
       <span className="bw-label-xs text-muted-foreground truncate">{caption}</span>
     </div>
     {children}
-    {footer && <div ref={landscape ? barRef : undefined} className="mt-auto pt-2 flex flex-col gap-3">{footer}</div>}
+    {footer && <div ref={landscape ? barRef : undefined} className={cn('mt-auto pt-2 flex flex-col gap-3', landscape && 'sticky bottom-0 z-[1] bg-card -mx-5 px-5 -mb-5 pb-5 pt-3 rounded-b-[28px]')}>{footer}</div>}
   </section>
   );
 };
@@ -191,10 +197,14 @@ export const ComposerPreview: React.FC<{
 /** ✓ Event & client — one line of the preview checklist. */
 export const ComposerCheck: React.FC<{ done: boolean; children: React.ReactNode }> = ({ done, children }) => (
   <li className={cn('flex items-start gap-2 bw-body-sm', done ? 'text-foreground' : 'text-muted-foreground')}>
-    <Check
-      aria-hidden
-      className={cn('w-4 h-4 shrink-0 mt-[2px]', done ? 'text-success' : 'text-muted-foreground/40')}
-    />
+    {/* Only what is there has the check; what is still missing has an empty ring. */}
+    {done ? (
+      <Check aria-hidden className="w-4 h-4 shrink-0 mt-[2px] text-success" />
+    ) : (
+      <span aria-hidden className="w-4 h-4 shrink-0 mt-[2px] grid place-items-center">
+        <StatusDot tone="wait" />
+      </span>
+    )}
     <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
   </li>
 );

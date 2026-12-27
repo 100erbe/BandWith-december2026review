@@ -70,6 +70,8 @@ export function laptopRevealDelta(
 const FIELD = 'input, textarea, select';
 /** Less than this off the view's height is not a keyboard (an accessory bar, rounding). */
 const KEYBOARD_MIN = 80;
+/** Higher than any bar of a keyboard of its own (69 on an iPad), lower than any keys on the screen. */
+const KEYS_TALL = 140;
 /** A strip of the Deck lower than this has no room for a field: one line and the space around it. */
 const FIELD_MIN = 80;
 /** A page in a frame needs at least this much of the Deck to be typed in. */
@@ -125,7 +127,9 @@ function clipOf(scroller: HTMLElement, field: HTMLElement): Span & { heads: HTML
   const pinned = laidOutChildren(scroller).filter((child) => !child.contains(field) && getComputedStyle(child).position === 'sticky');
   for (const child of pinned) {
     const c = child.getBoundingClientRect();
-    if (c.height > 0 && c.top <= top + 1) {
+    // Only what comes before the field in the page: the button's bar at the foot, taller than the strip left
+    // over the keyboard, starts above it too, and the to-do just typed went 73 px down when the keys closed.
+    if (c.height > 0 && c.top <= top + 1 && child.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING) {
       top = Math.max(top, c.bottom);
       heads.push(child);
     }
@@ -256,11 +260,35 @@ export function installKeyboardInsets(): void {
     const h = window.innerHeight;
     return (vh > 0 && vh < h - KEYBOARD_MIN) || (window.innerWidth === freeW && h < freeH - KEYBOARD_MIN);
   };
-  const markCovered = () => {
-    // Android zeroes the inset with the keyboard flag (theme.css).
-    if (root.getAttribute('data-platform') === 'android') return;
+  // The same mark is what every bar at the foot goes by, and the room kept for
+  // it (tablet.css, index.css, song-editing.css): taken away at the first event
+  // of the keys, the page grew and a field near its end dropped before it rose
+  // (iPad, "Ask the band": 845 > 935 > 615).
+  const markCovered = (sure = false) => {
     if (root.getAttribute('data-keyboard') !== 'open' || root.hasAttribute('data-keyboard-covers')) return;
-    if (covers()) root.setAttribute('data-keyboard-covers', '');
+    // Android's view has already shrunk by keyboardWillShow.
+    if (sure || root.getAttribute('data-platform') === 'android' || covers()) holdStill(() => root.setAttribute('data-keyboard-covers', ''));
+  };
+  // With the bar and its room gone a page is taller at once, and on a busy iPad
+  // the view shrinks some frames later: a page scrolled to its end was pulled
+  // down in between (845 > 955 > 615). What it would lose stays under it as
+  // room until the keys go down, and the field only rises.
+  const holdStill = (change: () => void) => {
+    const el = document.activeElement as HTMLElement | null;
+    // Laptop pose lays its halves out again and places the field itself.
+    const scroller = el && typing() && !laptopBands() ? scrollerOf(el) : null;
+    const was = scroller?.scrollTop ?? 0;
+    change();
+    if (!scroller) return;
+    const lost = Math.ceil(was - scroller.scrollTop);
+    if (lost < 1) return;
+    const box = isPage(scroller) ? document.body : scroller;
+    // Reduce Motion gives everything a transition of 0.01 ms (index.css): the room would come a frame late.
+    const { transition } = box.style;
+    box.style.transition = 'none';
+    pad(box, lost);
+    scroller.scrollTop = was;
+    box.style.transition = transition;
   };
   const open = () => {
     if (!typing()) return;
@@ -372,6 +400,7 @@ export function installKeyboardInsets(): void {
   // read from here and never opens the flag, so the half that holds the frame
   // gets the room. Asked again when the web view shrinks, after keyboardDidShow.
   let keyboardShown = false;
+  let keysTall = false;
   const giveFrameRoom = () => {
     const el = document.activeElement;
     const bands = laptopBands();
@@ -379,6 +408,7 @@ export function installKeyboardInsets(): void {
   };
   const close = () => {
     keyboardShown = false;
+    keysTall = false;
     webViewWait?.stop();
     const shown = shownField();
     const half = takenSplit;
@@ -510,13 +540,21 @@ export function installKeyboardInsets(): void {
   // on some devices, so reveal again once its size has settled.
   let settle: ReturnType<typeof setTimeout> | undefined;
   const revealSoon = () => {
-    requestAnimationFrame(() => reveal());
+    // Laptop pose: the page's halves become one in this same frame, and with Reduce Motion (index.css: 0.01 ms for
+    // everything) that is drawn a frame later. Measured before it, the field stopped at 582 and went on to 380.
+    requestAnimationFrame(() => (laptopBands() ? requestAnimationFrame(() => reveal()) : reveal()));
     clearTimeout(settle);
-    settle = setTimeout(() => reveal(), 320);
+    settle = setTimeout(() => {
+      // No step was seen (the screen turned with the keys up, and the size "without them" is already the small one),
+      // and the keys are up: tall ones, not the bar of a keyboard of its own.
+      if (keysTall) markCovered(true);
+      reveal();
+    }, 320);
   };
   window.addEventListener('keyboardWillShow', open);
-  window.addEventListener('keyboardDidShow', () => {
+  window.addEventListener('keyboardDidShow', (e) => {
     keyboardShown = true;
+    keysTall = ((e as Event & { keyboardHeight?: number }).keyboardHeight ?? 0) > KEYS_TALL;
     giveFrameRoom();
     revealSoon();
   });

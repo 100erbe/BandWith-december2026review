@@ -1,6 +1,6 @@
 import { test, expect, type App } from '../fixtures';
 import { openEvent, eventDetail, eventOptionRows, SEED } from '../support/flows';
-import { readableText } from '../support/event';
+import { openReadiness, readableText } from '../support/event';
 
 /**
  * Privacy (plan 11-13): a member sees only their own fee and the logistics.
@@ -134,12 +134,15 @@ test.describe('a member is made admin: same device, cache kept', () => {
     await app.setRole('admin', { keepOfflineCache: true });
     await openEvent(app, SEED.gigToday);
     await expect(eventDetail(app).getByText(/Aurora Events/i).first()).toBeVisible();
+    // 2.0: what is open is one row, with the list under it.
+    await openReadiness(app);
     const row = eventDetail(app).getByRole('button', { name: new RegExp(app.t('No contract yet')) });
     await row.scrollIntoViewIfNeeded();
     await row.click();
     await app.settle();
     await expect(app.page.getByRole('heading', { name: app.t('Read it, then send it'), exact: true })).toBeVisible();
-    await expect(app.page.getByTestId('contract-paper')).toContainText(SEED.clients[0]);
+    // (The form's own: on two columns the contract open beside the list waits under it.)
+    await expect(app.page.getByTestId('contract-form').getByTestId('contract-paper')).toContainText(SEED.clients[0]);
     await app.check('new admin: new contract for the gig');
   });
 });

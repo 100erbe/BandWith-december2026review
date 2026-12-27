@@ -37,8 +37,11 @@ export async function addByEnter(app: App, form: Locator, line: string, name = l
   await expect(field).toBeFocused();
 }
 
-/** An item open to change: its page is named after it. */
-export const itemForm = (app: App, name: string) => app.page.getByRole('dialog', { name: new RegExp(escapeRe(name)) }).filter({ visible: true }).last();
+/** An item open to change: its page is named after it (beside the list on two columns, over it elsewhere). */
+export const itemForm = (app: App, name: string) => {
+  const named = { name: new RegExp(escapeRe(name)) };
+  return app.page.getByRole('dialog', named).or(app.page.getByRole('region', named)).filter({ visible: true }).last();
+};
 
 /** The Details row of a form, opened. */
 export async function openDetails(app: App, form: Locator) {
@@ -47,9 +50,20 @@ export async function openDetails(app: App, form: Locator) {
   await expect(row).toHaveAttribute('aria-expanded', 'true');
 }
 
-/** The gig's kit: on tablets in the Rider & stage tab. */
+/** The gig's kit: on tablets in the Rider & stage tab, on phones behind its tile. */
 export async function gigKit(app: App): Promise<Locator> {
-  const region = eventDetail(app).getByRole('region', { name: new RegExp(`^${escapeRe(app.t('Gear kit'))}`) });
+  const names = ['Gear kit', 'You bring', 'The band brings'].map((k) => escapeRe(app.t(k))).join('|');
+  await expect(eventDetail(app).getByTestId('detail-tiles').or(eventDetail(app).getByRole('tablist')).filter({ visible: true }).first()).toBeVisible();
+  const tile = seen(eventDetail(app).getByTestId('tile-kit'));
+  if (await seen(eventDetail(app).getByTestId('detail-tiles')).count()) {
+    await expect(tile).not.toContainText('…');
+    await tile.click();
+    const sheet = seen(app.page.getByRole('dialog', { name: new RegExp(`^(${names})`) }));
+    await expect(sheet).toBeVisible();
+    await app.settle();
+    return sheet;
+  }
+  const region = eventDetail(app).getByRole('region', { name: new RegExp(`^(${names})`) });
   if (!(await region.count())) {
     const label = new RegExp(app.t('RIDER & STAGE'), 'i');
     const tab = seen(eventDetail(app).getByRole('tab', { name: label }));
@@ -58,4 +72,12 @@ export async function gigKit(app: App): Promise<Locator> {
   await expect(region.first()).toBeAttached();
   await region.first().scrollIntoViewIfNeeded();
   return region.first();
+}
+
+/** What the band brings, opened: under what I bring it is one row until then. */
+export async function bandGear(app: App, kit: Locator): Promise<Locator> {
+  const group = kit.getByRole('group', { name: app.t('The band brings'), exact: true });
+  await group.getByRole('button', { name: app.t('SEE {count} ITEMS', { count: 12 }), exact: true }).click();
+  await expect(group.getByRole('checkbox')).toHaveCount(12);
+  return group;
 }

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { BottomAction } from '@/app/components/bw/BottomAction';
 import { Capacitor } from '@capacitor/core';
 import { motion } from 'motion/react';
-import { AlertCircle, ArrowUpRight, RefreshCw } from '@/app/components/icons';
+import { AlertCircle, Check, RefreshCw } from '@/app/components/icons';
 import { AuthScreen, Kicker, PillButton } from '@/app/components/bw/Form';
 import { useOnboarding } from '@/lib/OnboardingContext';
 import { personName } from '@/lib/personName';
@@ -111,13 +112,15 @@ export const JoinerWelcomeBand: React.FC<JoinerWelcomeBandProps> = ({
               {t('Check again')}
             </PillButton>
           ) : request === null && onAskToJoin ? (
-            <PillButton onClick={onAskToJoin} loading={asking} aria-busy={asking}>
-              <span className="block max-w-[260px] truncate">{t('Ask to join as {email}', { email: mismatch.current })}</span>
-            </PillButton>
+            <BottomAction tells words={t('Ask to join')} about={t('As {email}', { email: mismatch.current })} spoken={t('Ask to join as {email}', { email: mismatch.current })} onClick={onAskToJoin} loading={asking} aria-busy={asking} />
           ) : null}
-          <PillButton variant={request === 'pending' || (request === null && onAskToJoin) ? 'outline' : 'primary'} onClick={onSwitchAccount}>
-            <span className="block max-w-[260px] truncate">{t('Sign out and use {email}', { email: mismatch.invited })}</span>
-          </PillButton>
+          {request === 'pending' || (request === null && onAskToJoin) ? (
+            <PillButton variant="outline" onClick={onSwitchAccount}>
+              <span className="block max-w-[260px] truncate">{t('Sign out and use {email}', { email: mismatch.invited })}</span>
+            </PillButton>
+          ) : (
+            <BottomAction tells words={t('Switch account')} about={t('To {name}', { name: mismatch.invited })} spoken={t('Sign out and use {email}', { email: mismatch.invited })} onClick={onSwitchAccount} />
+          )}
           {request !== 'pending' && !(request === null && onAskToJoin) && (
             <PillButton variant="outline" onClick={() => void askAdmin()}>
               <span className="block max-w-[260px] truncate">
@@ -130,15 +133,13 @@ export const JoinerWelcomeBand: React.FC<JoinerWelcomeBandProps> = ({
         </div>
       ) : (
         <PillButton
+          spoken={joining || error ? undefined : t('Join {band}', { band: bandName })}
           onClick={onComplete}
           loading={joining}
           aria-busy={joining}
-          icon={error && !joining ? <RefreshCw className="w-5 h-5" /> : undefined}
-          trailingIcon={!error ? <ArrowUpRight className="w-5 h-5" /> : undefined}
+          icon={error ? <RefreshCw className="w-5 h-5" /> : <Check className="w-5 h-5" />}
         >
-          <span className="block max-w-[240px] truncate">
-            {joining ? t('Joining…') : error ? t('Try again') : t('Join {band}', { band: bandName })}
-          </span>
+          {joining ? t('Joining…') : error ? t('Try again') : t('Join')}
         </PillButton>
       )}
     >
@@ -211,7 +212,7 @@ export const JoinerWelcomeBand: React.FC<JoinerWelcomeBandProps> = ({
             {bandmates.map((member) => (
               <div
                 key={member.id}
-                title={`${member.name} · ${member.role}`}
+                title={`${member.name} · ${instrumentText(member.role)}`}
                 className="w-11 h-11 -mr-2 last:mr-0 rounded-full bg-white text-black border-[1.5px] border-border flex items-center justify-center shrink-0"
               >
                 <span className="bw-h3" aria-hidden>
@@ -219,7 +220,7 @@ export const JoinerWelcomeBand: React.FC<JoinerWelcomeBandProps> = ({
                 </span>
                 <span className="sr-only">
                   {member.name}, {member.isAdmin ? `${t('admin')}, ` : ''}
-                  {member.role}
+                  {instrumentText(member.role)}
                 </span>
               </div>
             ))}

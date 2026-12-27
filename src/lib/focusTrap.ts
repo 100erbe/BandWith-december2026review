@@ -31,6 +31,8 @@ interface Layer {
   ownFocus?: boolean;
   /** Its Tab cycle leaves out the Duo rail's actions (a layer with its own Close). */
   noRail?: boolean;
+  /** A full page over another (lib/pageLayers): the bar and the player drawn over it are its own too. */
+  page?: boolean;
   /** When its element appeared: the stack keeps layers in the order they opened. */
   seq: number;
 }
@@ -66,7 +68,7 @@ const stack: Layer[] = [];
 const topLayer = (): Layer | undefined => {
   for (let i = stack.length - 1; i >= 0; i--) {
     const l = stack[i];
-    if (!l.auto || inPlay(l.el)) return l;
+    if ((!l.auto && !l.page) || inPlay(l.el)) return l;
   }
   return undefined;
 };
@@ -130,10 +132,35 @@ const ownedPopups = (root: HTMLElement): HTMLElement[] => {
  * toolbar, where a layer's Close and Back move (marked data-bw-trap-include).
  */
 const INCLUDED = '[data-bw-trap-include]';
-const includedFor = (root: HTMLElement): HTMLElement[] =>
-  entryOf(root)?.noRail
-    ? []
-    : Array.from(document.querySelectorAll<HTMLElement>(INCLUDED)).filter((el) => !root.contains(el) && !el.contains(root));
+const includedFor = (root: HTMLElement): HTMLElement[] => {
+  const layer = entryOf(root);
+  if (layer?.noRail) return [];
+  const of = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector)).filter((el) => !root.contains(el) && !el.contains(root));
+  return layer?.page ? [...of(BESIDE).filter(drawnOnTop), ...of(INCLUDED), ...of(OVER_PAGES).filter(drawnOnTop)] : of(INCLUDED);
+};
+/** By where it is laid out: a page still sliding in fills it too. */
+export const fillsWindow = (el: HTMLElement): boolean => el.offsetLeft <= 1 && el.offsetTop <= 1 && el.offsetWidth >= window.innerWidth - 2 && el.offsetHeight >= window.innerHeight - 2;
+export const heightOf = (el: HTMLElement): number => Number.parseInt(getComputedStyle(el).zIndex, 10) || 0;
+/** By the order they are drawn in: their z-index, then the later one. (Both stand on <body>.) */
+export const drawnOver = (o: HTMLElement, el: HTMLElement): boolean => {
+  const [a, b] = [heightOf(o), heightOf(el)];
+  return a !== b ? a > b : !!(el.compareDocumentPosition(o) & Node.DOCUMENT_POSITION_FOLLOWING);
+};
+/** A page open in a full page's other half (tablet, computer): a contract's gigs beside the contracts. */
+const BESIDE = '.bw-pane-detail';
+/** The stage manager's full screen, and the two halves of the Duo as a laptop: they stand over Live's page. */
+const OVER_LIVE = '[data-regia-full],.bw-fold-split--stage';
+/** What a page can have over it: the menu (tablet, computer), the player, a message with its Undo. */
+const OVER_PAGES = '.bw-nav-bar,.bw-mini-player,.bw-toast';
+/** The page shows it, not something over it, at one of its controls. */
+export const drawnOnTop = (el: HTMLElement): boolean => {
+  if (!shown(el) || typeof (document as { elementFromPoint?: unknown }).elementFromPoint !== 'function') return false;
+  return tabbables(el).some((c) => {
+    const r = c.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!hit && c.contains(hit);
+  });
+};
 
 /** `node` is in the layer, in a list the layer owns, or in the rail's actions. */
 const inLayer = (root: HTMLElement, node: Node | null): boolean =>
@@ -200,11 +227,13 @@ const onKeyDown = (e: KeyboardEvent) => {
   }
   // The Duo rail's actions come after the layer's own stops in the cycle, but
   // sit elsewhere on the page: cross between them here, not in page order.
-  const own = tabbables(root);
-  const rail = items.slice(own.length);
-  if (rail.length && own.length) {
-    const cross = e.shiftKey ? active === rail[0] && [...own].reverse() : active === own[own.length - 1] && rail;
-    if (cross && focusFirstOf(cross)) {
+  // The same between a page, the one beside it, and the menu.
+  const groups = [root, ...includedFor(root)].map((el) => ({ el, stops: tabbables(el) })).filter((g) => g.stops.length);
+  const i = groups.findIndex((g) => g.el === active || g.stops.includes(active!));
+  const here = groups[i];
+  if (here && (e.shiftKey ? active === here.stops[0] || active === here.el : active === here.stops[here.stops.length - 1])) {
+    const next = groups[(i + (e.shiftKey ? -1 : 1) + groups.length) % groups.length];
+    if (next !== here && focusFirstOf(e.shiftKey ? [...next.stops].reverse() : next.stops)) {
       e.preventDefault();
       return;
     }
@@ -285,7 +314,9 @@ const backToTrap = (opener: HTMLElement | null, closing?: HTMLElement) => {
   if (isTextEntry(a) && !closing?.contains(a)) return;
   restore(opener);
   const root = top();
-  if (root && root.isConnected && !root.contains(document.activeElement)) {
+  // A sheet over both halves closed: what opened it can be in the page beside, or on the stage manager's screen, over Live.
+  const beside = !!root && !!entryOf(root)?.page && !!opener && document.activeElement === opener && !!opener.closest(`${BESIDE},${OVER_LIVE}`);
+  if (root && root.isConnected && !beside && !root.contains(document.activeElement)) {
     const typing = isTextField(opener);
     // A text field that opened it keeps the on-screen keyboard down: leave focus be.
     if (!(typing && opener?.isConnected && root.contains(opener))) focusInto(root);
@@ -535,10 +566,51 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
   }, [active, ref, noRail, stays]);
 }
 
+/**
+ * Traps the focus in a full page that covers what it opened over (lib/pageLayers). Unlike
+ * useFocusTrap it may be told late, when a sheet is over the page already: it goes under it.
+ * Returns what to call when the page is gone (`closed`) or beside another now.
+ */
+export function trapPage(el: HTMLElement, opener: HTMLElement | null): (closed: boolean) => void {
+  const found = entryOf(el);
+  // It has a trap of its own.
+  if (found && !found.auto) return () => {};
+  if (found) stack.splice(stack.indexOf(found), 1);
+  const layer: Layer = { el, opener: found?.opener ?? opener, auto: false, page: true, seq: seqFor(el) };
+  let i = stack.length;
+  // Drawn under it by its z-index: under it too while that one is still coming up (a sheet, as the Duo is folded).
+  const under = (other: HTMLElement) => {
+    const [mine, theirs] = [zOf(el), zOf(other)];
+    return mine !== null && theirs !== null && mine < theirs;
+  };
+  while (i > 0 && (el.contains(stack[i - 1].el) || under(stack[i - 1].el) || !above(el, stack[i - 1].el))) i--;
+  stack.splice(i, 0, layer);
+  start();
+  // In the page beside it (a song open over its setlist, as the tablet turns): the focus is where it should be.
+  // One as large as the window and drawn under `el` is what `el` opened over, still in sight while `el` slides in;
+  // one drawn over it was beside it until now (the Duo folded, a window made narrow), its field still typed in.
+  const isBeside = Array.from(document.querySelectorAll<HTMLElement>(BESIDE)).some((p) => !p.contains(el) && p.contains(document.activeElement) && (!fillsWindow(p) || drawnOver(p, el)) && drawnOnTop(p));
+  if (topLayer() === layer && !el.contains(document.activeElement) && !isBeside) {
+    if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+  }
+  return (closed) => {
+    const active = document.activeElement;
+    const lost = !active || active === document.body || !active.isConnected || el.contains(active);
+    remove(layer);
+    if (closed && lost) handBack(layer.opener, el);
+  };
+}
+/** Has a trap of its own (useFocusTrap): nothing to add. */
+export const trapsItself = (el: HTMLElement): boolean => {
+  const l = entryOf(el);
+  return !!l && !l.auto && !l.page;
+};
+
 /** Input types that type no text (no on-screen keyboard). */
 const NO_TEXT = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
 /** A field taking typed text now: the on-screen keyboard is up for it. */
-const isTextEntry = (el: Element | null): boolean => {
+export const isTextEntry = (el: Element | null): boolean => {
   if (el instanceof HTMLTextAreaElement) return !el.readOnly && !el.disabled;
   if (el instanceof HTMLInputElement) return !NO_TEXT.has(el.type) && !el.readOnly && !el.disabled;
   return el instanceof HTMLElement && el.isContentEditable === true;

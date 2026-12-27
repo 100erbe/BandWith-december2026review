@@ -68,9 +68,9 @@ describe('bring your band', () => {
     expect(doc.querySelector('a.nextf')!.getAttribute('href')).toBe('/guides/how-to-start-a-band/');
   });
 
-  it('says what runs on an iPhone in both states of the App Store', () => {
+  it('says what runs on an iPhone: the app from the App Store', () => {
     const doc = page();
-    expect(text(doc.querySelector('#questions [data-ios="soon"]'))).toContain('use the browser for now');
+    expect(text(doc.querySelector('#questions'))).not.toContain('use the browser for now');
     expect(text(doc.querySelector('#questions [data-ios="live"]'))).toContain('App Store');
   });
 
@@ -130,8 +130,8 @@ describe('the footer’s two columns of BandWith’s own pages', () => {
   it('free tools and guides apart, with their title in the language; nothing lost', () => {
     expect(LANGS.map((l) => text(columns(l)[0].querySelector('h2')))).toEqual(['Free tools and guides', 'Strumenti e guide gratis', 'Herramientas y guías gratis']);
     const [free, rest] = columns('en').map((c) => [...c.querySelectorAll('a')].map((a) => a.getAttribute('href')));
-    expect(free).toEqual(['/stage-plot-maker/', '/setlist-maker/', '/templates/', '/guides/split-band-pay/', '/guides/how-many-songs-in-a-setlist/', '/guides/how-to-start-a-band/', '/compare/', '/bring-your-band/']);
-    expect(rest).toEqual(['/app/', '/band-management-app/', '/community/', '/agencies/', '/pricing/', '/get/', '/faq/', 'https://app.bandwith.fun/academy/en/']);
+    expect(free).toEqual(['/stage-plot-maker/', '/setlist-maker/', '/templates/', '/guides/split-band-pay/', '/guides/how-many-songs-in-a-setlist/', '/guides/how-to-start-a-band/', '/guides/transpose-a-song/', '/sheet-music-app/', '/compare/', '/bring-your-band/']);
+    expect(rest).toEqual(['/app/', '/free-tools/', '/guides/', '/band-management-app/', '/whats-new/', '/pricing/', '/get/', '/faq/', 'https://app.bandwith.fun/academy/en/']);
   });
 });
 

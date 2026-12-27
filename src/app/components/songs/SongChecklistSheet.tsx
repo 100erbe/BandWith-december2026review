@@ -1,15 +1,17 @@
 import React from 'react';
+import { SongWords } from '@/app/components/strong/SongRows';
 import { FormSheet, SearchField } from '@/app/components/bw';
 import { AlertCircle, AlertTriangle, Check, RefreshCw } from '@/app/components/icons';
 import { PillButton } from '@/app/components/bw/Form';
 import { cn } from '@/app/components/ui/utils';
 import { useT } from '@/lib/i18n';
+import { EmptyState, NoMatch } from '@/app/components/ui/EmptyState';
 
 export interface ChecklistRow {
   id: string;
   title: string;
-  /** Artist, key… under the title. */
-  detail?: string | null;
+  artist?: string | null;
+  songKey?: string | null;
 }
 
 /**
@@ -61,7 +63,7 @@ export const SongChecklistSheet: React.FC<{
     if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
   const q = query.trim().toLowerCase();
-  const shown = q ? rows.filter((r) => r.title.toLowerCase().includes(q) || (r.detail || '').toLowerCase().includes(q)) : rows;
+  const shown = q ? rows.filter((r) => r.title.toLowerCase().includes(q) || (r.artist || '').toLowerCase().includes(q)) : rows;
   const allShown = shown.length > 0 && shown.every((r) => checked.has(r.id));
   const toggle = (id: string) =>
     setChecked((prev) => {
@@ -104,7 +106,7 @@ export const SongChecklistSheet: React.FC<{
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-destructive" aria-hidden />
               <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
             </p>
-            <PillButton variant="white" size="sm" fullWidth={false} className="self-start" icon={<RefreshCw className="w-4 h-4" />} onClick={confirm} loading={busy} disabled={n === 0}>
+            <PillButton variant="dark" size="sm" fullWidth={false} className="self-start" icon={<RefreshCw className="w-4 h-4" />} onClick={confirm} loading={busy} disabled={n === 0}>
               {t('Try again')}
             </PillButton>
           </div>
@@ -125,6 +127,7 @@ export const SongChecklistSheet: React.FC<{
             {allShown ? t('Select none') : t('Select all')}
           </button>
         </div>
+        <NoMatch read when={rows.length > 0 && shown.length === 0} query={query} onClear={() => setQuery('')} sheet />
         <ul className="flex flex-col gap-1" aria-label={title}>
           {shown.map((r) => {
             const on = checked.has(r.id);
@@ -146,10 +149,7 @@ export const SongChecklistSheet: React.FC<{
                   >
                     {on && <Check className="w-4 h-4" />}
                   </span>
-                  <span className="flex-1 min-w-0 flex flex-col">
-                    <span className="bw-label-md truncate">{r.title}</span>
-                    {r.detail && <span className="bw-body-sm text-sheet-foreground/70 truncate">{r.detail}</span>}
-                  </span>
+                  <SongWords on title={r.title} artist={r.artist} songKey={r.songKey} />
                 </button>
               </li>
             );

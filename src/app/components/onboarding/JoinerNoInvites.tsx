@@ -1,7 +1,8 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, ArrowUpRight, Mail, RefreshCw, Users } from '@/app/components/icons';
+import { ArrowRight, Mail, Plus, RefreshCw, Search, Users } from '@/app/components/icons';
 import { AuthScreen, BackButton, Kicker, PillButton } from '@/app/components/bw/Form';
+import { CLOCK_CLEAR_END } from './OnboardingChrome';
 import { useT } from '@/lib/i18n';
 
 interface JoinerNoInvitesProps {
@@ -32,7 +33,7 @@ export const JoinerNoInvites: React.FC<JoinerNoInvitesProps> = ({
     return (
       <AuthScreen
         bodyClassName="pt-3 gap-5"
-        top={<BackButton onClick={onBack} className="bw-duo-rail-back" />}
+        top={<BackButton onClick={onBack} className="bw-lone-back" />}
         footer={
           <>
             {onSignIn && (
@@ -40,7 +41,7 @@ export const JoinerNoInvites: React.FC<JoinerNoInvitesProps> = ({
                 {t('I already have an account')}
               </PillButton>
             )}
-            <PillButton onClick={onCreateBand} trailingIcon={<ArrowUpRight className="w-5 h-5" />}>
+            <PillButton onClick={onCreateBand} icon={<ArrowRight className="w-5 h-5" />}>
               {t('Create account')}
             </PillButton>
           </>
@@ -52,7 +53,7 @@ export const JoinerNoInvites: React.FC<JoinerNoInvitesProps> = ({
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35 }}
         >
-          <Kicker overline={t('Join a band')} title={t('Invite found')} />
+          <Kicker overline={t('Join a band')} title={t('Invite found')} className={CLOCK_CLEAR_END} />
           <p className="bw-auth-lede text-[16px] leading-[1.45] tracking-[-0.003em] text-muted-foreground max-w-[340px] break-words">
             {foundBefore}
             <span className="text-foreground font-medium">{email}</span>
@@ -74,14 +75,14 @@ export const JoinerNoInvites: React.FC<JoinerNoInvitesProps> = ({
   return (
     <AuthScreen
       bodyClassName="pt-3 gap-5"
-      top={<BackButton onClick={onBack} className="bw-duo-rail-back" />}
+      top={<BackButton onClick={onBack} className="bw-lone-back" />}
       footer={
         <>
-          <PillButton variant="ghost" size="sm" onClick={onCreateBand} trailingIcon={<ArrowRight />}>
+          <PillButton variant="ghost" size="sm" icon={<Plus className="w-5 h-5" />} onClick={onCreateBand}>
             {t('Or create your own band')}
           </PillButton>
-          <PillButton variant="dark" onClick={onBack}>
-            {t('Try another email')}
+          <PillButton spoken={t('Try another email')} icon={<Search className="w-5 h-5" />} onClick={onBack}>
+            {t('Another email')}
           </PillButton>
         </>
       }
@@ -99,7 +100,7 @@ export const JoinerNoInvites: React.FC<JoinerNoInvitesProps> = ({
           ))}
         </div>
 
-        <Kicker overline={t('Nothing here yet')} title={t('No invites found')} />
+        <Kicker overline={t('Nothing here yet')} title={t('No invites found')} className={CLOCK_CLEAR_END} />
 
         <p className="bw-auth-lede text-[16px] leading-[1.45] tracking-[-0.003em] text-muted-foreground max-w-[340px] break-words">
           {notFoundBefore}

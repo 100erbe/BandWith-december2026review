@@ -9,7 +9,10 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({ getSongs: vi.fn(), getSetlists: vi.fn(), getSetlist: vi.fn() }));
 const chart = vi.hoisted(() => ({ result: 'offline-missing' as 'opened' | 'offline-missing' | 'failed', calls: [] as unknown[] }));
-vi.mock('@/lib/BandContext', () => ({ useBand: () => ({ selectedBand: { id: 'band-1', name: 'Hudson Line' }, isAdmin: true }) }));
+vi.mock('@/lib/BandContext', () => {
+  const useBand = () => ({ selectedBand: { id: 'band-1', name: 'Hudson Line' }, isAdmin: true });
+  return { useBand, useOptionalBand: useBand };
+});
 vi.mock('@/lib/supabase', () => ({ supabase: { from: () => ({ select: () => ({ eq: () => ({ data: [], error: null }) }) }) }, isDemoMode: false }));
 vi.mock('@/lib/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' } }) }));
 vi.mock('@/lib/haptics', () => ({ haptic: { tap: vi.fn(), medium: vi.fn(), confirm: vi.fn(), delete: vi.fn(), selection: vi.fn(), success: vi.fn(), error: vi.fn() } }));
@@ -54,8 +57,8 @@ describe('Open chart with no signal', () => {
   it('no copy on this device: says offline, not "Try again"', async () => {
     chart.result = 'offline-missing';
     await openChart();
-    expect(await screen.findByText(/You’re offline and this chart isn’t on this device/)).toBeTruthy();
-    expect(screen.queryByText('Could not open the chart. Try again.')).toBeNull();
+    expect(await screen.findByText(/You’re offline and this score isn’t on this device/)).toBeTruthy();
+    expect(screen.queryByText('Could not open the score. Try again.')).toBeNull();
     expect(chart.calls[0]).toEqual(['me', expect.objectContaining({ id: 'song-a' })]);
   });
 

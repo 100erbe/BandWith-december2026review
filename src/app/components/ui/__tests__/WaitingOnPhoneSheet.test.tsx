@@ -26,6 +26,7 @@ vi.mock('@/lib/liveOutbox', async (importOriginal) => ({
 }));
 
 import { waitingItems, WaitingOnPhoneSheet } from '../WaitingOnPhoneSheet';
+import { setEventTitles } from '@/lib/offline/droppedEventChange';
 import { OfflineBanner, AppOfflineBanner } from '../OfflineBanner';
 
 const MUTATIONS = [
@@ -37,14 +38,20 @@ const MUTATIONS = [
 
 describe('what waits on this phone (C-18)', () => {
   it('names each change', () => {
-    const items = waitingItems(MUTATIONS, [{ kind: 'order', setlistId: 'l1', rows: [], before: [] }] as never[], t);
+    const items = waitingItems(MUTATIONS, [{ kind: 'order', setlistId: 'l1', rows: [], before: [] }, { kind: 'setKey', rowId: 'r1', title: 'Ferry Lights', own: 'C', was: null, key: 'D' }] as never[], t);
     expect(items.map((i) => i.text)).toEqual([
       'New: Friday at The Loft',
       'Changed: Hoboken wedding',
       'Changes to a gig or rehearsal',
       'A gig or rehearsal deleted',
       'A new setlist order',
+      'Key in this setlist: D, Ferry Lights',
     ]);
+  });
+
+  it('a change of a newer version is said as that, not as a setlist (Dec 27)', () => {
+    const items = waitingItems([{ id: 'n', type: 'swap_rooms', timestamp: 1, retryCount: 0, payload: { eventId: 'e' } }] as never[], [], t);
+    expect(items.map((i) => i.text)).toEqual(['A change from a newer version of the app. Update the app to send it.']);
   });
 
   it('songs, setlists and answers by name, never as a gig deleted (Dec 23)', () => {
@@ -64,6 +71,30 @@ describe('what waits on this phone (C-18)', () => {
       ['repertoire', 'Changed: Rooftop Set'],
       ['repertoire', 'Song changes'],
       ['event', 'Your answer to an invite'],
+    ]);
+  });
+
+  it('says which gig or rehearsal, with its day; several changes of one are one line that counts them', () => {
+    const title: Record<string, string> = { e1: 'Rooftop Session', e2: 'Rooftop Session' };
+    setEventTitles((id) => title[id], (id) => ({ e1: '2026-12-26', e2: '2027-01-02' })[id]);
+    const m = (type: string, payload: object, id = type) => ({ id, type, timestamp: 1, retryCount: 0, payload });
+    const items = waitingItems([
+      m('update_event', { eventId: 'e1', updates: { notes: 'Load in from the alley' } }, 'a'),
+      m('update_event', { eventId: 'e2', updates: {} }, 'b'),
+      m('update_event', { eventId: 'e1', updates: { title: 'Rooftop Session at sunset' } }, 'c'),
+      m('delete_event', { eventId: 'e2' }),
+      m('rsvp', { eventId: 'e2' }),
+      m('pack_gear', { gigId: 'e2', itemId: 'amp' }),
+    ] as never[], [{ kind: 'order', setlistId: 'l1', eventId: 'e1', rows: [], before: [] }, { kind: 'order', setlistId: 'l2', rows: [], before: [] }] as never[], t);
+    setEventTitles(() => undefined);
+    expect(items.map((i) => i.text)).toEqual([
+      'Changed: Rooftop Session at sunset · Sat, Dec 26 · 2 changes',
+      'Changed: Rooftop Session · Sat, Jan 2',
+      'Deleted: Rooftop Session · Sat, Jan 2',
+      'Your answer to Rooftop Session · Sat, Jan 2',
+      '1 tick on a gig’s gear: Rooftop Session · Sat, Jan 2',
+      'A new setlist order: Rooftop Session · Sat, Dec 26',
+      'A new setlist order',
     ]);
   });
 

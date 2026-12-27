@@ -9,8 +9,12 @@
  */
 import { supabase } from '@/lib/supabase';
 import { newLocalId } from '@/lib/sessionUser';
+import { feeNoteOf, withFeeNote } from '@/lib/gigAmount';
+import { tellPriceSaved } from '@/lib/paidAmount';
 import { updateEvent } from './events';
 import { isMissingRpc, saveEventLineup, type LineupRow } from './eventMemberMoney';
+import { getEventPrivate } from './eventPrivate';
+import { keepSaid } from './gigPayment';
 
 /** One musician's fee: the one the sheet loaded and the new one. */
 export interface MemberFeeEdit {
@@ -147,8 +151,27 @@ async function saveUnchecked(eventId: string, save: FeeSave, fees: Record<string
 
 /** `fees`: the gig's new values (splitFeePatch). */
 export async function sendFeeSave(eventId: string, save: FeeSave, fees: Record<string, unknown>): Promise<FeeSaveOutcome> {
+  if (fees.payment_status !== 'tbd') return send(eventId, save, fees);
+  // Its price to be decided again: a gig marked paid isn't any more, and what was said of its deposit stays said.
+  let out: FeeSaveOutcome | undefined;
+  const { error } = await keepSaid([eventId], 'notPaid', async () => {
+    out = await send(eventId, save, fees);
+    return { error: out.kind === 'saved' ? null : 'error' in out ? out.error : new Error('Changed meanwhile'), maybe: out.kind === 'noAnswer' };
+  });
+  // The gig couldn't be read: nothing was sent.
+  return out ?? { kind: (error as { code?: string } | null)?.code ? 'error' : 'noAnswer', error };
+}
+
+async function send(eventId: string, save: FeeSave, fees: Record<string, unknown>): Promise<FeeSaveOutcome> {
   // A total that came out the same as the server's, and nothing else.
   if (Object.keys(fees).length === 0 && save.members.length === 0) return { kind: 'saved' };
+  if ('internal_notes' in fees) {
+    // The sheet writes only why the price isn't the quote's: every other line stays as it is on the gig now.
+    const { data: now, error: notRead } = await getEventPrivate([eventId]);
+    if (notRead) return { kind: (notRead as { code?: string }).code ? 'error' : 'noAnswer', error: notRead };
+    const row = now[0]?.private;
+    if (row) fees = { ...fees, internal_notes: withFeeNote(row.internal_notes as string | null, feeNoteOf(fees.internal_notes as string | null)) };
+  }
   const { data, error, status } = await supabase.rpc('bw_save_event_fees', {
     p_event_id: eventId,
     p_request: save.requestId,
@@ -168,5 +191,7 @@ export async function sendFeeSave(eventId: string, save: FeeSave, fees: Record<s
   }
   if (data === 0) return { kind: 'stale' };
   // Anything else (an empty reply from something in between) says nothing about the save: sent again.
-  return data === 1 || data === 2 ? { kind: 'saved' } : { kind: 'noAnswer', error: new Error('No answer to the fee save') };
+  if (data !== 1 && data !== 2) return { kind: 'noAnswer', error: new Error('No answer to the fee save') };
+  if ('fee' in fees) tellPriceSaved(eventId);
+  return { kind: 'saved' };
 }

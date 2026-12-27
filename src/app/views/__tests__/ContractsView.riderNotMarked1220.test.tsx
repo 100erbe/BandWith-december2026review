@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -23,7 +23,7 @@ vi.mock('@/lib/services/contracts', async (orig) => ({
   })),
   listLinkableEvents: vi.fn(async () => []),
   fetchBandName: vi.fn(async () => 'Velvet Static'),
-  updateContract: mocks.update,
+  markRiderSent: mocks.update,
 }));
 vi.mock('@/lib/services/eventStage', async (orig) => ({
   ...(await orig<typeof import('@/lib/services/eventStage')>()),
@@ -53,7 +53,7 @@ const shareWebLink = async () => {
   render(<ContractsView onBack={() => {}} bandId="b-1" />);
   await screen.findByRole('list', { name: 'Documents (1)' });
   fireEvent.click(screen.getByRole('button', { name: 'Actions for Technical rider' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Share web link' }));
+  fireEvent.click(await within(await screen.findByRole('dialog', { name: 'Options' })).findByRole('button', { name: 'Share web link' }));
   await waitFor(() => expect(mocks.update).toHaveBeenCalled());
 };
 

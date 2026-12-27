@@ -232,12 +232,12 @@ jobs:
           # Dot folders: upload-artifact@v4 skips hidden files unless asked.
           include-hidden-files: true
 
-  # The app's Playwright specs, split over 32 shards (standard runners are free
+  # The app's Playwright specs, split over 48 shards (standard runners are free
   # for this public repo). Playwright's own --shard cuts by test count, and the
   # open Duo profiles take ~19 s a test against 11-16 s for the others: on
   # 12-19 the 20 count-cut shards ran 7.7 to 17.6 minutes. The shards now split
   # by measured time (scripts/e2e-split.mjs, e2e/timings/app.json), about 8
-  # minutes of tests each. Why 32: the same tests run up to ~25% slower on some
+  # minutes of tests each. 48 since 2.0 (12-26: three times the tests, one of 32 passed the limit): the same tests run up to ~25% slower on some
   # runners than on others (a fleet of mixed machines; on 12-20 one shard ran
   # 0.86x and another 1.25x the median durations), and a run waits for its
   # slowest shard. The splitter lists the tests of this commit, so a new test
@@ -253,7 +253,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48]
     env:
       # The lifecycle model paths run in the "E2E lifecycles" job.
       E2E_SKIP_LIFECYCLES: 1
@@ -367,13 +367,37 @@ jobs:
           # Dot folders: upload-artifact@v4 skips hidden files unless asked.
           include-hidden-files: true
 
+  # The web app as it is released (production build): its worker installs and the
+  # app opens again with no signal (e2e/prod).
+  e2e-prod:
+    name: E2E production build
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/e2e-setup
+      - run: pnpm e2e:prod
+      - name: Upload report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report-prod
+          path: |
+            e2e/.report/
+            e2e/.results-prod/
+          retention-days: 7
+          # Dot folders: upload-artifact@v4 skips hidden files unless asked.
+          include-hidden-files: true
+
   # The one required E2E check on main: green when every E2E job passed, or was
   # skipped on purpose by "Changed areas". Shard counts can change without
   # touching branch protection.
   e2e-gate:
     name: E2E
     if: always()
-    needs: [changes, e2e, e2e-lifecycles, e2e-site]
+    needs: [changes, e2e, e2e-lifecycles, e2e-site, e2e-prod]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

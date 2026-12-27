@@ -1,5 +1,5 @@
 import { test, expect, type App } from '../fixtures';
-import { SEED, eventOption, openEvent } from '../support/flows';
+import { SEED, eventOption, openEvent, quotePage } from '../support/flows';
 
 /**
  * 12-20 #142 #144 #161: the band records the client's answer from the quote.
@@ -9,7 +9,7 @@ import { SEED, eventOption, openEvent } from '../support/flows';
  * quote" the server refuses says why.
  *
  * Demo data (src/lib/demo/seed.ts): Q-2026-0013 Northwind Conferences,
- * Year-end gala (negotiating, client page "discussing"); Hudson Valley Wedding
+ * Spring gala (negotiating, client page "discussing"); Hudson Valley Wedding
  * (confirmed gig, deposit paid).
  */
 
@@ -19,7 +19,7 @@ const GALA_GIG = '10000386-0000-4000-8000-000000000999';
 async function openQuote(app: App, quoteId: string) {
   // What a notification about a quote does (AuthenticatedApp's push-navigate).
   await app.page.evaluate((id) => window.dispatchEvent(new CustomEvent('push-navigate', { detail: { screen: 'quotes', quoteId: id } })), quoteId);
-  await expect(app.button('Edit quote').first()).toBeVisible();
+  await expect(quotePage(app)).toBeVisible();
   await app.settle();
 }
 
@@ -33,9 +33,9 @@ test('#144: Declined by mistake is undone from the toast; Edit off says why', as
   await app.button('Declined').first().click();
   const toast = app.page.getByText(app.t('Marked as declined'), { exact: true });
   await expect(toast).toBeVisible();
-  await expect(app.page.getByText(app.t('To change it, undo or make a copy.'))).toBeVisible();
-  await expect(app.button('Make a copy').first()).toBeVisible();
-  await app.check('quote declined: toast with Undo, line explaining Edit is off, Make a copy');
+  // The page's button is the way on: a copy of it.
+  await expect(app.page.getByTestId('quote-main-action')).toHaveText(app.t('Make a copy'));
+  await app.check('quote declined: toast with Undo, Make a copy');
   expect((await quoteRow(app, GALA)).status).toBe('declined');
 
   await app.button('Undo').first().click();
@@ -52,7 +52,7 @@ test('#142: Accepted, but the gig was cancelled: two steps, the reason, no Try a
   await app.editDb((db) => {
     const q = db.quotes.find((x) => x.id === GALA)!;
     db.events.push({
-      id: GALA_GIG, band_id: q.band_id, title: 'Year-end gala', event_type: 'corporate', status: 'cancelled',
+      id: GALA_GIG, band_id: q.band_id, title: 'Spring gala', event_type: 'corporate', status: 'cancelled',
       event_date: q.event_date, venue_name: 'Liberty Hall', venue_city: 'Jersey City', fee: 4700, currency: 'USD',
       client_name: 'Northwind Conferences', quote_id: GALA, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     });
@@ -60,7 +60,7 @@ test('#142: Accepted, but the gig was cancelled: two steps, the reason, no Try a
   });
   await openQuote(app, GALA);
   await acceptButton(app).click();
-  await expect(app.page.getByText(`${app.t('Quote accepted.')} ${app.t('The gig was cancelled, so it can’t be confirmed.')}`)).toBeVisible();
+  await expect(app.page.getByText(`${app.t('Quote accepted.')} ${app.t('The gig was canceled, so it can’t be confirmed.')}`)).toBeVisible();
   const step = app.page.getByTestId('quote-gig-step');
   await expect(step.getByText(app.t('Can’t be confirmed'), { exact: true })).toBeVisible();
   await expect(step.getByRole('button', { name: app.t('Try again') })).toHaveCount(0);

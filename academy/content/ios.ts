@@ -28,7 +28,7 @@ export const WEB_BILLING = /manage billing|gestisci pagamento|gestionar el pago|
 export const DROP_ARTICLES = ['android-app'];
 
 /** List items, table and device rows about another platform, or about paying on the web: `<article>/<block>.<index>`. */
-export const DROP_ITEMS = ['back-behaviour/1.5', 'device-differences/1.7', 'choose-a-plan/1.0'];
+export const DROP_ITEMS = ['back-behaviour/1.5', 'device-differences/1.7', 'choose-a-plan/1.0', 'live-v2-screen/5.1'];
 
 type Edit = [find: string, say: string];
 
@@ -49,14 +49,6 @@ export const EDITS: Record<string, Record<Lang, Edit>> = {
     fr: ['Trousseau ou Keystore', 'Trousseau'],
     de: ['Schlüsselbund oder Keystore', 'Schlüsselbund'],
     pt: ['Keychain ou Keystore', 'Keychain'],
-  },
-  'quote-drafts/0.0': {
-    en: ['(**Close quote wizard**) or **Cancel**, or use the system back gesture.', '(**Close quote wizard**) or **Cancel**.'],
-    it: ['o **Annulla**, oppure usa il gesto indietro di sistema.', 'o **Annulla**.'],
-    es: ['o **Cancelar**, o usa el gesto de volver del sistema.', 'o **Cancelar**.'],
-    fr: ['ou **Annuler**, ou utilise le geste retour du système.', 'ou **Annuler**.'],
-    de: ['oder **Abbrechen** oder nutze die Zurück-Geste des Systems.', 'oder **Abbrechen**.'],
-    pt: ['ou em **Cancelar**, ou use o gesto de voltar do sistema.', 'ou em **Cancelar**.'],
   },
   'back-behaviour/3.2': {
     en: ["the browser's Back works like Android Back but never exits;", "the browser's Back closes one layer at a time;"],
@@ -139,7 +131,7 @@ export const EDITS: Record<string, Record<Lang, Edit>> = {
     pt: ['sua conta da App Store ou do Google Play', 'sua conta da App Store'],
   },
   'bandleader-plan/3.0': {
-    en: ['A Pro you pay on the web or in Google Play is cancelled first', 'Any other Pro you pay for is cancelled first'],
+    en: ['A Pro you pay on the web or in Google Play is canceled first', 'Any other Pro you pay for is canceled first'],
     it: ['Un Pro pagato sul web o su Google Play va annullato prima', 'Ogni altro Pro che paghi va annullato prima'],
     es: ['Un Pro que pagas en la web o en Google Play se cancela primero', 'Cualquier otro Pro que pagas se cancela primero'],
     fr: ['Un Pro payé sur le web ou sur Google Play s’annule d’abord', 'Tout autre Pro que tu paies s’annule d’abord'],

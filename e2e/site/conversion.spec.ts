@@ -3,15 +3,15 @@ import { expect, test, type Browser, type BrowserContext, type Page } from '@pla
 /**
  * The path to sign-up on the v5 site (12-11), in a real browser:
  * - home hero ("Band with a plan", the word changes with the buttons under it):
- *   "Start free", the web app's Create account with the spot it was clicked in
- *   (src=site-hero), is the one main button on every device, "Play the pads"
- *   beside it, quieter; the home's last screen has the whole call to action
- *   (src=site-footer), every page's header the short one (src=site-nav);
+ *   "Start free" is the one main button on every device, "Play the pads"
+ *   beside it, quieter: Google Play on Android, with "or use it in your browser"
+ *   under it, the web app's Create account elsewhere, each with the spot it was
+ *   clicked in (site-hero; the home's last screen site-footer, the header
+ *   site-nav); on Apple's devices the App Store once its switch is on;
  * - /features/stage/#try (QR codes, shared links): the leader's song strip (it opens the setlist) on
  *   the first screen, clear of the header and the consent card;
  * - /get/: the door for the device in your hand first (Google Play on
- *   Android; on Apple "Start in Safari" until the App Store switch turns on,
- *   then the App Store), the web app second, a device picker always on screen;
+ *   Android, the App Store on Apple), the web app second, a device picker always on screen;
  * - Facebook's and Instagram's in-app browsers get a bar at the top with the
  *   way out; no other browser ever sees it;
  * - header, hero, consent and language controls take a tap on 44 × 44px;
@@ -84,10 +84,14 @@ const askConsent = async (page: Page) => {
 /** The header floats 14px under the top of the screen when nothing sits above it. */
 const NAV_TOP = 16;
 const SIGNUP = (spot: string) => `https://app.bandwith.fun/?start=signup&src=${spot}`;
+const APP_STORE = 'https://apps.apple.com/app/id6833975020';
+const PLAY = (spot: string) => `https://play.google.com/store/apps/details?id=fun.bandwith.app&referrer=${encodeURIComponent(`utm_source=bandwith_web&utm_medium=start_button&utm_content=${spot}`)}`;
+/** Where "Start free" leads on this device with the Apple switch off, as these tests keep it (site/src/core/startDoor.ts). */
+const START = (v: Visitor, spot: string) => (/Android/.test(v.ua ?? '') ? PLAY(spot) : SIGNUP(spot));
 
 test.beforeEach(({}, info) => { test.skip(info.project.name !== 'site-desktop', 'each test opens its own device'); });
 
-test.describe('home hero: the web app is the main door', () => {
+test.describe('home hero: one main door, the one that fits the device', () => {
   const devices: [string, Visitor][] = [
     ['an iPhone', { ua: UA.iphone, touch: 5 }],
     ['an Android phone', { ua: UA.android, touch: 5 }],
@@ -103,23 +107,28 @@ test.describe('home hero: the web app is the main door', () => {
       await ready(page);
       const hero = page.locator('.hero');
       await expect(hero.locator('h1')).toHaveText(/^Band with\s+a plan$/);
-      await expect(hero.locator('#say b')).toHaveText('The free app for gigging bands.');
-      // One main button, and it is the web sign-up from the hero.
+      await expect(hero.locator('#say b')).toHaveText('The free band manager app.');
+      // One main button: the store on Android, the web sign-up elsewhere, from the hero.
       const main = hero.locator('.cta .btn.big:visible');
       await expect(main).toHaveCount(1);
       await expect(main).toHaveId('cta');
       await expect(main).toHaveText('Start free');
-      await expect(main).toHaveAttribute('href', SIGNUP('site-hero'));
-      // The sound of the pads, beside the button and quieter than it; the words that finish the sentence under them.
+      await expect(main).toHaveAttribute('href', START(v, 'site-hero'));
+      const quiet = hero.locator('.viaweb');
+      if (/Android/.test(v.ua!)) {
+        await expect(quiet).toBeVisible();
+        await expect(quiet).toHaveAttribute('href', SIGNUP('site-hero'));
+        expect((await quiet.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      } else await expect(quiet).toBeHidden();
+      // The sound of the pads, beside the button and quieter than it; nothing else to press in the hero.
       const snd = hero.locator('#snd');
       await expect(snd).toBeVisible();
       await expect(snd.locator('span')).toHaveText('Play the pads');
-      await expect(hero.locator('#pick button')).toHaveText(['a plan', 'a page', 'a sub', 'an agency']);
-      const [b, s, k] = await rects(page, ['#cta', '#snd', '#pick']);
+      await expect(hero.locator('button')).toHaveCount(1);
+      const [b, s] = await rects(page, ['#cta', '#snd']);
       expect(Math.abs(s.y - b.y), 'the pads beside the button').toBeLessThan(2);
       expect(s.x).toBeGreaterThanOrEqual(b.x + b.width);
       expect(b.width).toBeGreaterThan(s.width);
-      expect(k.y).toBeGreaterThanOrEqual(b.y + b.height);
       for (const r of [b, s]) expect(r.height).toBeGreaterThanOrEqual(44);
       // The button on the first screen.
       expect(b.y + b.height).toBeLessThanOrEqual(page.viewportSize()!.height);
@@ -129,8 +138,8 @@ test.describe('home hero: the web app is the main door', () => {
   }
 
   for (const [lang, w] of [
-    ['it', { what: 'L’app gratuita per le band che suonano dal vivo.', go: 'Inizia gratis', pads: 'Suona i pad' }],
-    ['es', { what: 'La app gratis para bandas que tocan en directo.', go: 'Empieza gratis', pads: 'Toca los pads' }],
+    ['it', { what: 'L’app gratis di gestione band.', go: 'Inizia gratis', pads: 'Suona i pad' }],
+    ['es', { what: 'La app gratis de gestión de bandas.', go: 'Empieza gratis', pads: 'Toca los pads' }],
   ] as const) {
     test(`/${lang}/ on a phone: the same hero in ${lang}, its links in the page’s language`, async ({ browser }) => {
       const { context, page } = await visitor(browser, { ua: UA.iphone, touch: 5, lang });
@@ -143,7 +152,7 @@ test.describe('home hero: the web app is the main door', () => {
       await expect(main).toHaveAttribute('href', SIGNUP('site-hero'));
       await expect(hero.locator('#snd span')).toHaveText(w.pads);
       // Longer words still fit the phone: nothing cut, nothing wider than the screen.
-      const sels = ['#cta', '#snd', '#pick', '#say'];
+      const sels = ['#cta', '#snd', '#say'];
       (await rects(page, sels)).forEach((r, i) => {
         expect(r.x, sels[i]).toBeGreaterThanOrEqual(0);
         expect(r.x + r.width, sels[i]).toBeLessThanOrEqual(PHONE.width);
@@ -188,7 +197,21 @@ test.describe('home hero: the web app is the main door', () => {
   });
 
 
-  test('every page’s header has "Start free", and the home’s last screen the whole call to action', async ({ browser }) => {
+  test('an iPhone with the Apple app out: "Start free" is the App Store, the browser under it and in the menu', async ({ browser }) => {
+    const { context, page } = await visitor(browser, { ua: UA.iphone, touch: 5 });
+    await page.route('**/rest/v1/rpc/bw_store_banner', (r) => r.fulfill({ contentType: 'application/json', body: '{"ios":true,"android":true}' }));
+    await page.goto('/');
+    await ready(page);
+    for (const sel of ['#cta', '.nav > .btn', '#end .btn.big']) await expect(page.locator(sel), sel).toHaveAttribute('href', 'https://apps.apple.com/app/id6833975020');
+    await expect(page.locator('.hero .viaweb')).toBeVisible();
+    await page.locator('#burger').click();
+    await expect(page.locator('#menu .viaweb')).toBeVisible();
+    await expect(page.locator('#menu .viaweb')).toHaveAttribute('href', SIGNUP('site-menu'));
+    expect(page.url(), 'nobody is sent anywhere without a tap').toMatch(/\/$/);
+    await context.close();
+  });
+
+  test('every page’s header has "Start free", and so has the home’s last screen', async ({ browser }) => {
     test.slow(); // several pages or browsers in one test
     const { context, page } = await visitor(browser, { viewport: DESKTOP });
     for (const url of ['/', '/get/', '/features/stage/', '/faq/', '/pricing/', '/app/']) {
@@ -203,7 +226,7 @@ test.describe('home hero: the web app is the main door', () => {
     await ready(page);
     const end = page.locator('#end .btn.big:visible');
     await expect(end).toHaveCount(1);
-    await expect(end).toHaveText('Start free in your browser');
+    await expect(end).toHaveText('Start free');
     await expect(end).toHaveAttribute('href', SIGNUP('site-footer'));
     await context.close();
   });
@@ -257,14 +280,26 @@ test.describe('home hero: the web app is the main door', () => {
     }
   }
 
-  // The "Get the app" banner's room (partials/head.html) is kept before the first paint on an
-  // Android phone. Landing scrolled (#try) with a slow switches answer: the fixed header is never
+  // The "Get the app" banner's room (partials/head.html) is kept before the first paint on a
+  // phone. Landing scrolled (#try) with a slow switches answer: the fixed header is never
   // pushed down over the heading, and giving the room back (switch off) moves nothing on screen.
-  test('#try on Android with slow store switches: the kept banner room never covers the heading or moves the page', async ({ browser }) => {
-    const { context, page } = await visitor(browser, { ua: UA.android, touch: 5, viewport: { width: 360, height: 740 }, consent: 'denied' });
+  for (const [device, ua] of [['Android', UA.android], ['an iPhone', UA.iphone]] as const) test(`#try on ${device} with slow store switches: the kept banner room never covers the heading or moves the page`, async ({ browser }) => {
+    const { context, page } = await visitor(browser, { ua, touch: 5, viewport: { width: 360, height: 740 }, consent: 'denied' });
+    // With no answer for 6 s the <head> gives the room back by itself. Held here: on a busy machine the page alone
+    // takes longer to load, and this test is about the answer that comes late.
+    await page.addInitScript(() => {
+      const later = window.setTimeout.bind(window) as (...a: unknown[]) => number;
+      window.setTimeout = ((fn: unknown, ms?: number, ...rest: unknown[]) => (ms === 6000 ? 0 : later(fn, ms, ...rest))) as typeof window.setTimeout;
+    });
     let answer: () => void = () => {};
     const answered = new Promise<void>((r) => { answer = r; });
     await page.route('**/rest/v1/rpc/bw_store_banner', async (r) => { await answered; await r.fulfill({ contentType: 'application/json', body: '{"ios":false,"android":false}' }); });
+    // Here the answer is what gives the room back. The page's own "no card 6 s on" give-back (partials/head.html)
+    // would do it first on a slow runner, before there is anything to measure.
+    await context.addInitScript(() => {
+      const later = window.setTimeout.bind(window);
+      window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => (ms === 6000 ? 0 : later(fn, ms, ...args))) as typeof window.setTimeout;
+    });
     await page.goto('/features/stage/#try');
     await ready(page);
     const look = async () => {
@@ -316,7 +351,7 @@ test.describe('home hero: the web app is the main door', () => {
     const q = page.locator('#what details', { has: page.locator('summary', { hasText: 'Is BandWith free?' }) });
     await q.locator('summary').click();
     await expect(q).toHaveAttribute('open', '');
-    await expect(q.locator('p')).toContainText('The Free plan is free forever');
+    await expect(q.locator('p')).toContainText('Free plan costs nothing, doesn’t expire');
     await context.close();
   });
 });
@@ -326,11 +361,12 @@ test.describe('Get page: the app for the device in your hand first, the choice a
   const PHONE_LINE = 'Or start right here in the browser, nothing to install. Add the phone app later for automatic downloads and Bluetooth.';
   const OTHER_LINE = 'Plan gigs, rehearsals and setlists in your browser. For Bluetooth sync on stage with no signal, use the phone or tablet app.';
   const FACT = 'Gigs, rehearsals, setlists and Live, online';
+  /** Goes away when both stores have it (STORE_HAS_V2 in site/src/content/release.ts). */
+  const V2 = 'BandWith 2.0 is already here';
 
   for (const [name, v, order, btnText, href] of [
-    // Until the App Store has the app (the bw_store_banner ios switch, off here), the Apple door signs up in Safari.
-    ['iPhone', { ua: UA.iphone, touch: 5 }, ['ios', 'web', 'android'], 'Start in Safari', SIGNUP('site-get-ios')],
-    // Android installs from Google Play.
+    // Each phone installs from its own store.
+    ['iPhone', { ua: UA.iphone, touch: 5 }, ['ios', 'web', 'android'], 'Download on the App Store', APP_STORE],
     ['Android phone', { ua: UA.android, touch: 5 }, ['android', 'web', 'ios'], 'Get it on Google Play', null],
   ] as [string, Visitor, string[], string, string | null][]) {
     test(`${name}: ${order.join(', ')}, its button on the first screen`, async ({ browser }) => {
@@ -355,7 +391,7 @@ test.describe('Get page: the app for the device in your hand first, the choice a
       // The web door, second, in the words for a phone; the trust line between the first two doors.
       const web = page.locator('#web');
       await expect(web.locator('.gdoor__line:visible')).toHaveText(PHONE_LINE);
-      await expect(web.locator('.gdoor__facts li:visible')).toHaveText([FACT, 'The same account when you add the phone app']);
+      await expect(web.locator('.gdoor__facts li:visible')).toHaveText([FACT, V2, 'The same account when you add the phone app']);
       await expect(web.locator('[data-door="web"]')).toHaveAttribute('href', SIGNUP('site-get-web'));
       const trust = await box(page, '[data-trust]');
       const one = await box(page, `#${order[0]}`);
@@ -365,6 +401,34 @@ test.describe('Get page: the app for the device in your hand first, the choice a
       await context.close();
     });
   }
+
+  // 2026-12-27: at 1440×900 the buttons sat at y 1163, and an iPhone SE cut its own.
+  test('every button is on a computer’s first screen, the visitor’s own on the smallest phone’s, in the three languages', async ({ browser }) => {
+    test.slow(); // several pages or browsers in one test
+    for (const lang of ['', 'it/', 'es/']) {
+      for (const viewport of [DESKTOP, { width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+        const { context, page } = await visitor(browser, { ua: UA.mac, viewport });
+        await page.goto(`/${lang}get/`);
+        await ready(page);
+        const ends = await page.locator('.gdoor__btn:visible').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().bottom)));
+        expect(ends.length).toBe(3);
+        expect(Math.max(...ends), `${lang} ${viewport.width}×${viewport.height}`).toBeLessThanOrEqual(viewport.height);
+        await context.close();
+      }
+      for (const ua of [UA.iphone, UA.android]) {
+        const { context, page } = await visitor(browser, { ua, touch: 5, viewport: { width: 320, height: 640 } });
+        await page.goto(`/${lang}get/`);
+        await ready(page);
+        const b = await page.locator('.gdoor__btn:visible').first().evaluate((e) => e.getBoundingClientRect().bottom);
+        expect(b, `${lang} 320×640`).toBeLessThanOrEqual(640);
+        // The header: the pill keeps off the name.
+        const gap = await page.evaluate(() => document.querySelector('.nav > .btn')!.getBoundingClientRect().left - document.querySelector('.logo span')!.getBoundingClientRect().right);
+        expect(gap, `${lang} header`).toBeGreaterThanOrEqual(8);
+        expect(await noSideScroll(page)).toBe(true);
+        await context.close();
+      }
+    }
+  });
 
   test('the phone’s order and words are set by the page itself, before its scripts load', async ({ browser }) => {
     const { context, page } = await visitor(browser, { ua: UA.android, touch: 5, noModules: true });
@@ -388,7 +452,7 @@ test.describe('Get page: the app for the device in your hand first, the choice a
       expect(await doorIds(page)).toEqual(order);
       await expect(page.locator('html')).not.toHaveAttribute('data-phone', '');
       await expect(page.locator('#web .gdoor__line:visible')).toHaveText(OTHER_LINE);
-      await expect(page.locator('#web .gdoor__facts li:visible')).toHaveText([FACT, 'No Bluetooth, no automatic download']);
+      await expect(page.locator('#web .gdoor__facts li:visible')).toHaveText([FACT, V2, 'No Bluetooth, no automatic download']);
       const trust = await box(page, '[data-trust]');
       for (const id of order) { const d = await box(page, `#${id}`); expect(trust.y, id).toBeGreaterThanOrEqual(d.y + d.height); }
       expect(await noSideScroll(page)).toBe(true);
@@ -413,21 +477,6 @@ test.describe('Get page: the app for the device in your hand first, the choice a
     await context.close();
   });
 
-  test('the App Store switch on: the Apple door shows the App Store button instead of Safari', async ({ browser }) => {
-    const { context, page } = await visitor(browser, { ua: UA.iphone, touch: 5 });
-    // Registered last, so it answers instead of the visitor's "off".
-    await page.route('**/rest/v1/rpc/bw_store_banner', (r) => r.fulfill({ contentType: 'application/json', body: '{"ios":true,"android":false}' }));
-    await page.goto('/get/');
-    await ready(page);
-    expect(await doorIds(page)).toEqual(['ios', 'web', 'android']);
-    const btn = page.locator('#ios .gdoor__btn:visible');
-    await expect(btn).toHaveCount(1);
-    await expect(btn).toHaveText('Download on the App Store');
-    await expect(btn).toHaveAttribute('href', /^https:\/\/apps\.apple\.com\//);
-    await expect(page.locator('#ios [data-ios="soon"]')).toBeHidden();
-    await context.close();
-  });
-
   for (const lang of ['it', 'es'] as const) {
     test(`/${lang}/get/ on an iPhone: the iPhone door first, in ${lang}, every word translated`, async ({ browser }) => {
       const { context, page } = await visitor(browser, { ua: UA.iphone, touch: 5, lang });
@@ -436,8 +485,8 @@ test.describe('Get page: the app for the device in your hand first, the choice a
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
       expect(await doorIds(page)).toEqual(['ios', 'web', 'android']);
       await expect(page.locator('[data-trust]')).not.toBeEmpty();
-      await expect(page.locator('#ios [data-door="ios"]')).toBeVisible();
-      await expect(page.locator('#ios [data-door="ios"]')).toHaveAttribute('href', SIGNUP('site-get-ios'));
+      await expect(page.locator('#ios [data-door="ios-store"]')).toBeVisible();
+      await expect(page.locator('#ios [data-door="ios-store"]')).toHaveAttribute('href', APP_STORE);
       await expect(page.locator('#web [data-door="web"]')).toHaveAttribute('href', SIGNUP('site-get-web'));
       expect(await noSideScroll(page)).toBe(true);
       expect(await page.evaluate(() => [...((window as unknown as { __bwI18nMisses?: Set<string> }).__bwI18nMisses ?? [])])).toEqual([]);
@@ -705,7 +754,6 @@ test.describe('controls take a tap on 44 × 44px', () => {
       await size(page, '#burger');
       await size(page, '#cta');
       await size(page, '#snd');
-      await size(page, '#pick button');
       await size(page, '.ft [data-lang-switch] a');
       await size(page, '.ft [data-consent-open]');
       // The cookie card's buttons (it asks past the first screen on a phone).
@@ -717,7 +765,7 @@ test.describe('controls take a tap on 44 × 44px', () => {
       // The open menu's links and its language switch take a tap too.
       await page.locator('#burger').click();
       await expect(page.locator('.nav #menu')).toBeVisible();
-      await size(page, '.nav #menu > a');
+      await size(page, '.nav #menu > a:not(.viaweb)');
       await size(page, '.nav #menu [data-lang-switch] a');
       await page.locator('#burger').click();
       // The buttons still sit inside the header's pill.
@@ -755,7 +803,7 @@ test.describe('controls take a tap on 44 × 44px', () => {
     await expect(page.locator('.nav #menu .lg')).toHaveText('Log in');
     await size(page, '.nav > .btn');
     // The menu's links are words on the bar; what takes the click is 44px tall.
-    const links = await page.evaluate(() => [...document.querySelectorAll('.nav #menu > a')].map((a) => Math.round(a.getBoundingClientRect().height)));
+    const links = await page.evaluate(() => [...document.querySelectorAll('.nav #menu > a:not(.viaweb)')].map((a) => Math.round(a.getBoundingClientRect().height)));
     expect(links.length).toBeGreaterThanOrEqual(5);
     links.forEach((h, i) => expect(h, `menu link #${i}`).toBeGreaterThanOrEqual(44));
     await context.close();
@@ -818,13 +866,13 @@ test.describe('rehearsal poll: the next step after the result', () => {
     }
   };
   for (const [lang, name, v, href] of [
-    ['', 'iPhone', { ua: UA.iphone, touch: 5, viewport: { width: 375, height: 667 } }, '/get/#ios'],
-    ['it/', 'Android phone', { ua: UA.android, touch: 5, viewport: { width: 360, height: 740 } }, '/it/get/#android'],
-    ['es/', 'narrow phone (320px)', { ua: UA.iphone, touch: 5, viewport: { width: 320, height: 640 } }, '/es/get/#ios'],
-    ['', 'Duo closed (466×678)', { ua: UA.android, touch: 5, viewport: { width: 466, height: 678 } }, '/get/#android'],
+    ['', 'iPhone', { ua: UA.iphone, touch: 5, viewport: { width: 375, height: 667 } }, SIGNUP('site-poll')],
+    ['it/', 'Android phone', { ua: UA.android, touch: 5, viewport: { width: 360, height: 740 } }, PLAY('site-poll')],
+    ['es/', 'narrow phone (320px)', { ua: UA.iphone, touch: 5, viewport: { width: 320, height: 640 } }, SIGNUP('site-poll')],
+    ['', 'Duo closed (466×678)', { ua: UA.android, touch: 5, viewport: { width: 466, height: 678 } }, PLAY('site-poll')],
     ['it/', 'a computer', { ua: UA.windows, touch: 0, viewport: DESKTOP }, SIGNUP('site-poll')],
   ] as [string, string, Visitor, string][]) {
-    test(`/${lang}features/rehearsals-polls/ on ${name}: hidden until a date is locked in, then ${href}`, async ({ browser }) => {
+    test(`/${lang}features/rehearsals-polls/ on ${name}: hidden until a date is locked in, then ${/play/.test(href) ? 'Google Play' : 'the web sign-up'}`, async ({ browser }) => {
       test.slow(); // five taps through the poll, each answered by the demo's own animation
       const { context, page } = await visitor(browser, v);
       await page.goto(`/${lang}features/rehearsals-polls/`);

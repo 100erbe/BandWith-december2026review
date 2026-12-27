@@ -2,10 +2,12 @@ import { test, expect, type App } from '../fixtures';
 import type { Locator } from '@playwright/test';
 import type { NotificationTarget } from '../../src/lib/notificationRouting';
 import { keepEditing, question, setReadFaults, setWriteFaults } from '../support/b2';
-import { escapeRe, eventDetail, openCreate, openEvent, openEventOptions, pickGigDate, SEED, systemBack, toGigCheckStep } from '../support/flows';
+import { escapeRe, eventDetail, openCreate, openEvent, openEventOptions, pickGigDate, quoteTitle, SEED, systemBack } from '../support/flows';
 import { openHub, openHubPage } from '../support/hub';
+import { NOTICE, withNotice } from '../support/notices';
 import { FOCUS, liveDialog, openLive, openWithFocusSongs, type SeedNote } from '../support/live';
-import { openRepertoire, openSong, songPage } from '../support/songs';
+import { openRepertoire, openSong, openSongEditor, playOnPage } from '../support/songs';
+import { serveTrack } from '../support/practice';
 
 /**
  * A page opened by a notification is in front of whatever is on screen: every
@@ -17,7 +19,6 @@ import { openRepertoire, openSong, songPage } from '../support/songs';
 interface Ids { rooftop: string; wedding: string; chat: string; otherChat: string; poll: string; quote: string; notice: string }
 interface Destination { detail: (i: Ids) => Record<string, unknown>; page: (app: App) => Locator; /** Backs to where the user was (1: the page; 2: a sheet or form over its own page). */ backs?: 1 | 2 }
 
-const NOTICE = 'We couldn’t email Noa B.';
 const LATE_QUOTE = 'Harbor Lights Gala';
 const LATE_QUOTE_ID = '100003e7-0000-4000-8000-000000000999';
 const vis = (l: Locator) => l.filter({ visible: true });
@@ -75,21 +76,6 @@ const inFront = (page: Locator): Promise<boolean> =>
     }, undefined, { timeout: 1500 })
     .catch(() => false);
 
-/** "We couldn't email Noa" (292), the notice a push opens by itself. No invitation or poll waiting: the pop-up of the first one unread comes over any page, once after each start. */
-const withNotice = (app: App) =>
-  app.editDb((db) => {
-    const band = db.events.find((e) => e.title === SEED.wedding)!.band_id;
-    db.notifications = (db.notifications ?? []).filter((n) => !['event_invite', 'rehearsal_poll', 'rehearsal_proposal'].includes(String(n.type)));
-    db.notifications = [
-      {
-        id: '20000000-0000-4000-8000-000000000b10', user_id: db.band_members.find((m) => m.band_id === band && m.role === 'admin')!.user_id, band_id: band, type: 'system',
-        title: NOTICE, body: 'Hudson Valley Wedding: send them a message.', read: false, priority: 'high', created_at: '2026-11-16T14:00:00.000Z',
-        data: { kind: 'sub_not_emailed', server: true, email_kind: 'cancelled', event_id: db.events.find((e) => e.title === SEED.wedding)!.id, band_id: band, band_name: 'Velvet Static', deputy_name: 'Noa B.', email: null, phone: '+10000000002', event_title: SEED.wedding, event_date: '2026-11-21', role: 'Drums' },
-      },
-      ...db.notifications,
-    ];
-  });
-
 const NOTES: SeedNote[] = FOCUS.slice(0, 2).map((song, n) => ({ id: `20000000-0000-4000-8000-000000000b0${n}`, song, preset: 'tempo', forMe: true, byOther: true, daysBefore: 7 }));
 
 type Open = (app: App, i: Ids, dest: Record<string, unknown>) => Promise<unknown>;
@@ -106,29 +92,29 @@ const SCREENS: Record<string, Open> = {
   'a chat over that same page': (app, i, d) => over(app, d, { screen: 'chat', chatId: i.otherChat }, vis(app.page.locator('.bw-chat-detail')).last()),
   'the Settings hub': (app) => openHub(app),
   'the Inbox': async (app) => {
-    await app.page.getByRole('button', { name: new RegExp(`^${app.t('Notifications')}, \\d`) }).first().click();
+    // Looked at in an earlier round, they leave the bell's number: with nothing new it is only "Notifications".
+    await app.page.getByRole('button', { name: new RegExp(`^${app.t('Notifications')}(, \\d|$)`) }).filter({ visible: true }).first().click();
     await app.settle();
   },
   'the Create menu': (app) => app.tab('Create'),
   'a gig’s Options': async (app) => { await openEvent(app, SEED.wedding); await openEventOptions(app); },
   'a song': async (app) => { await openRepertoire(app); await openSong(app, 'Ferry Lights'); },
-  'Practice': async (app) => {
+  // The song plays on its page (Practice, the reader over it, before 2.0).
+  'a song playing': async (app) => {
+    await serveTrack(app);
     await openRepertoire(app);
     await openSong(app, 'Ferry Lights');
-    await songPage(app).getByRole('button', { name: new RegExp(app.t('Practice')) }).filter({ visible: true }).first().click();
+    await playOnPage(app);
     await app.settle();
   },
   'the song editor': async (app) => {
     await openRepertoire(app);
-    await openSong(app, 'Paper Boats');
-    await songPage(app).getByRole('button', { name: app.t('Editor'), exact: true }).click();
-    await app.settle();
+    await openSongEditor(app, 'Paper Boats');
   },
   Live: async (app) => { await openEvent(app, SEED.gigToday); await openLive(app, SEED.gigToday); },
-  'the chord editor': async (app, i, dest) => {
-    await SCREENS['Practice'](app, i, dest);
-    await app.page.getByRole('button', { name: app.t('Edit chords'), exact: true }).filter({ visible: true }).first().click();
-    await app.settle();
+  'the chord editor': async (app) => {
+    await openRepertoire(app);
+    await openSongEditor(app, 'Ferry Lights', 'Chords');
   },
   'a quote': async (app, i) => { await push(app, { screen: 'quotes', quoteId: i.quote }); await app.settle(); },
   'Band files': (app) => openHubPage(app, 'Band files'),
@@ -264,7 +250,7 @@ for (const tag of ['', ' @duo-book'])
     await vis(app.page.getByRole('button', { name: app.t('New quote'), exact: true })).first().click();
     await expect(form).toBeVisible();
     expect(await late.count(), 'the quote is not open yet').toBe(0);
-    const title = form.getByLabel(app.t('Event title')).first();
+    const title = await quoteTitle(app);
     await title.fill('Pier 40 Holiday Party');
     await land();
     await expect(ask, 'the quote is read: the app asks').toBeVisible();
@@ -329,7 +315,6 @@ for (const tag of ['', ' @duo-book'])
     await start();
     await openCreate(app, 'New gig');
     await pickGigDate(app);
-    await toGigCheckStep(app);
     const events = (await app.readDb()).events.length;
     await setWriteFaults(app, { 'events.insert': 'slow' });
     await app.page.getByRole('button', { name: new RegExp(escapeRe(app.t('Create gig')), 'i') }).filter({ visible: true }).last().click();
@@ -350,7 +335,6 @@ for (const tag of ['', ' @duo-book'])
     await start();
     await openCreate(app, 'New gig');
     await pickGigDate(app);
-    await toGigCheckStep(app);
     await app.page.evaluate(() => localStorage.setItem('bw-e2e-rpc-faults', JSON.stringify({ bw_save_event_lineup: 'fail' })));
     const chat = vis(app.page.locator('.bw-chat-detail')).last();
     await app.page.getByRole('button', { name: new RegExp(escapeRe(app.t('Create gig')), 'i') }).filter({ visible: true }).last().click();
@@ -392,7 +376,8 @@ test('the last tap wins: a gig still loading never lands over the page tapped af
     await app.page.waitForTimeout(2500);
     expect(await inFront(row.page(app)), `${event} then ${last}`).toBe(true);
     await expect(eventDetail(app).filter({ hasText: SEED.wedding })).toHaveCount(0);
-    await expect(app.page.getByRole('dialog')).toHaveCount(0);
+    // Money is a page announced as a dialog (2.0): no sheet over it.
+    await expect(app.page.locator('[role="dialog"]:not([data-bw-page])')).toHaveCount(0);
   }
 });
 
@@ -400,7 +385,7 @@ const FORMS: Record<string, { title: string; open: (app: App) => Promise<Locator
   'a personal gig': {
     title: 'Save as a draft?',
     open: async (app) => {
-      await openCreate(app, 'Add personal gig');
+      await openCreate(app, 'New personal gig');
       return app.page.getByPlaceholder(app.t('e.g. Solo acoustic set @ The Blue Room'), { exact: true });
     },
   },

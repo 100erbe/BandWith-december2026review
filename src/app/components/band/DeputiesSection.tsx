@@ -1,7 +1,8 @@
 import { keptRead } from '@/lib/offline/keptCopy';
 import { useBackOnline } from '@/app/hooks/useBackOnline';
 import React from 'react';
-import { InstrumentIcon, Link, Loader2, Mail, Pencil, Phone, Plus, Trash2, Users } from '@/app/components/icons';
+import { AlertCircle, InstrumentIcon, Link, Loader2, Mail, Pencil, Phone, Plus, Trash2 } from '@/app/components/icons';
+import { EmptyState, SkeletonRows } from '@/app/components/ui/EmptyState';
 import { UserError, userMessage } from '@/lib/userError';
 import { BwSheet, Card, IconButton, Tag } from '@/app/components/bw/Screen';
 import { ActionError } from '@/app/components/bw/SaveStatus';
@@ -22,13 +23,17 @@ import {
   type DeputyLiveGig,
 } from '@/lib/services/deputies';
 import { subRehearsalsOfGigs } from '@/lib/services/rehearsalSubs';
-import { intlLocale, useT } from '@/lib/i18n';
+import { dateName, useT } from '@/lib/i18n';
 import { TellSubButtons } from './TellSubButtons';
 import { deputyCoverage, type CoverageMember, instrumentText } from '@/lib/instruments';
 import { amountField } from '@/lib/amount';
 import { isRefusal } from '@/lib/saveAction';
 import { must, useLoad } from '@/lib/loadState';
+import { cn } from '@/app/components/ui/utils';
+import { LIST_TITLE, PERSON_NAME } from '@/app/components/home/HomeLabel';
 import { LoadFailed, SavedCopyLine } from '@/app/components/bw/LoadFailed';
+import { PaneHead } from '@/app/components/bw/PaneHead';
+import { BesidePane } from '@/app/components/bw/BesidePane';
 
 const EMPTY = { name: '', instrument: '', phone: '', email: '', fee: '', notes: '' };
 
@@ -41,9 +46,12 @@ export const DeputiesSection: React.FC<{
   bandId: string;
   bandName?: string;
   members?: CoverageMember[];
-  /** Told how many deputies the band has once they load (the tablet hub's tab counts). */
-  onCount?: (count: number) => void;
-}> = ({ bandId, bandName, members = [], onCount }) => {
+  /** Told how many deputies the band has once they load (the tablet hub's tab counts), or null: they could not be read. */
+  onCount?: (count: number | null) => void;
+  /** Two columns, on their own tab: who covers what stands beside the list. `onCoverage`: whether there is any. */
+  coverageBeside?: boolean;
+  onCoverage?: (shown: boolean) => void;
+}> = ({ bandId, bandName, members = [], onCount, coverageBeside = false, onCoverage }) => {
   const t = useT();
   const [deputies, setDeputies] = React.useState<Deputy[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -86,6 +94,7 @@ export const DeputiesSection: React.FC<{
       onCount?.(data.length);
       setError(null);
     }
+    if (e) onCount?.(null);
     setLoading(false);
   }, [bandId, onCount]);
   useBackOnline(load, savedAt !== null || notRead);
@@ -186,7 +195,7 @@ export const DeputiesSection: React.FC<{
   const gigDay = (day: string | null) => {
     if (!day) return t('Date to be confirmed');
     const [y, m, d] = day.slice(0, 10).split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(intlLocale(), { weekday: 'short', month: 'short', day: 'numeric' });
+    return dateName(new Date(y, m - 1, d), { weekday: 'short', month: 'short', day: 'numeric' });
   };
   const deleting = editing && editing !== 'new' ? editing : null;
   const deletingName = deleting?.name ?? t('This sub');
@@ -288,6 +297,55 @@ export const DeputiesSection: React.FC<{
 
   const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  const hasCoverage = !loading && !unavailable && !(notRead && deputies.length === 0) && coverage.rows.length > 0;
+  React.useEffect(() => onCoverage?.(hasCoverage), [onCoverage, hasCoverage]);
+  const gapsLine =
+    gaps === 0
+      ? t('Every instrument in the band has a sub.')
+      : gaps === 1
+        ? t('1 instrument has no sub yet.')
+        : t('{count} instruments have no sub yet.', { count: gaps });
+  const covered = hasCoverage && (
+    <Card className="gap-3">
+      {!coverageBeside && (
+        <div className="flex flex-col gap-0.5">
+          <h3 className="bw-label-md">{t('Who covers what')}</h3>
+          <p className="bw-body-sm text-muted-foreground">{gapsLine}</p>
+        </div>
+      )}
+      <ul className="flex flex-col divide-y divide-foreground/10" aria-label={t('Who covers what')}>
+        {coverage.rows.map((row) => (
+          <li key={row.key} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+            <span className="w-10 h-10 rounded-full bg-foreground/[0.08] flex items-center justify-center shrink-0" aria-hidden>
+              <InstrumentIcon instrumentId={row.key.split('+')[0]} className="w-5 h-5" />
+            </span>
+            <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+              <span className="bw-label-sm uppercase truncate">{instrumentText(row.label)}</span>
+              <span className="bw-body-sm text-muted-foreground truncate">{row.members.join(', ')}</span>
+              {row.deputies.length > 0 ? (
+                <span className="bw-body-sm truncate">{t('Subs: {names}', { names: row.deputies.map((d) => d.name).join(', ') })}</span>
+              ) : (
+                <span className="flex items-center gap-1.5 bw-label-sm">
+                  <AlertCircle aria-hidden className="w-4 h-4 shrink-0" />
+                  {t('No sub yet')}
+                </span>
+              )}
+            </span>
+            {row.deputies.length === 0 && (
+              <IconButton
+                label={t('Add a sub for {instrument}', { instrument: instrumentText(row.label) })}
+                variant="outline"
+                size="sm"
+                icon={<Plus />}
+                onClick={() => open('new', row.label)}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+
   return (
     <section aria-labelledby="deputies-title" className="@container flex flex-col gap-3 pt-2">
       <div className="flex items-center gap-3">
@@ -299,52 +357,10 @@ export const DeputiesSection: React.FC<{
       </div>
 
       <SavedCopyLine savedAt={savedAt} />
-      {!loading && !unavailable && !(notRead && deputies.length === 0) && coverage.rows.length > 0 && (
-        <Card className="gap-3">
-          <div className="flex flex-col gap-0.5">
-            <h3 className="bw-label-md">{t('Who covers what')}</h3>
-            <p className="bw-body-sm text-muted-foreground">
-              {gaps === 0
-                ? t('Every instrument in the band has a sub.')
-                : gaps === 1
-                  ? t('1 instrument has no sub yet.')
-                  : t('{count} instruments have no sub yet.', { count: gaps })}
-            </p>
-          </div>
-          <ul className="flex flex-col divide-y divide-foreground/10" aria-label={t('Who covers what')}>
-            {coverage.rows.map((row) => (
-              <li key={row.key} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-                <span className="w-10 h-10 rounded-full bg-foreground/[0.08] flex items-center justify-center shrink-0" aria-hidden>
-                  <InstrumentIcon instrumentId={row.key.split('+')[0]} className="w-5 h-5" />
-                </span>
-                <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                  <span className="bw-label-sm uppercase truncate">{row.label}</span>
-                  <span className="bw-body-sm text-muted-foreground truncate">{row.members.join(', ')}</span>
-                  {row.deputies.length > 0 ? (
-                    <span className="bw-body-sm truncate">{t('Subs: {names}', { names: row.deputies.map((d) => d.name).join(', ') })}</span>
-                  ) : (
-                    <span className="bw-body-sm text-destructive">{t('No sub yet')}</span>
-                  )}
-                </span>
-                {row.deputies.length === 0 && (
-                  <IconButton
-                    label={t('Add a sub for {instrument}', { instrument: row.label })}
-                    variant="outline"
-                    size="sm"
-                    icon={<Plus />}
-                    onClick={() => open('new', row.label)}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+      {coverageBeside ? covered && <BesidePane label={t('Who covers what')} head={<PaneHead title={t('Who covers what')} facts={gapsLine} />} testId="subs-coverage">{covered}</BesidePane> : covered}
 
       {loading ? (
-        <div className="flex justify-center py-6">
-          <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-        </div>
+        <SkeletonRows look="cards" lead="circle" count={2} />
       ) : unavailable ? (
         <Card className="gap-1">
           <p className="bw-label-md">{t('Coming with the next update')}</p>
@@ -353,13 +369,9 @@ export const DeputiesSection: React.FC<{
       ) : notRead && deputies.length === 0 ? (
         <LoadFailed message={t('Could not load the subs.')} onRetry={() => void load()} />
       ) : deputies.length === 0 ? (
-        <Card className="items-center text-center py-6 gap-3">
-          <Users className="w-8 h-8 text-muted-foreground" aria-hidden />
-          <p className="bw-body-sm text-muted-foreground">{t('No subs yet. Add the players you trust for each instrument.')}</p>
-          <PillButton size="md" variant="outline" fullWidth={false} icon={<Plus className="w-4 h-4" />} onClick={() => open('new')}>
-            {t('Add sub')}
-          </PillButton>
-        </Card>
+        <EmptyState actions={[{ label: t('Add sub'), icon: <Plus className="w-4 h-4" />, onClick: () => open('new') }]}>
+          {t('No subs yet. Add the players you trust for each instrument.')}
+        </EmptyState>
       ) : (
         // Grid: one column on phones and the closed Duo, two when wide.
         <ul className="grid grid-cols-1 @min-[600px]:grid-cols-2 gap-3" aria-label={t('Subs')}>
@@ -367,6 +379,7 @@ export const DeputiesSection: React.FC<{
             <li key={d.id}>
               <button
                 type="button"
+                data-hub-row
                 onClick={() => open(d)}
                 className="w-full h-full flex items-center gap-3 p-4 rounded-[24px] bg-card text-card-foreground text-left active:scale-[0.99] transition-transform"
               >
@@ -375,7 +388,7 @@ export const DeputiesSection: React.FC<{
                 </span>
                 <span className="flex-1 min-w-0 flex flex-col gap-1">
                   <span className="flex items-center gap-2 min-w-0">
-                    <span className="bw-label-md truncate">{d.name}</span>
+                    <span className={PERSON_NAME}>{d.name}</span>
                     {d.user_id && <Tag variant="accent">{t('On BandWith')}</Tag>}
                   </span>
                   <span className="flex items-center gap-1.5 min-w-0 bw-body-sm text-muted-foreground">
@@ -394,6 +407,7 @@ export const DeputiesSection: React.FC<{
       {error && !editing && <p role="alert" className="bw-body-sm text-destructive">{error}</p>}
 
       <BwSheet
+        tone="light"
         open={!!editing}
         onClose={close}
         // With a name a save is possible: Save / Keep editing / Discard; else Keep editing / Discard.
@@ -403,18 +417,18 @@ export const DeputiesSection: React.FC<{
         zIndex={102}
         footer={
           tellAfter ? (
-            <PillButton variant="white" onClick={() => { setTellAfter(null); setEditing(null); }}>
+            <PillButton variant="outline" onClick={() => { setTellAfter(null); setEditing(null); }}>
               {t('Done')}
             </PillButton>
           ) : confirm === 'delete' && liveGigs.state !== 'ok' ? (
-            <PillButton variant="white" onClick={() => setConfirm(null)} disabled={saving}>
+            <PillButton variant="outline" onClick={() => setConfirm(null)} disabled={saving}>
               {t('Keep')}
             </PillButton>
           ) : confirm ? (
             // A long "Delete and tell …" gets the whole width (phone), above Keep.
             <div className={confirm === 'delete' && hasGigs ? 'flex flex-col-reverse gap-2' : 'grid grid-cols-2 gap-2'}>
               <PillButton
-                variant="white"
+                variant="outline"
                 onClick={() => {
                   setConfirm(null);
                   setError(null);
@@ -438,12 +452,12 @@ export const DeputiesSection: React.FC<{
               )}
             </div>
           ) : refused ? (
-            <PillButton variant="white" onClick={close}>
+            <PillButton variant="outline" onClick={close}>
               {t('Close')}
             </PillButton>
           ) : (
             <div className="flex flex-col gap-2">
-              <PillButton disabled={!canSave} loading={saving} onClick={save}>
+              <PillButton disabled={!canSave} loading={saving} idle={editing !== 'new' && !dirty && !error} onClick={save}>
                 {editing === 'new' ? t('Add sub') : t('Save')}
               </PillButton>
               {editing && editing !== 'new' && (
@@ -456,18 +470,19 @@ export const DeputiesSection: React.FC<{
         }
       >
         {tellAfter ? (
-          <div className="flex flex-col gap-3 bw-body-md text-sheet-foreground/80">
+          <div className="flex flex-col gap-3 bw-body-md text-muted-foreground">
             <p>{t('{name} doesn’t know yet: send them a message. Their spots are open for another sub.', { name: tellAfter.deputy.name })}</p>
             <TellSubButtons
               name={tellAfter.deputy.name}
               phone={tellAfter.deputy.phone}
+              bandId={tellAfter.deputy.band_id}
               email={tellAfter.deputy.email}
               subject={bandName || t('Gig')}
               text={tellAfter.text}
             />
           </div>
         ) : confirm === 'delete' ? (
-          <div className="flex flex-col gap-3 bw-body-md text-sheet-foreground/80">
+          <div className="flex flex-col gap-3 bw-body-md text-muted-foreground">
             {liveGigs.state === 'loading' ? (
               <p role="status" className="flex items-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden />
@@ -480,10 +495,10 @@ export const DeputiesSection: React.FC<{
                 <p>{t('{name} is booked or asked for these gigs:', { name: deletingName })}</p>
                 <ul className="flex flex-col gap-2" aria-label={t('Gigs {name} is booked or asked for', { name: deletingName })}>
                   {liveGigs.gigs.map((g) => (
-                    <li key={g.requestId} className="flex items-center gap-3 rounded-[16px] bg-sheet-foreground/[0.08] px-3 py-2.5">
+                    <li key={g.requestId} className="flex items-center gap-3 rounded-[16px] bg-card px-3 py-2.5">
                       <span className="flex-1 min-w-0 flex flex-col">
-                        <span className="bw-label-md text-sheet-foreground truncate">{g.title}</span>
-                        <span className="bw-body-sm text-sheet-foreground/70">{gigDay(g.date)}</span>
+                        <span className={cn(LIST_TITLE, 'text-foreground')}>{g.title}</span>
+                        <span className="bw-body-sm text-muted-foreground">{gigDay(g.date)}</span>
                       </span>
                       <Tag variant={g.status === 'available' ? 'accent' : 'outline'} className="shrink-0">
                         {g.status === 'available' ? t('Booked') : g.status === 'maybe' ? t('Will confirm later') : t('Asked')}
@@ -510,7 +525,7 @@ export const DeputiesSection: React.FC<{
             {error && <ActionError message={error} onRetry={() => void remove()} retrying={saving} />}
           </div>
         ) : confirm === 'unlink' ? (
-          <div className="flex flex-col gap-3 bw-body-md text-sheet-foreground/80">
+          <div className="flex flex-col gap-3 bw-body-md text-muted-foreground">
             <p>
               {t("{name}'s account stops getting requests in the app and no longer sees this band's gigs.", { name: editing && editing !== 'new' ? editing.name : t('This sub') })}
             </p>
@@ -518,7 +533,7 @@ export const DeputiesSection: React.FC<{
             {error && <p role="alert" className="bw-body-sm text-destructive">{error}</p>}
           </div>
         ) : confirm === 'revoke' ? (
-          <div className="flex flex-col gap-3 bw-body-md text-sheet-foreground/80">
+          <div className="flex flex-col gap-3 bw-body-md text-muted-foreground">
             <p>
               {t('Reply and calendar links already sent to {name} stop working. The next request you send carries a new one.', { name: editing && editing !== 'new' ? editing.name : t('This sub') })}
             </p>
@@ -533,12 +548,12 @@ export const DeputiesSection: React.FC<{
             }}
           >
             {editing && editing !== 'new' && !refused && editing.user_id && (
-              <div className="rounded-[20px] bg-sheet-foreground/[0.08] p-4 flex flex-col gap-1">
+              <div className="rounded-[20px] bg-card p-4 flex flex-col gap-1">
                 <p className="bw-label-md flex items-center gap-2">
                   <Link className="w-4 h-4 shrink-0" aria-hidden />
                   {t('On BandWith')}
                 </p>
-                <p className="bw-body-sm text-sheet-foreground/70">{t('{name} answers in the app: requests and changes reach them as notifications.', { name: editing.name })}</p>
+                <p className="bw-body-sm text-muted-foreground">{t('{name} answers in the app: requests and changes reach them as notifications.', { name: editing.name })}</p>
                 <button
                   type="button"
                   className="bw-label-sm underline underline-offset-2 min-h-[44px] self-start"
@@ -564,15 +579,14 @@ export const DeputiesSection: React.FC<{
               </button>
             )}
             {notice && (
-              <p role="status" className="bw-body-sm rounded-[20px] bg-sheet-foreground/[0.08] p-4">
+              <p role="status" className="bw-body-sm rounded-[20px] bg-card p-4">
                 {notice}
               </p>
             )}
             <fieldset disabled={refused} className="contents">
-            <PillField tone="sheet" label={t('Name')} value={form.name} onChange={set('name')} maxLength={120} autoComplete="off" required />
-            <PillField tone="sheet" label={t('Instrument')} value={form.instrument} onChange={set('instrument')} maxLength={60} placeholder={t('Bass, drums…')} />
+            <PillField label={t('Name')} value={form.name} onChange={set('name')} maxLength={120} autoComplete="off" required />
+            <PillField label={t('Instrument')} value={form.instrument} onChange={set('instrument')} maxLength={60} placeholder={t('Bass, drums…')} />
             <PillField
-              tone="sheet"
               label={t('Phone (WhatsApp)')}
               icon={<Phone className="w-5 h-5" />}
               value={form.phone}
@@ -583,7 +597,6 @@ export const DeputiesSection: React.FC<{
               placeholder={t('(201) 555-0142')}
             />
             <PillField
-              tone="sheet"
               label={t('Email')}
               icon={<Mail className="w-5 h-5" />}
               value={form.email}
@@ -595,7 +608,6 @@ export const DeputiesSection: React.FC<{
               error={emailInvalid ? t('Check the email address.') : null}
             />
             <PillField
-              tone="sheet"
               label={t('Usual fee')}
               value={form.fee}
               onChange={set('fee')}
@@ -603,7 +615,7 @@ export const DeputiesSection: React.FC<{
               placeholder={t('Optional')}
               error={feeInvalid ? t('Use a number, like 150.') : null}
             />
-            <PillField tone="sheet" label={t('Notes')} value={form.notes} onChange={set('notes')} maxLength={1000} placeholder={t('Reads charts, has own gear…')} />
+            <PillField label={t('Notes')} value={form.notes} onChange={set('notes')} maxLength={1000} placeholder={t('Reads charts, has own gear…')} />
             </fieldset>
             {/* 198, 219: next to the fields, with the way forward (Try again, or Ask an admin). */}
             {error && <ActionError message={error} refused={refused} onRetry={() => void save()} retrying={saving} />}

@@ -1,18 +1,23 @@
 import { motion } from 'motion/react';
 import { useSheetDrag } from '@/app/components/bw/useSheetDrag';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { AboveButtonHome, AboveButtonSlot } from '@/app/components/bw/AboveButton';
 import { MonthCarousel, type MonthCarouselHandle } from './MonthCarousel';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Calendar, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, X, AlertTriangle } from '@/app/components/icons';
+import { SheetTitle } from '@/app/components/bw/SheetTitle';
 import { cn } from './utils';
 import { IconButton } from '@/app/components/bw/Screen';
 import { RailSheet } from '@/lib/railActions';
 import { useSystemBack } from '@/lib/backStack';
 import { PillButton } from '@/app/components/bw/Form';
-import { t, useT, intlLocale, weekdayInitials } from '@/lib/i18n';
+import { useLargeText } from '@/lib/textScale';
+import { dateName, t, useT, intlLocale, weekdayInitials } from '@/lib/i18n';
 import { useBandFreeDays } from '@/lib/bandAvailability';
 import { FreeHeatLegend, heatStyle, freeTone } from './FreeHeat';
 import { isCancelledGig } from '@/lib/eventStatus';
+import { daysOf } from '@/lib/recurrenceSkips';
+import { addDaysLocal as addDays } from '@/lib/assetStatus';
 
 export type DatePickerEventKind = 'gig' | 'rehearsal' | 'personal' | 'quote';
 
@@ -31,19 +36,24 @@ interface PickerSourceEvent {
   eventType?: string;
   band_id?: string;
   cancelled?: boolean;
+  is_recurring?: boolean;
+  recurrence_rule?: unknown;
 }
 
 /**
  * Maps app events to DatePicker events. Same kind rules as the calendar
  * (EventsView `calendarKind`). `excludeEventId` drops the event being edited.
+ * A repeating rehearsal is on each of its dates, a year from today: before, only
+ * its first one was marked and "next Tuesday" looked free.
  */
 export const toDatePickerEvents = (
   list: PickerSourceEvent[] | undefined,
   excludeEventId?: string,
+  today: string = getTodayStr(),
 ): DatePickerEvent[] =>
   (list || [])
     .filter(e => !!e.date && !isCancelledGig(e) && (!excludeEventId || e.eventId !== excludeEventId))
-    .map(e => {
+    .flatMap(e => {
       const s = (e.status || '').toUpperCase();
       const kind: DatePickerEventKind =
         s === 'REHEARSAL' || e.eventType === 'rehearsal'
@@ -53,7 +63,10 @@ export const toDatePickerEvents = (
             : !e.band_id
               ? 'personal'
               : 'gig';
-      return { date: String(e.date).slice(0, 10), kind };
+      const own = String(e.date).slice(0, 10);
+      if (!e.is_recurring || !e.recurrence_rule) return [{ date: own, kind }];
+      // A first date in the past keeps its mark too, unless it was deleted.
+      return daysOf(e, own < today ? own : today, addDays(today, 366)).map(date => ({ date, kind }));
     });
 
 const kindNoun = (kind: DatePickerEventKind): string => {
@@ -79,6 +92,8 @@ export interface DatePickerProps {
   value?: string; // "YYYY-MM-DD" or ""
   onChange: (value: string) => void;
   className?: string;
+  /** The day is what the page is about: written whole (it wraps, never cut), without this year's number. */
+  lead?: boolean;
   disabled?: boolean;
   placeholder?: string;
   id?: string;
@@ -125,7 +140,8 @@ export const getNextWeekendStr = (): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export const formatDisplayDate = (dateStr: string): string => {
+/** `short`: without the year when it is this year's. */
+export const formatDisplayDate = (dateStr: string, short = false): string => {
   if (!dateStr) return '';
   const d = new Date(dateStr + 'T00:00:00');
   if (isNaN(d.getTime())) return dateStr;
@@ -133,11 +149,11 @@ export const formatDisplayDate = (dateStr: string): string => {
   const todayStr = getTodayStr();
   const tomorrowStr = getTomorrowStr();
 
-  const formatted = d.toLocaleDateString(intlLocale(), {
+  const formatted = dateName(d, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
-    year: 'numeric',
+    ...(short && dateStr.slice(0, 4) === todayStr.slice(0, 4) ? {} : { year: 'numeric' as const }),
   });
 
   if (dateStr === todayStr) {
@@ -199,6 +215,7 @@ export const PickerSheet: React.FC<PickerSheetProps> = ({
       <DialogPrimitive.Content asChild aria-describedby={undefined}>
       <motion.div
         {...drag.sheet}
+        data-picker-sheet=""
         className={cn(
           // bw-picker: on the iPhone Duo open the form that asked moves to the
           // leading page while the picker is open (src/styles/duo-panes.css).
@@ -208,13 +225,16 @@ export const PickerSheet: React.FC<PickerSheetProps> = ({
         )}
         style={{ zIndex, ...contentStyle }}
       >
+        <AboveButtonHome>
         {/* Sheet Header (Style=Light): swipe it down to close */}
         <div className="shrink-0 px-5 pt-3 pb-2 flex flex-col gap-3" {...drag.handle}>
           <span className="bw-grabber mx-auto w-10 h-[5px] rounded-full bg-muted-foreground/55" aria-hidden />
           <div className="flex items-center gap-3">
             <div className="flex-1 min-w-0 flex flex-col gap-1">
-              {overline && <p className="bw-label-sm text-muted-foreground truncate">{overline}</p>}
-              <DialogPrimitive.Title className="bw-h1 text-foreground [overflow-wrap:anywhere]">{title}</DialogPrimitive.Title>
+              {overline && <p data-picker-overline="" className="bw-label-sm text-muted-foreground truncate">{overline}</p>}
+              <DialogPrimitive.Title asChild>
+                <SheetTitle>{title}</SheetTitle>
+              </DialogPrimitive.Title>
             </div>
             {/* iPhone Duo: an existing rail Back closes the picker first
                 (Figma "Closed · Picker / Date"). */}
@@ -226,10 +246,14 @@ export const PickerSheet: React.FC<PickerSheetProps> = ({
         </div>
 
         {/* Sheet body */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 flex flex-col gap-3">{children}</div>
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 flex flex-col gap-3">
+          {children}
+          <AboveButtonSlot className="" />
+        </div>
         <div className="shrink-0 px-5 pt-3" style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 24px)' }}>
           {footer}
         </div>
+        </AboveButtonHome>
       </motion.div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
@@ -288,9 +312,64 @@ const monthCells = (year: number, month: number): { day: number; inMonth: boolea
   return cells;
 };
 
+/** Days with something on them, each with its kinds ("a gig", "a rehearsal"). */
+const kindsByDay = (events?: DatePickerEvent[]) => {
+  const map = new Map<string, DatePickerEventKind[]>();
+  (events || []).forEach(ev => {
+    const key = (ev.date || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+    const list = map.get(key);
+    if (list) {
+      if (!list.includes(ev.kind)) list.push(ev.kind);
+    } else map.set(key, [ev.kind]);
+  });
+  return map;
+};
+
+/** "⚠ Dec 12 has a gig — Dec 13 is free.": nothing on a day with nothing else. */
+export const DayConflictHint: React.FC<{ value: string; events?: DatePickerEvent[]; onPick: (date: string) => void; className?: string }> = ({ value, events, onPick, className }) => {
+  const t = useT();
+  const conflict = useMemo(() => {
+    if (!value) return null;
+    const byDay = kindsByDay(events);
+    const kinds = byDay.get(value);
+    if (!kinds?.length) return null;
+    const cursor = new Date(value + 'T00:00:00');
+    if (isNaN(cursor.getTime())) return null;
+    let nextFree: string | null = null;
+    for (let i = 0; i < 366 && !nextFree; i++) {
+      cursor.setDate(cursor.getDate() + 1);
+      const key = ymd(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
+      if (!byDay.has(key)) nextFree = key;
+    }
+    const short = (key: string) => dateName(new Date(key + 'T00:00:00'), { month: 'short', day: 'numeric' });
+    return { day: short(value), kind: kinds[0], nextFree, nextFreeLabel: nextFree ? short(nextFree) : null };
+  }, [value, events]);
+  if (!conflict) return null;
+  return (
+    <p role="status" className={cn('flex items-start gap-2 bw-body-sm text-foreground', className)}>
+      <AlertTriangle className="w-4 h-4 shrink-0 mt-px text-foreground" aria-hidden />
+      <span>
+        {dayHasKind(conflict.day, conflict.kind)}
+        {conflict.nextFree && conflict.nextFreeLabel && (
+          <>
+            {' — '}
+            <button type="button" onClick={() => onPick(conflict.nextFree!)} className="relative underline underline-offset-2 cursor-pointer after:absolute after:-inset-3 after:content-['']">
+              {conflict.nextFreeLabel}
+            </button>{' '}
+            {t('is free.')}
+          </>
+        )}
+        {!conflict.nextFree && '.'}
+      </span>
+    </p>
+  );
+};
+
 export const DatePicker: React.FC<DatePickerProps> = ({
   value = '',
   onChange,
+  lead = false,
   className,
   disabled = false,
   placeholder: placeholderProp,
@@ -307,18 +386,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   const [open, setOpen] = useState(false);
 
   // "YYYY-MM-DD" → kinds on that day (first one wins for the dot colour).
-  const eventsByDay = useMemo(() => {
-    const map = new Map<string, DatePickerEventKind[]>();
-    (events || []).forEach(ev => {
-      const key = (ev.date || '').slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
-      const list = map.get(key);
-      if (list) {
-        if (!list.includes(ev.kind)) list.push(ev.kind);
-      } else map.set(key, [ev.kind]);
-    });
-    return map;
-  }, [events]);
+  const eventsByDay = useMemo(() => kindsByDay(events), [events]);
 
   // Month on screen: an offset from the month the picker opened on, so the
   // calendar can be swiped (MonthCarousel) as well as moved with the arrows.
@@ -379,7 +447,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   // One month's day cells (the month on screen and the two that peek while swiping).
   const heat = !!freeDays;
   const renderGrid = (year: number, month: number, active: boolean) => (
-    <div className="grid grid-cols-7 gap-x-1 gap-y-2" data-bw-heatmap={heat ? '' : undefined}>
+    <div data-month-days className="grid grid-cols-7 gap-x-1 gap-y-2" data-bw-heatmap={heat ? '' : undefined}>
       {monthCells(year, month).map(({ day, inMonth }, i) => {
         if (!inMonth) {
           return (
@@ -429,7 +497,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
           >
             <span className="leading-none">{day}</span>
             {free && (
-              <span aria-hidden className="bw-heat-count text-[9px] leading-none font-mono opacity-80">
+              <span aria-hidden className="bw-heat-count text-[12px] leading-none font-mono opacity-80">
                 {free.free}/{free.total}
               </span>
             )}
@@ -459,33 +527,32 @@ export const DatePicker: React.FC<DatePickerProps> = ({
     if (!eventsByDay.has(dateStr)) setOpen(false);
   };
 
-  // Hint: "⚠ Dec 12 has a gig — Dec 13 is free."
-  const conflict = useMemo(() => {
-    if (!value) return null;
-    const kinds = eventsByDay.get(value);
-    if (!kinds?.length) return null;
-    const d = new Date(value + 'T00:00:00');
-    if (isNaN(d.getTime())) return null;
-    let nextFree: string | null = null;
-    const cursor = new Date(d);
-    for (let i = 0; i < 366; i++) {
-      cursor.setDate(cursor.getDate() + 1);
-      const key = ymd(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
-      if (!eventsByDay.has(key)) {
-        nextFree = key;
-        break;
-      }
-    }
-    const short = (key: string) =>
-      new Date(key + 'T00:00:00').toLocaleDateString(intlLocale(), { month: 'short', day: 'numeric' });
-    return { day: short(value), kind: kinds[0], nextFree, nextFreeLabel: nextFree ? short(nextFree) : null };
-  }, [value, eventsByDay]);
+  // The day just picked stays in view over what the footer says of it: with large text the footer leaves few weeks.
+  // Once for that day, and once more when "3 of 5 free" makes the footer taller: turning the month stays where it is.
+  const large = useLargeText();
+  const weeksRef = useRef<HTMLDivElement>(null);
+  const broughtRef = useRef({ day: '', withFree: false });
+  const withFree = !!selectedFree;
+  const dayOnScreen = !!value && monthsBetween(base, value) === offset;
+  useEffect(() => {
+    if (!open) broughtRef.current = { day: '', withFree: false };
+    if (!open || !large || !dayOnScreen) return;
+    const was = broughtRef.current;
+    if (was.day === value && (was.withFree || !withFree)) return;
+    const at = requestAnimationFrame(() => {
+      const day = weeksRef.current?.querySelector('[aria-pressed="true"]');
+      if (!day) return;
+      broughtRef.current = { day: value, withFree };
+      day.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    });
+    return () => cancelAnimationFrame(at);
+  }, [open, large, value, dayOnScreen, withFree]);
 
   const selectedLabel = useMemo(() => {
     if (!value) return '';
     const d = new Date(value + 'T00:00:00');
     if (isNaN(d.getTime())) return value;
-    return d.toLocaleDateString(intlLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
+    return dateName(d, { weekday: 'short', day: 'numeric', month: 'short' });
   }, [value]);
 
   const shortcuts: { label: string; date: string }[] = [
@@ -507,8 +574,8 @@ export const DatePicker: React.FC<DatePickerProps> = ({
       )}
     >
       {showIcon && <Calendar className="w-5 h-5 shrink-0" aria-hidden />}
-      <span className={cn('flex-1 min-w-0 truncate', !value && 'text-muted-foreground/60')}>
-        {value ? formatDisplayDate(value) : placeholder}
+      <span className={cn('flex-1 min-w-0', !lead && 'truncate', !value && 'text-muted-foreground')}>
+        {value ? formatDisplayDate(value, lead) : placeholder}
       </span>
     </button>
   );
@@ -521,7 +588,8 @@ export const DatePicker: React.FC<DatePickerProps> = ({
       overline={t('Pick a day')}
       title={titleFromPlaceholder(placeholder, t('Date'))}
       footer={
-        <div className="flex flex-col gap-3">
+        <div data-picker-foot="" className="flex flex-col gap-3">
+          {/* They answer the tap on a day (a busy one keeps the sheet open): beside the button at every text size. */}
           {selectedFree && (
             <p role="status" className={cn('flex items-center gap-2 bw-label-sm', freeTone(selectedFree))}>
               <span aria-hidden className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
@@ -530,30 +598,9 @@ export const DatePicker: React.FC<DatePickerProps> = ({
                 : t('{free} of {total} free', { free: selectedFree.free, total: selectedFree.total })}
             </p>
           )}
-          {conflict && (
-            <p role="status" className="flex items-start gap-2 bw-body-sm text-foreground">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-px text-warning" aria-hidden />
-              <span>
-                {dayHasKind(conflict.day, conflict.kind)}
-                {conflict.nextFree && conflict.nextFreeLabel && (
-                  <>
-                    {' — '}
-                    <button
-                      type="button"
-                      onClick={() => handleSelectShortcut(conflict.nextFree!)}
-                      className="underline underline-offset-2 cursor-pointer"
-                    >
-                      {conflict.nextFreeLabel}
-                    </button>{' '}
-                    {t('is free.')}
-                  </>
-                )}
-                {!conflict.nextFree && '.'}
-              </span>
-            </p>
-          )}
-          <PillButton icon={<Check className="w-5 h-5" />} disabled={!value} onClick={() => setOpen(false)}>
-            {value ? t('Select {date}', { date: selectedLabel }) : t('Select a day')}
+          <DayConflictHint value={value} events={events} onPick={handleSelectShortcut} />
+          <PillButton spoken={value ? t('Select {date}', { date: selectedLabel }) : undefined} icon={<Check className="w-5 h-5" />} disabled={!value} onClick={() => setOpen(false)}>
+            {t('Select')}
           </PillButton>
         </div>
       }
@@ -570,7 +617,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
       )}
 
       {/* Calendar Month */}
-      <div className="flex flex-col gap-2">
+      <div ref={weeksRef} className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <IconButton label={t('Previous month')} icon={<ArrowLeft />} size="sm" onClick={prevMonth} />
           <IconButton label={t('Next month')} icon={<ArrowRight />} size="sm" onClick={nextMonth} />
@@ -580,7 +627,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
         </div>
 
         {/* Weekdays */}
-        <div className="grid grid-cols-7 gap-x-1 py-1 rounded-full bg-foreground/[0.08]" aria-hidden>
+        <div data-month-days className="grid grid-cols-7 gap-x-1 py-1 rounded-full bg-foreground/[0.08]" aria-hidden>
           {weekdayInitials().map((d, i) => (
             <span key={i} className="text-center bw-label-xs text-muted-foreground">
               {d}
@@ -614,6 +661,8 @@ export interface InlineMonthCalendarProps {
   value: string;
   onChange: (value: string) => void;
   events?: DatePickerEvent[];
+  /** Tints each day by how many members are free, as the picker's sheet does. */
+  availability?: DatePickerAvailability | null;
   /** Selected-day colour and its foreground. */
   accent?: string;
   accentFg?: string;
@@ -624,6 +673,7 @@ export const InlineMonthCalendar: React.FC<InlineMonthCalendarProps> = ({
   value,
   onChange,
   events,
+  availability,
   accent = 'var(--wizard-accent)',
   accentFg = 'var(--wizard-accent-fg, #000)',
   className,
@@ -642,6 +692,16 @@ export const InlineMonthCalendar: React.FC<InlineMonthCalendarProps> = ({
   const shift = (delta: number) => carouselRef.current?.animateTo(offset + delta);
   const shown = new Date(base.getFullYear(), base.getMonth() + offset, 1);
   const today = getTodayStr();
+  const freeDays = useBandFreeDays({
+    bandId: availability?.bandId || undefined,
+    from: ymd(shown.getFullYear(), shown.getMonth(), 1),
+    to: ymd(shown.getFullYear(), shown.getMonth(), new Date(shown.getFullYear(), shown.getMonth() + 1, 0).getDate()),
+    start: availability?.start,
+    end: availability?.end,
+    excludeEventId: availability?.excludeEventId,
+    enabled: !!availability?.bandId,
+  });
+  const heat = !!freeDays;
   const monthName = shown.toLocaleDateString(intlLocale(), { month: 'long', year: 'numeric' });
   const renderMonth = (year: number, month: number) => {
     const first = (new Date(year, month, 1).getDay() + 6) % 7;
@@ -649,11 +709,12 @@ export const InlineMonthCalendar: React.FC<InlineMonthCalendarProps> = ({
     const cells: (number | null)[] = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
     while (cells.length % 7) cells.push(null);
     return (
-      <div className="grid grid-cols-7 gap-y-1">
+      <div className={cn('grid grid-cols-7', heat ? 'gap-x-1 gap-y-2' : 'gap-y-1')} data-bw-heatmap={heat ? '' : undefined}>
         {cells.map((day, i) => {
           if (day == null) return <span key={i} aria-hidden />;
           const key = ymd(year, month, day);
           const on = key === value;
+          const free = key >= today ? freeDays?.get(key) : undefined;
           return (
             <button
               key={i}
@@ -666,15 +727,21 @@ export const InlineMonthCalendar: React.FC<InlineMonthCalendarProps> = ({
                 day: 'numeric',
                 month: 'long',
                 year: 'numeric',
-              })}${busy.has(key) ? `, ${t('busy')}` : ''}`}
+              })}${busy.has(key) ? `, ${t('busy')}` : ''}${free ? `, ${t('{free} of {total} free', { free: free.free, total: free.total })}` : ''}`}
               className={cn(
-                'relative h-8 mx-auto w-full max-w-[52px] rounded-full flex items-center justify-center bw-body-md tabular-nums cursor-pointer transition-colors',
+                "relative mx-auto w-full max-w-[52px] flex items-center justify-center bw-body-md tabular-nums cursor-pointer transition-colors after:absolute after:-inset-y-1 after:inset-x-0 after:content-['']",
+                heat ? 'bw-heat-cell h-9 flex-col gap-0.5 rounded-xl' : 'h-8 rounded-full',
                 on ? 'font-semibold' : 'text-foreground hover:bg-foreground/[0.08]',
                 key === today && !on && 'ring-1 ring-inset ring-foreground/40',
               )}
-              style={on ? { backgroundColor: accent, color: accentFg } : undefined}
+              style={on ? { backgroundColor: accent, color: accentFg } : free ? heatStyle(free) : undefined}
             >
-              {day}
+              <span className={cn(heat && 'leading-none')}>{day}</span>
+              {free && (
+                <span aria-hidden className="bw-heat-count text-[12px] leading-none font-mono opacity-80">
+                  {free.free}/{free.total}
+                </span>
+              )}
               {busy.has(key) && !on && (
                 <span aria-hidden className="absolute top-0.5 right-[18%] w-1.5 h-1.5 rounded-full bg-muted-foreground/70" />
               )}
@@ -694,7 +761,7 @@ export const InlineMonthCalendar: React.FC<InlineMonthCalendarProps> = ({
           type="button"
           aria-label={t('Previous month')}
           onClick={() => shift(-1)}
-          className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-foreground/[0.08] cursor-pointer"
+          className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-foreground/[0.08] cursor-pointer"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
@@ -702,12 +769,12 @@ export const InlineMonthCalendar: React.FC<InlineMonthCalendarProps> = ({
           type="button"
           aria-label={t('Next month')}
           onClick={() => shift(1)}
-          className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-foreground/[0.08] cursor-pointer"
+          className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-foreground/[0.08] cursor-pointer"
         >
           <ChevronRight className="w-5 h-5" />
         </button>
       </div>
-      <div className="grid grid-cols-7" aria-hidden>
+      <div data-month-days className="grid grid-cols-7" aria-hidden>
         {weekdayInitials().map((d, i) => (
           <span key={i} className="text-center bw-label-xs text-muted-foreground">
             {d}
@@ -724,6 +791,7 @@ export const InlineMonthCalendar: React.FC<InlineMonthCalendarProps> = ({
           return renderMonth(m.getFullYear(), m.getMonth());
         }}
       />
+      {freeDays && <FreeHeatLegend total={freeDays.values().next().value?.total} className="pt-1" />}
     </div>
   );
 };

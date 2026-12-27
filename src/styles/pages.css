@@ -1,0 +1,41 @@
+/* The pages of a song's score (PagesView.tsx). FollowArea finds a bar or a line by its name and scrolls to it:
+   on paper these are places only, nothing drawn. The part being played lights instead (data-strip). */
+[data-pages] [data-place] {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 1px;
+  padding: 0 !important;
+  pointer-events: none;
+  background: none !important;
+  box-shadow: none !important;
+}
+[data-pages] [data-strip] {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  background: color-mix(in srgb, var(--bw-follow, #d5fb46) 34%, transparent);
+  box-shadow: inset 6px 0 0 0 var(--bw-follow, #d5fb46);
+  mix-blend-mode: multiply;
+}
+[data-pages] [data-strip][data-lit] {
+  opacity: 1;
+}
+/* "Dark pages": white on black, for the stage. Only the paper turns; what is laid over it has its own colors. */
+[data-dark-pages] [data-paper-page] > canvas {
+  filter: invert(1) hue-rotate(180deg);
+}
+[data-dark-pages] [data-strip] {
+  background: color-mix(in srgb, var(--bw-follow, #d5fb46) 16%, transparent);
+  mix-blend-mode: screen;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-pages] [data-strip] {
+    transition: opacity 120ms ease-out;
+  }
+}
+@media print {
+  [data-pages] [data-strip] {
+    display: none;
+  }
+}

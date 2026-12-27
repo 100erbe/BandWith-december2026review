@@ -25,6 +25,14 @@ export interface StoreSwitches {
 }
 
 export const APP_STORE_URL = 'https://apps.apple.com/app/id6833975020';
+/**
+ * App Store Connect's provider token (Analytics, Campaigns): with it every App Store link carries a campaign (`pt` and
+ * `ct`), and the console says which link brought the install. Empty until the owner copies it from there: the links stay plain.
+ */
+export const APPLE_PROVIDER_TOKEN = '';
+/** The App Store page, with where the tap came from once there is a token (`ct` takes 30 characters at most). */
+export const appStoreUrlFrom = (campaign: string, token: string = APPLE_PROVIDER_TOKEN): string =>
+  token ? `${APP_STORE_URL}?pt=${encodeURIComponent(token)}&ct=${encodeURIComponent(campaign.slice(0, 30))}&mt=8` : APP_STORE_URL;
 export const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=fun.bandwith.app';
 
 /** localStorage: when the visitor closed the banner (ms since epoch). */
@@ -40,12 +48,12 @@ export const STORE_SWITCHES_CACHE_KEY = 'bw-store-banner-switches';
 
 /**
  * What the <head> assumes on a first visit, before any answer: the switches
- * as they are in production (Android on since 12-09, iOS off until the App
- * Store approves 1.0). A wrong guess costs one small move on a first visit,
+ * as they are in production (Android on since 12-09, iOS since 12-27, when
+ * the App Store released the app). A wrong guess costs one small move on a first visit,
  * never a wrong banner: the server's answer still decides. Change it with the
  * switch (site/test/store-banner-room.test.ts keeps the <head> in step).
  */
-export const STORE_SWITCHES_GUESS: StoreSwitches = { android: true, ios: false };
+export const STORE_SWITCHES_GUESS: StoreSwitches = { android: true, ios: true };
 
 /**
  * The store for this device, or null on a computer. iPadOS Safari says it is
@@ -110,7 +118,7 @@ export function storeBannerFor(i: StoreBannerInput): StoreOs | null {
 
 /** The store link. Google Play carries where the tap came from (install referrer). */
 export function storeUrlFor(os: StoreOs, spot: StoreSpot): string {
-  if (os === 'ios') return APP_STORE_URL;
+  if (os === 'ios') return appStoreUrlFrom(`${spot}-banner`);
   return PLAY_STORE_URL + '&referrer=' + encodeURIComponent('utm_source=bandwith_web&utm_medium=smart_banner&utm_content=' + spot);
 }
 

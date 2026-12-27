@@ -16,6 +16,7 @@ import { sendWaitingNow } from '@/app/hooks/useLiveOutbox';
 import { deleteChatOutboxEntry, readChatOutboxAll, readChatOutboxCount, type ChatOutboxEntry } from '@/lib/offline/storage';
 import { isAppLockedNow } from '@/lib/appLock';
 import { useT } from '@/lib/i18n';
+import { placeOf } from '@/lib/bandTab';
 
 /**
  * The ids of the chats the person is in now, or null when the list can't be
@@ -98,7 +99,7 @@ export const UnsentChangesSignOut: React.FC = () => {
   const sendingRef = useRef(false);
   sendingRef.current = sending;
 
-  const place = `${t('Settings & account')} › ${t('Offline & live')}`;
+  const place = placeOf('offline', t);
   // Rehearsal notes among them: not listed in Settings before #296, so no place.
   const refusedText = (n: number, notes: number) =>
     notes > 0
@@ -263,7 +264,7 @@ export const UnsentChangesSignOut: React.FC = () => {
           </div>
         ) : locked ? (
           <div className="flex flex-col gap-2">
-            <PillButton onClick={() => done('cancel')}>{t('Unlock to send')}</PillButton>
+            <PillButton spoken={t('Unlock to send')} onClick={() => done('cancel')}>{t('Unlock')}</PillButton>
             {/* The wipe would delete what waits: kept as refused instead (AuthContext).
                 What can't be kept that way (a note deleted or ticked, a full list) waits for the unlock. */}
             <PillButton

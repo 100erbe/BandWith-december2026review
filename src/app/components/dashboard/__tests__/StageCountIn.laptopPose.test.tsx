@@ -17,6 +17,7 @@ vi.mock('@/lib/services/countInStyle', () => ({
 import { StageCountInOverlay } from '../StageCountIn';
 import { COUNTIN_LEAD_MS, startCountIn } from '@/lib/countIn';
 import { meterOf } from '@/lib/meter';
+import { onOutsideStop } from '@/lib/outsideSound';
 
 // The stylesheet as written (CSS imports are stubbed in the test runner).
 const FS = 'node:fs';
@@ -55,7 +56,8 @@ describe('Count-in in Laptop pose: the strip on the Display, the Deck free', () 
       expect(at, selector).toBeGreaterThan(-1);
       return css.slice(at, css.indexOf('}', at));
     };
-    const strip = rule(':root[data-bw-posture="tabletop"] .bw-countin');
+    // One rule for the strip and for its unseen copy, which keeps the room for it before Play.
+    const strip = rule(':root[data-bw-posture="tabletop"] :is(.bw-countin, .bw-countin-ahead)');
     expect(strip).toContain('max-height: var(--bw-display-h)');
     // Below the offline bar while it shows, as the wedge's Display.
     expect(strip).toContain('var(--bw-stage-display-top');
@@ -66,5 +68,15 @@ describe('Count-in in Laptop pose: the strip on the Display, the Deck free', () 
     const top = rule(':root[data-bw-status-block]');
     expect(top).toContain('--bw-bar-bottom: calc(var(--safe-top-inset, 0px) + var(--offline-h, 0px))');
     expect(top).toContain('--bw-stage-display-top:');
+  });
+});
+
+describe('A count is the only thing heard (review 12-26)', () => {
+  it('a YouTube video left playing beside Live stops when the count starts', () => {
+    const stop = vi.fn();
+    const off = onOutsideStop(stop);
+    countdown(true);
+    expect(stop).toHaveBeenCalledTimes(1);
+    off();
   });
 });

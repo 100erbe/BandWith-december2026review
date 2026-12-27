@@ -34,7 +34,15 @@
 -- 264 → 266, 197 → 267, 246 → 268, 265 → 269, 253 → 270, 185 → 271, 210 → 300, 246 → 294, 268 → 294, 178 → 292, 270 → 292, 292 → 298,
 -- 250 → 298, 253 → 298, 182 → 298, 258 → 298, 298 → 301, 182 → 301, 255 → 301, 178 → 290, 298 → 290, 183 → 302, 182 → 291, 253 → 291, 291 → 308, 298 → 308, 301 → 308,
 -- 280 → 311, 227 → 311, 311 → 313, 311 → 315,
--- 309 → 314, 299 → 314, 194 → 314.
+-- 309 → 314, 299 → 314, 194 → 314,
+-- 288 → 323, 290 → 323, 326 → 327, 298 → 330, 291 → 330, 267 → 333, 284 → 333, 326 → 333, 327 → 333, 326 → 334, 197 → 335, 326 → 335, 320 → 336, 325 → 336,
+-- 107 → 337, 108 → 337, 308 → 337, 325 → 337, 327 → 337, 330 → 337,
+-- 078 → 338, 207 → 338, 212 → 338,
+-- 170 → 339, 178 → 339, 198 → 339, 223 → 339, 235 → 339,
+-- 188 → 340, 330 → 340,
+-- 086 → 341, 088 → 341, 182 → 341, 195 → 341, 253 → 341, 259 → 341, 288 → 341, 290 → 341, 292 → 341, 298 → 341, 323 → 341,
+-- 185 → 342, 187 → 342, 264 → 342, 266 → 342, 292 → 342, 338 → 342, 293 → 342, 339 → 342, 341 → 342,
+-- 187 → 344, 209 → 344, 297 → 344.
 -- Soft (no raise; a wrong order leaves a wrong body, which a row here
 -- catches): 180 → 197 (bw_withdraw_song_suggestion starts from 180's body),
 -- 178 → 191 (without 178, 191's DO block does nothing), 217 → 218 (218 re-creates
@@ -54,6 +62,80 @@ SELECT v.fn AS function,
                    FROM pg_proc p
                   WHERE p.pronamespace = 'public'::regnamespace AND p.proname = v.fn), false) AS ok
 FROM (VALUES
+  -- 2.0 (323-344): most of these change a line or two in the live bodies, and leave the rest as it was:
+  -- the marker is that line, and the rows further down of the same functions say that the earlier lines stay.
+  -- 326 creates the functions of My songs; 333, 334 and 335 change some: 326 or 327 run again alone would
+  -- bring their first bodies back. One of these false: run 333, 334, 335, 336 and 337 again, in this order.
+  ('bw_accept_song_parts', '333', '327', 'THEN PERFORM public.bw_keep_bar_marks(p_song_id, true); END IF;'),
+  ('bw_bring_songs', '334', '326, 333', 'FROM song_personal_marks n WHERE n.song_id = v_id AND n.user_id = v_uid'),
+  ('bw_bring_songs', '333', '326', 'v_id, public.bw_link_base(src, v_mine), src.'),
+  ('bw_copy_song_row', '335', '326, 333', '''other_audio_timing'', CASE WHEN p_track THEN p_src.other_audio_timing END,'),
+  ('bw_copy_song_row', '333', '326', 'tempo_map, track_arrangement, band_marks)'),
+  ('bw_copy_song_to_band', '333', '284', 'tempo_map, track_arrangement, band_marks)'),
+  ('bw_my_song_links', '335', '326', '''other_audio_url'', s.other_audio_url, ''backing_track'', s.backing_track, ''chart_url'''),
+  ('bw_personal_band_tables', '336', '325', '''song_scores'', ''song_pages'','),
+  ('bw_place_upload_ok', '336', '325', '(''song-files'', ''song-scores'', ''song-pages'')'),
+  ('bw_propose_song', '333', '327', 's.id, public.bw_link_base(s, m.id))'),
+  ('bw_review_song_suggestion', '333', '267, 327', 'THEN PERFORM public.bw_keep_bar_marks(s.id, false); END IF;'),
+  ('bw_review_song_suggestion', '327', '197, 267', 'IF g.kind = ''version'' THEN'),
+  ('bw_song_fields', '333', '326', '''notes'', s.notes, ''band_marks'', s.band_marks)'),
+  ('bw_song_file_adopted', '335', '197', 'OR s.other_audio_url = ''sb://song-files/'' || p_name'),
+  ('bw_song_file_used_by_song', '335', '197', 'AND s.other_audio_url = public.bw_song_file_ref(p_path))'),
+  ('bw_take_band_song', '333', '326', 'v_now := public.bw_take_band_marks(p_song_id, k.base, v_now, p_parts);'),
+  ('bw_trg_live_pack_stale_song', '333', '235', '''tempo_map'', ''track_arrangement'', ''band_marks'''),
+  ('bw_trg_song_file_left', '335', '197', 'ARRAY[OLD.audio_url, OLD.other_audio_url, OLD.chart_url]'),
+  ('bw_trg_song_file_not_removed', '335', '197', 'ARRAY[NEW.audio_url, NEW.other_audio_url, NEW.chart_url]'),
+  ('bw_live_pack_invite_row', '339', '170, 198', '''night'', to_char(p_date, ''YYYY-MM-DD''),'),
+  ('bw_live_pack_invite_sweep', '339', '170, 198', 'IF r.sent = 0 OR (r.repeats AND NOT r.told AND r.downloaded) THEN'),
+  ('bw_live_pack_mark_stale', '339', '235', 'e.is_recurring, e.recurrence_rule, current_date - 1) IS NOT NULL'),
+  ('bw_live_pack_queue', '339', '170', 'AND n.night <= greatest(d.today, current_date) + 7'),
+  ('bw_live_pack_remind', '339', '170, 198', 'PERFORM public.bw_live_pack_night_passed(p_event_id);'),
+  ('bw_live_pack_window_events', '339', '170, 178', 'AND n.night <= greatest(d.today, current_date) + 7'),
+  ('bw_member_stats', '339', '178, 223', 'SELECT kept.nights FROM kept WHERE kept.user_id = bm.user_id'),
+  -- 341: a repeating rehearsal's next night. One of these false: run 341 again.
+  ('bw_sub_email_gate', '342', '292', 'public.bw_event_notice_day('),
+  ('bw_sub_email_withdrawn', '342', '292', 'public.bw_event_notice_day('),
+  ('bw_quote_balance_publish_checked', '342', '264', 'v_dep := least(v_dep, (SELECT round(e.kept_amount, 2)'),
+  -- 344: the gig was called off, on the pages outside the app. One of these false: run 344 again.
+  ('bw_quote_link_view', '344', '187', '''called_off'', coalesce(v_gig_status = ''cancelled'', false)'),
+  ('bw_rider_view', '344', '209', '''called_off'', lower(coalesce(e.status::text, '''')) IN (''cancelled'', ''canceled'')'),
+  ('bw_contract_view', '344', '297', '''called_off'', EXISTS (SELECT 1 FROM public.events e WHERE e.id = v_c.event_id'),
+  ('bw_quote_link_view', '342', '187', 'least(v_link.deposit_received_amount, (SELECT least(round(e.kept_amount, 2),'),
+  ('bw_trg_band_member_left_spots', '342', '292', '(f.day IS NOT NULL OR f.first IS NULL)'),
+  ('bw_trg_event_changed', '341', '178, 290, 323', 'v_day := public.bw_event_notice_day(ev.event_date, ev.is_recurring, ev.recurrence_rule, ev.band_id);'),
+  ('bw_trg_server_notification_text', '341', '089, 195', 'public.bw_event_notice_day(coalesce(e.event_date, e.date)::date, e.is_recurring, e.recurrence_rule, e.band_id)'),
+  ('bw_trg_app_notification_text', '341', '090, 273, 288, 323', 'public.bw_event_notice_day(coalesce(e.event_date, e.date)::date, e.is_recurring, e.recurrence_rule, e.band_id)'),
+  ('bw_trg_stage_manager_notify', '341', '257, 259', 'v_date := public.bw_event_notice_day(coalesce(NEW.event_date, NEW.date), NEW.is_recurring, NEW.recurrence_rule, NEW.band_id);'),
+  ('bw_trg_event_b8_mark', '341', '298', 'v_next := public.bw_event_notice_day(v_next, true, NEW.recurrence_rule, NEW.band_id);'),
+  ('bw_trg_event_b8_put_back', '341', '298', '''event_date'', coalesce(m ->> ''next_day'', m ->> ''new_day''), ''subtitle'''),
+  ('bw_trg_event_details_notice', '341', '298', '''event_date'', public.bw_event_notice_day(coalesce(NEW.event_date, NEW.date), NEW.is_recurring, NEW.recurrence_rule, NEW.band_id), ''details'''),
+  ('bw_trg_deputy_gig_changed', '341', '086, 290, 298', '''event_date'', public.bw_event_notice_day(coalesce(NEW.event_date, NEW.date), NEW.is_recurring, NEW.recurrence_rule, NEW.band_id), ''details'''),
+  ('bw_trg_deputy_notification_text', '341', '088', 'public.bw_event_notice_day(coalesce(e.event_date, e.date), e.is_recurring, e.recurrence_rule, e.band_id)'),
+  ('bw_deputy_request_reply', '341', '084, 233, 253, 270, 292, 323', 'public.bw_event_notice_day(coalesce(e.event_date, e.date), e.is_recurring, e.recurrence_rule, e.band_id)'),
+  ('bw_deputy_notify', '341', '086, 323', 'public.bw_event_notice_day(coalesce(e.event_date, e.date), e.is_recurring, e.recurrence_rule, e.band_id)'),
+  ('bw_deputy_covered_notify', '341', '253', 'public.bw_event_notice_day(coalesce(e.event_date, e.date), e.is_recurring, e.recurrence_rule, e.band_id)'),
+  ('bw_deputy_booked_notify', '341', '253', 'public.bw_event_notice_day(coalesce(e.event_date, e.date), e.is_recurring, e.recurrence_rule, e.band_id)'),
+  ('bw_i18n_short_date', '341', '088, 323', 'CASE p_lang WHEN ''de'' THEN ''.'' WHEN ''pt'' THEN '' de'' ELSE '''' END'),
+  ('bw_save_setlist_songs', '340', '188', 'key = CASE WHEN k.has_key THEN k.key ELSE ss.key END'),
+  ('bw_member_statement', '338', '207', '-- 338: a fee already paid is on it'),
+  ('bw_event_private', '338', '078', '''paid_amount'', e.paid_amount,'),
+  ('bw_money_overview', '338', '212', '-- 338: what had been paid then; null: the price.'),
+  ('bw_deputy_request_extras', '337', '253, 298, 330', '''own_key'', CASE WHEN ss.key IS NOT NULL THEN'),
+  ('bw_deputy_request_rehearsal', '337', '291, 330', '''own_key'', CASE WHEN ss.key IS NOT NULL THEN'),
+  ('bw_notify_song_suggestion_outcome', '337', '108', 'public.bw_song_news_text(''still_mine'', v_lang)'),
+  ('bw_notify_song_updated', '337', '107, 327', 'WHERE w.song_id = p_song_id AND w.user_id = u)'),
+  ('bw_trg_dispatch_push', '337', '107, 301, 308', '(''setlist_updated'', ''song_updated'', ''song_added'') AND'),
+  ('bw_deputy_request_extras', '330', '253, 298', '''key'', coalesce(ss.key, nullif(btrim(coalesce(s.key, '''')), ''''))'),
+  ('bw_deputy_request_rehearsal', '330', '291', '''key'', coalesce(ss.key, s.key)'),
+  ('bw_account_deletion_begin', '325', '180', 'v_solo := v_solo || ARRAY(SELECT b.id FROM public.bands b WHERE b.personal_owner = p_uid);'),
+  ('bw_prepare_account_deletion', '325', '180', 'WHERE b.personal_owner = p_uid OR EXISTS (SELECT 1 FROM band_members me WHERE'),
+  ('bw_checkout_offer', '325', '244, 280, 311', 'IF NOT public.is_user_band_admin(v_uid, p_band_id) THEN'),
+  ('bw_date_hold_details', '323', '178', 'FMHH12:MI AM'),
+  ('bw_deputy_request_reply', '323', '233, 253, 270, 292', 'Dy, Mon FMDD'),
+  ('bw_trg_app_notification_text', '323', '273, 288', 'nullif(rtrim(d ->> ''venue'', '' .''), '''') || ''.'''),
+  ('bw_trg_band_member_changed', '323', '180', 'SELECT nullif(btrim(bi.invitee_name), '''') FROM public.band_invitations bi'),
+  ('bw_trg_event_changed', '323', '178, 290', '''FMHH12:MI AM''), '':00 '', '' '')'),
+  ('bw_trg_events_skip_notice', '323', '195', 'replace(to_char(NEW.start_time, ''FMHH12:MI AM''), '':00 '', '' '')'),
   -- 253 re-creates 233's sub reply: the first yes takes the spot, the others are covered
   -- (233 → 253, soft: 233's lock-then-read lines stay). 270 re-creates 253's: only a sub who
   -- still exists holds a spot (253 → 270, hard: its guard raises without 253); 253's lines stay,
@@ -252,6 +334,8 @@ FROM (VALUES
   -- 245's (245 → 261, hard): the six-argument one checks the stored option, and both say so in a line.
   -- 264 re-creates both from 261's (261 → 264, hard): a price, and the quote's tax and deposit.
   -- 266 re-creates both from 264's (264 → 266, hard): the page's date and times are the quote's.
+  -- 342 changes three places in the six-argument one only (266 → 342, hard: it raises when they can't go in): it is read
+  -- in 342's row of release_migrations.sql, since this one looks at both.
   ('bw_quote_link_respond', '266', '183, 187, 245, 261, 264', '266: the page''s date and times must still be the quote''s.'),
   -- 264 (Codex delta 12-17) re-creates 253's booked subs (active members only) and 254's three
   -- payout notices (the gig's currency): 253 → 264 and 254 → 264, hard (its guard raises without them).
@@ -296,4 +380,18 @@ UNION ALL
 SELECT 'policy bw_band_files_member_select ON storage.objects', '264', '255',
        EXISTS (SELECT 1 FROM pg_policy pl WHERE pl.polname = 'bw_band_files_member_select' AND pl.polrelid = to_regclass('storage.objects')
                AND strpos(pg_get_expr(pl.polqual, pl.polrelid), 'band_files') > 0)
+UNION ALL
+-- 2.0: a trigger re-created with one more column to watch, or one more thing to skip.
+SELECT 'trigger ' || v.tg || ' ON ' || v.tbl, v.final, v.replaces,
+       EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = v.tg AND tg.tgrelid = to_regclass(v.tbl) AND tg.tgenabled <> 'D'
+               AND strpos(pg_get_triggerdef(tg.oid), v.mark) > 0)
+  FROM (VALUES
+    ('bw_live_pack_song', 'public.songs', '333', '170, 171, 201, 202, 203, 215', 'old.band_marks IS DISTINCT FROM new.band_marks'),
+    ('songs_file_not_removed', 'public.songs', '335', '197', 'other_audio_url'),
+    ('songs_file_left', 'public.songs', '335', '197', 'other_audio_url'),
+    ('bw_live_pack_stale_setlist_songs_upd', 'public.setlist_songs', '330', '235', 'old.key IS DISTINCT FROM new.key'),
+    ('on_band_created', 'public.bands', '325', '002', 'personal_owner IS NULL'),
+    ('bw_plan_bands', 'public.bands', '325', '161', 'personal_owner IS NULL'),
+    ('bw_early_months_new_band', 'public.bands', '325', '313', 'personal_owner IS NULL')
+  ) AS v(tg, tbl, final, replaces, mark)
 ORDER BY 2, 1;

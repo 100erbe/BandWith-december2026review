@@ -52,6 +52,15 @@ vi.mock('@/lib/services/contracts', async (orig) => ({
     }
     return { data: { ...h.rows.find((r) => r.id === id), ...patch }, error: null };
   }),
+  markRiderSent: vi.fn(async (id: string) => {
+    const patch = { status: 'sent', sent_at: '2026-12-20T10:00:00Z' };
+    h.updates.push({ id, patch });
+    if (h.failUpdates > 0) {
+      h.failUpdates--;
+      return { data: null, error: new Error('offline') };
+    }
+    return { data: { ...h.rows.find((r) => r.id === id), ...patch }, error: null };
+  }),
   // Review B1: the signed copy is kept by the contracts service (no band_files row).
   saveSignedCopy: vi.fn(async (c: any, _file: File, name: string) => {
     h.saved.push({ id: c.id, name, replaced: c.file_url ?? null });
@@ -210,6 +219,18 @@ describe('Contracts & docs · block 6', () => {
     expect(within(card).getByText('Glenwood Manor')).toBeTruthy();
   });
 
+  it('a price changed after the client’s yes: said on the new contract, with the way to ask them and none taken away', async () => {
+    const { quoteContractTerms } = await import('@/lib/contractForm');
+    const ask = vi.fn();
+    const fromQuote = { ...quoteContractTerms({ currency: 'USD', total: 2300, depositRequired: false, eventDate: '2026-11-21' }), apart: { quoteId: 'q-1', lines: [{ fact: 'price' as const, client: '$2,000', quote: '$2,300' }] } };
+    render(<ContractsView onBack={() => {}} bandId="b-1" onAskClient={ask} prefill={{ eventId: null, eventName: 'Hudson Valley Wedding', clientName: 'Emma Parker', clientEmail: 'emma@example.com', eventDate: '2026-11-21', fromQuote }} />);
+    expect(await screen.findByText('The client accepted $2,000. This contract says $2,300.')).toBeTruthy();
+    // The paper keeps the quote's price: nothing is put back by itself.
+    expect(screen.getByTestId('contract-paper').textContent).toContain('$2,300');
+    fireEvent.click(screen.getByRole('button', { name: 'Ask the client about the change' }));
+    await waitFor(() => expect(ask).toHaveBeenCalledWith('q-1'));
+  });
+
   it('#166 Mark as signed: a toast with Undo, then Attach the signed copy', async () => {
     render(<ContractsView onBack={() => {}} bandId="b-1" />);
     fireEvent.click(await screen.findByText('Wedding agreement'));
@@ -225,11 +246,11 @@ describe('Contracts & docs · block 6', () => {
     render(<ContractsView onBack={() => {}} bandId="b-1" />);
     fireEvent.click(await screen.findByText('Wedding agreement'));
     fireEvent.click(await screen.findByRole('button', { name: 'Resend' }));
-    const sheet = await screen.findByTestId('contract-send');
+    const sheet = (await screen.findByTestId('contract-send')).closest('[role="dialog"]') as HTMLElement;
     expect(screen.getByText('Send to Emma Parker')).toBeTruthy();
     const ways = within(sheet).getByRole('group', { name: 'How to send it' });
     const buttons = within(ways).getAllByRole('button').map((b) => b.textContent);
-    expect(buttons).toEqual(['Email', 'Copy link', 'WhatsApp']);
+    expect(buttons).toEqual(['Copy link', 'WhatsApp']);
     expect((within(ways).getByRole('button', { name: 'WhatsApp' }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(sheet).getByRole('button', { name: 'Preview the PDF' })).toBeTruthy();
     // The ways to send come before the address and the message.
@@ -311,7 +332,7 @@ describe('Contracts & docs · block 6 review', () => {
     h.rows = [{ ...signedWedding, file_url: 'sb://band-files/b-1/signed-contracts/c-1-x-copy.pdf' }];
     render(<ContractsView onBack={() => {}} bandId="b-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Actions for Wedding agreement' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(await within(await screen.findByRole('dialog', { name: 'Options' })).findByRole('button', { name: 'Delete' }));
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(h.deleted).toEqual([{ id: 'c-1', copy: 'sb://band-files/b-1/signed-contracts/c-1-x-copy.pdf' }]));
   });
@@ -320,13 +341,15 @@ describe('Contracts & docs · block 6 review', () => {
     h.rows = [{ ...signedWedding, file_url: 'sb://band-files/b-1/signed-contracts/c-1-x-copy.pdf' }];
     h.gigDates = { 'e-9': '2026-11-28' };
     render(<ContractsView onBack={() => {}} bandId="b-1" />);
+    // Its gig moved: it waits under Your turn, no longer among the done.
+    await within(await screen.findByTestId('docs-turn')).findByText('The gig moved to Nov 28, 2026.');
     fireEvent.click(await screen.findByText('Wedding agreement'));
     fireEvent.click(within(await screen.findByTestId('gig-moved')).getByRole('button', { name: 'Update and send again' }));
     const ask = await screen.findByRole('alertdialog');
     expect(ask.textContent).toContain('Update the signed contract?');
     expect(ask.textContent).toContain('The client signed the Nov 21, 2026 version. It goes back to Draft and needs signing again.');
     expect(h.updates).toEqual([]);
-    fireEvent.click(within(ask).getByRole('button', { name: 'Update and send again' }));
+    fireEvent.click(within(ask).getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(h.updates[h.updates.length - 1]?.patch).toMatchObject({ event_date: '2026-11-28', status: 'draft', signed_at: null, content: 'When and where: Nov 28 · Glenwood Manor.' }));
     expect(await screen.findByTestId('contract-send')).toBeTruthy();
     // The copy the client signed stays in sight, as the earlier version's.
@@ -360,6 +383,8 @@ describe('Contracts & docs · block 6 review', () => {
     h.rows = [signedWedding];
     h.gigDates = { 'e-9': '2026-11-28' };
     render(<ContractsView onBack={() => {}} bandId="b-1" />);
+    // Its gig moved: it waits under Your turn, no longer among the done.
+    await within(await screen.findByTestId('docs-turn')).findByText('The gig moved to Nov 28, 2026.');
     fireEvent.click(await screen.findByText('Wedding agreement'));
     fireEvent.click(within(await screen.findByTestId('gig-moved')).getByRole('button', { name: 'Update and send again' }));
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
@@ -417,7 +442,7 @@ describe('Contracts & docs · block 6 review M1: the contract goes out as its cl
     render(<ContractsView onBack={() => {}} bandId="b-1" />);
     fireEvent.click(await screen.findByText('Wedding agreement'));
     fireEvent.click(await screen.findByRole('button', { name: 'Resend' }));
-    const sheet = await screen.findByTestId('contract-send');
+    const sheet = (await screen.findByTestId('contract-send')).closest('[role="dialog"]') as HTMLElement;
     return { sheet, ways: within(sheet).getByRole('group', { name: 'How to send it' }) };
   };
 
@@ -425,7 +450,7 @@ describe('Contracts & docs · block 6 review M1: the contract goes out as its cl
     const { sheet, ways } = await openSend();
     expect(within(sheet).getByText('BandWith emails the client a link to the contract, with the PDF on its page.')).toBeTruthy();
     fireEvent.change(within(sheet).getByLabelText('Client email'), { target: { value: 'emma.parker@example.com' } });
-    fireEvent.click(within(ways).getByRole('button', { name: 'Email' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Send by email' }));
     // Review 2 M3: the server marks it Sent after the email; the app only reloads (no 'sent:' write from here).
     await waitFor(() => expect(h.calls).toEqual(['reload:c-1', 'check', 'link:c-1:en', 'reload:c-1', 'email:c-1:en', 'reload:c-1']));
     // The server reads the address on the contract: saved before the email.
@@ -441,7 +466,7 @@ describe('Contracts & docs · block 6 review M1: the contract goes out as its cl
     h.emailResult = { ok: true, marked: false };
     const { sheet, ways } = await openSend();
     fireEvent.change(within(sheet).getByLabelText('Client email'), { target: { value: 'emma.parker@example.com' } });
-    fireEvent.click(within(ways).getByRole('button', { name: 'Email' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Send by email' }));
     expect(await within(sheet).findByText('Shared, but not marked as sent.')).toBeTruthy();
     expect(h.calls).toEqual(['reload:c-1', 'check', 'link:c-1:en', 'reload:c-1', 'email:c-1:en', 'reload:c-1']);
     // The email is not sent a second time: only the mark is retried.
@@ -461,7 +486,7 @@ describe('Contracts & docs · block 6 review M1: the contract goes out as its cl
       h.updates.length = 0;
       const { sheet, ways } = await openSend();
       fireEvent.change(within(sheet).getByLabelText('Client email'), { target: { value: 'emma.parker@example.com' } });
-      fireEvent.click(within(ways).getByRole('button', { name: 'Email' }));
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Send by email' }));
       expect(await within(sheet).findByText(message)).toBeTruthy();
       // Read before the PDF or link and again before the email, not after a refusal; never marked sent.
       expect(h.calls.filter((c) => c.startsWith('sent:') || c.startsWith('reload:'))).toEqual(['reload:c-1', 'reload:c-1']);
@@ -477,7 +502,7 @@ describe('Contracts & docs · block 6 review M1: the contract goes out as its cl
     try {
       const { sheet, ways } = await openSend();
       fireEvent.change(within(sheet).getByLabelText('Client email'), { target: { value: 'emma.parker@example.com' } });
-      fireEvent.click(within(ways).getByRole('button', { name: 'Email' }));
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Send by email' }));
       await waitFor(() => expect(hits).toEqual([{ key: 'client_events_month' }]));
       expect(within(sheet).queryByText(/Share the link instead/)).toBeNull();
       // Read before the PDF or link and again before the email, not after a refusal; never marked sent.
@@ -495,7 +520,7 @@ describe('Contracts & docs · block 6 review M1: the contract goes out as its cl
     try {
       const { sheet, ways } = await openSend();
       fireEvent.change(within(sheet).getByLabelText('Client email'), { target: { value: 'emma.parker@example.com' } });
-      fireEvent.click(within(ways).getByRole('button', { name: 'Email' }));
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Send by email' }));
       await waitFor(() => expect(hits).toEqual([{ key: 'client_events_month' }]));
       expect(await within(sheet).findByText('Shared, but not marked as sent.')).toBeTruthy();
     } finally {
@@ -507,7 +532,7 @@ describe('Contracts & docs · block 6 review M1: the contract goes out as its cl
     h.emailResult = { ok: false, code: 'too_soon' };
     const { sheet, ways } = await openSend();
     fireEvent.change(within(sheet).getByLabelText('Client email'), { target: { value: 'emma.parker@example.com' } });
-    fireEvent.click(within(ways).getByRole('button', { name: 'Email' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Send by email' }));
     expect(await within(sheet).findByText('An email was just sent. Wait a minute and try again.')).toBeTruthy();
     expect(h.calls.some((c) => c.startsWith('sent:'))).toBe(false);
   });
@@ -545,8 +570,10 @@ describe('Contracts & docs · block 6 review M1: the contract goes out as its cl
     fireEvent.click(await screen.findByRole('button', { name: /^Riders/ }));
     fireEvent.click(await screen.findByText('Stage rider'));
     fireEvent.click(await screen.findByRole('button', { name: 'Send' }));
-    const sheet = await screen.findByTestId('contract-send');
-    expect(within(sheet).getByText('Needed for Email only.')).toBeTruthy();
+    const sheet = (await screen.findByTestId('contract-send')).closest('[role="dialog"]') as HTMLElement;
+    // The hint names a button that is there: no way to send it is called Email any more.
+    expect(within(sheet).getByText('Only Send needs an email address.')).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Send by email' }).textContent).toBe('Send');
   });
 });
 

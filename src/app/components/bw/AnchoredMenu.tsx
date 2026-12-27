@@ -1,5 +1,5 @@
 /**
- * A row's "…" menu, on <body> and placed by its button (release gate 12-03,
+ * A small menu, on <body> and placed by its button (release gate 12-03,
  * D2). Inside the list it shared the list's stacking context: opening upward
  * near the end of Contracts & docs, its first items (View, Download PDF) sat
  * under the page title and could not be tapped. Here nothing in the page can
@@ -22,7 +22,9 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { cn } from '@/app/components/ui/utils';
+import { Loader2, MoreHorizontal } from '@/app/components/icons';
 import { getPosture, type FoldBands } from '@/lib/posture';
+import { OptionsSheet } from './Sheets';
 
 /** Space kept free at the top (status bar) and the bottom (home indicator, tab bar). */
 const EDGE = 8;
@@ -57,7 +59,8 @@ export function placeMenu(
 ): MenuPlace {
   const minTop = area.top + EDGE;
   const maxBottom = area.bottom - EDGE;
-  const right = Math.max(EDGE, vw - anchor.right);
+  // Level with the button's right edge, unless that puts a menu wider than its button off the left of the screen.
+  const right = Math.max(EDGE, Math.min(vw - anchor.right, vw - width - EDGE));
   const below = maxBottom - (anchor.bottom + GAP);
   const above = anchor.top - GAP - minTop;
   if (height <= below) return { top: anchor.bottom + GAP, right, maxHeight: below, up: false };
@@ -87,7 +90,7 @@ export function menuArea(anchor: { top: number; bottom: number }, vh: number, sa
 }
 
 /** A CSS length variable (`--safe-top` is a calc of env() values) resolved to px. */
-const insetPx = (name: string) => {
+export const insetPx = (name: string) => {
   if (typeof document === 'undefined') return 0;
   const probe = document.createElement('div');
   probe.style.cssText = `position:fixed;visibility:hidden;pointer-events:none;height:var(${name}, 0px)`;
@@ -100,12 +103,14 @@ const insetPx = (name: string) => {
 export const AnchoredMenu: React.FC<{
   /** The menu's id: the button that opens it says aria-controls={id}. */
   id?: string;
+  /** What its choices are about, read out first. */
+  label?: string;
   /** The button that opened the menu. */
   anchor: HTMLElement | null;
   onClose: () => void;
   className?: string;
   children: React.ReactNode;
-}> = ({ id, anchor, onClose, className, children }) => {
+}> = ({ id, label, anchor, onClose, className, children }) => {
   const ref = React.useRef<HTMLDivElement | null>(null);
   const [place, setPlace] = React.useState<(MenuPlace & { scrolls: boolean }) | null>(null);
   const closeRef = React.useRef(onClose);
@@ -149,6 +154,20 @@ export const AnchoredMenu: React.FC<{
     };
   }, [measure]);
 
+  // Its choice in force, or its first, has the focus as soon as the menu is seen: until then (a frame or two
+  // after it has its place) nothing in it can take it.
+  React.useEffect(() => {
+    let [frame, tries] = [0, 0];
+    const enter = () => {
+      const el = ref.current;
+      if (!el || el.contains(document.activeElement)) return;
+      (el.querySelector<HTMLElement>('[aria-checked="true"]') ?? el.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)'))?.focus({ preventScroll: true });
+      if (!el.contains(document.activeElement) && (tries += 1) < 20) frame = requestAnimationFrame(enter);
+    };
+    enter();
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   if (typeof document === 'undefined') return null;
   return createPortal(
     <>
@@ -176,6 +195,7 @@ export const AnchoredMenu: React.FC<{
         exit={{ opacity: 0 }}
         transition={{ duration: 0.12 }}
         role="menu"
+        aria-label={label}
         data-menu-up={place?.up ? '' : undefined}
         className={cn('fixed z-[192]', place?.scrolls && 'overflow-y-auto overscroll-contain', className)}
         style={
@@ -191,3 +211,84 @@ export const AnchoredMenu: React.FC<{
     document.body,
   );
 };
+
+export interface RowMenuAction {
+  label: string;
+  /** What it means or why it can't, in small under the label. */
+  hint?: string;
+  icon: React.ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  run: () => void;
+}
+
+/** The "…" at the end of a row: it opens the Options sheet, as every other "…" does. */
+export const RowMenu: React.FC<{
+  /** "Actions for Marta C." */
+  label: string;
+  /** What the actions are for ("Marta C."): over the sheet's title. */
+  name: string;
+  actions: RowMenuAction[];
+  busy?: boolean;
+  className?: string;
+}> = ({ label, name, actions, busy = false, className }) => {
+  const [open, setOpen] = React.useState(false);
+  const button = React.useRef<HTMLButtonElement | null>(null);
+  if (actions.length === 0) return null;
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={label}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        disabled={busy}
+        className={cn('relative z-10 w-11 h-11 shrink-0 flex items-center justify-center rounded-full', className)}
+      >
+        {busy ? <Loader2 className="w-[18px] h-[18px] animate-spin" aria-hidden /> : <MoreHorizontal className="w-[18px] h-[18px]" aria-hidden />}
+      </button>
+      <OptionsSheet
+        open={open}
+        onClose={() => setOpen(false)}
+        overline={name}
+        actions={actions.map((a) => ({
+          key: a.label,
+          label: a.label,
+          hint: a.hint,
+          icon: a.icon,
+          danger: a.danger,
+          disabled: a.disabled,
+          onSelect: () => {
+            // The row goes with its sheet: what opens from it gives the focus back to the "…".
+            button.current?.focus({ preventScroll: true });
+            a.run();
+          },
+        }))}
+      />
+    </>
+  );
+};
+
+/** A filter menu's choices, one in force: the arrows, Home and End go through them, Tab leaves. */
+export function MenuChoices({ onTab, children }: { onTab: () => void; children: React.ReactNode }) {
+  const list = React.useRef<HTMLDivElement>(null);
+  const items = () => Array.from(list.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []);
+  return (
+    <div
+      ref={list}
+      onKeyDown={(e) => {
+        if (e.key === 'Tab') return onTab();
+        const all = items();
+        const now = all.indexOf(document.activeElement as HTMLElement);
+        const to = { ArrowDown: now + 1, ArrowUp: now - 1, Home: 0, End: all.length - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault();
+        all[(to + all.length) % all.length]?.focus();
+      }}
+    >
+      {children}
+    </div>
+  );
+}

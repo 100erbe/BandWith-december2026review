@@ -5,6 +5,7 @@ import { accountEpoch, onDeviceAccountChange } from '@/lib/deviceAccount';
 import { translate, type Locale } from '@/lib/i18n';
 import type { PerformanceType } from '@/app/data/quotes';
 import { notifyBandPricingSaved } from './pricingEvents';
+import { PICKED_MAX_BYTES } from '@/lib/pickedMax';
 
 
 /**
@@ -64,6 +65,8 @@ export interface BandPricingSettings {
 
   // Legacy fields kept in sync for backward compatibility
   core_members_count: number;
+  /** The band picked that size itself (2.0). Without it the app's own 4 is nobody's choice (usualLineupSize). */
+  core_members_chosen?: boolean;
   core_member_rate: number;
   session_musician_rate: number;
   ceremony_musician_fee: number;
@@ -876,6 +879,16 @@ export function hasBandRates(settings: BandPricingSettings): boolean {
   return !ratesNeverSet(settings) && !fallbackAnswers.has(settings) && !notAdminAnswers.has(settings);
 }
 
+/**
+ * How many play when nobody said otherwise. The price list starts at 4 and is saved whole, so a 4 the
+ * band never picked is not a choice: everybody plays (a band of five was sold as a "4-piece band").
+ */
+export function usualLineupSize(settings: Pick<BandPricingSettings, 'core_members_count' | 'core_members_chosen'>, members: number): number {
+  const size = settings.core_members_count;
+  const picked = !!size && (settings.core_members_chosen === true || size !== DEFAULT_BAND_PRICING.core_members_count);
+  return picked || members <= 0 ? size || members || DEFAULT_BAND_PRICING.core_members_count : members;
+}
+
 /** What a musician's fee comes from. */
 const MUSICIAN_RATE_KEYS = ['base_musician_rate', 'core_member_rate', 'session_musician_rate', 'external_sub_rate', 'core_members_count'] as const;
 
@@ -1146,6 +1159,7 @@ const BRANDING_MAX_BYTES = 3 * 1024 * 1024;
  * Handles HEIC from the iPhone camera roll and keeps quote PDFs light.
  */
 async function normalizeBrandingImage(file: File): Promise<Blob> {
+  if (file.size > PICKED_MAX_BYTES) throw new Error('Image too large');
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {

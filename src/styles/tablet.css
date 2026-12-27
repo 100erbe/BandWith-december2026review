@@ -10,7 +10,9 @@
    laid out beside / above it, so it never covers a row. `--bw-nav-left` and
    `--bw-nav-bottom` are the room it takes while it shows (0 while Stage, a
    composer or the keyboard puts it away); `--bw-nav-clear` is the room a
-   pane leaves at its bottom edge. */
+   pane leaves at its bottom edge. The room goes when the keys have taken the
+   foot of the view (`data-keyboard-covers`), never at their first event: a page
+   scrolled to its end dropped 90 px, then rose. */
 :root {
   --bw-nav-left: 0px;
   --bw-nav-bottom: 0px;
@@ -19,7 +21,7 @@
 [data-bw-wide][data-bw-nav-dock="left"][data-bw-tab-nav]:not([data-bw-stage-full]):not(:has(.bw-stage)) {
   --bw-nav-left: 84px;
 }
-[data-bw-wide][data-bw-nav-dock="bottom"][data-bw-tab-nav]:not([data-bw-stage-full]):not([data-keyboard="open"]):not(:has(.bw-stage)):not(:has(.bw-pane-detail[data-bw-composer])):not(:has(.bw-chat-detail)) {
+[data-bw-wide][data-bw-nav-dock="bottom"][data-bw-tab-nav]:not([data-bw-stage-full]):not([data-bw-song-full]):not([data-keyboard-covers]):not(:has(.bw-stage)):not(:has(.bw-pane-detail[data-bw-composer])):not(:has(.bw-chat-detail)) {
   --bw-nav-bottom: calc(70px + max(18px, var(--safe-bottom, 0px)));
   --bw-nav-clear: 16px;
 }
@@ -27,7 +29,7 @@
    bar end above it, so nothing scrolls or rests under it (a row half under
    the bar took the tap). Not the slide-over detail and its scrim, which go
    over the bar (a/21). */
-[data-bw-wide][data-bw-nav-dock="bottom"][data-bw-tab-nav]:not([data-bw-stage-full]):not([data-keyboard="open"]):not(:has(.bw-stage)):not(:has(.bw-pane-detail[data-bw-composer])):not(:has(.bw-chat-detail)) :is(.fixed.inset-0, .bw-pane-detail):not(.bw-hub-scrim):not(.z-\[9999\]) {
+[data-bw-wide][data-bw-nav-dock="bottom"][data-bw-tab-nav]:not([data-bw-stage-full]):not([data-bw-song-full]):not([data-keyboard-covers]):not(:has(.bw-stage)):not(:has(.bw-pane-detail[data-bw-composer])):not(:has(.bw-chat-detail)) :is(.fixed.inset-0, .bw-pane-detail):not(.bw-hub-scrim):not(.z-\[9999\]) {
   bottom: var(--bw-nav-bottom) !important;
   /* A layer that also says min-h-screen (the account hub) kept the window's
      full height and ran on under the bar: its band details form opened with
@@ -39,8 +41,8 @@
 }
 /* The slide-over is the exception: full height, over the bar. Same selector
    as above plus body:has() and a doubled class, so it outweighs it (that
-   rule's selector is 0,13,0; this one 0,13,1). */
-[data-bw-wide][data-bw-nav-dock="bottom"][data-bw-tab-nav]:not([data-bw-stage-full]):not([data-keyboard="open"]):not(:has(.bw-stage)):not(:has(.bw-pane-detail[data-bw-composer])):not(:has(.bw-chat-detail)) body:has(.bw-hub-shell[data-bw-hub-shell="top"]) .bw-pane-detail.bw-pane-detail {
+   rule's selector is 0,14,0; this one 0,14,1). */
+[data-bw-wide][data-bw-nav-dock="bottom"][data-bw-tab-nav]:not([data-bw-stage-full]):not([data-bw-song-full]):not([data-keyboard-covers]):not(:has(.bw-stage)):not(:has(.bw-pane-detail[data-bw-composer])):not(:has(.bw-chat-detail)) body:has(.bw-hub-shell[data-bw-hub-shell="top"]) .bw-pane-detail.bw-pane-detail {
   bottom: 0 !important;
 }
 /* Landscape: the list column's content and every full-window layer start
@@ -145,6 +147,12 @@ html[data-keyboard="open"][data-bw-nav-dock="left"] .bw-nav-bar {
   border-radius: 32px !important;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.22);
 }
+/* The part that scrolls gives the card its height. WebKit on iOS 26 reads the 0% basis of `flex-1` as zero
+   there: on an iPad a card was its title and its button, with nothing readable between them. */
+[data-bw-wide] .bw-sheet[role="dialog"] > .flex-1,
+[data-bw-wide] .bw-sheet-card > .flex-1 {
+  flex-basis: auto !important;
+}
 /* The create menu: a popover just above the tab bar's create button
    (portrait), or beside the rail (landscape). */
 [data-bw-wide] .bw-sheet.bw-nav-popover[role="dialog"] {
@@ -190,9 +198,22 @@ html[data-keyboard="open"][data-bw-nav-dock="left"] .bw-nav-bar {
   max-width: none !important;
 }
 
+/* Chat until one is opened: the list alone, as wide as To-dos. Nothing opens by itself there, since opening a
+   chat marks it as read; and never an empty half (owner, Dec 27). */
+[data-bw-wide][data-bw-two-pane] body:not(:has(.bw-pane-detail, .bw-pane-hub, .bw-hub-shell)) .bw-pane-main[data-bw-main-tab="Chat"] {
+  max-width: none !important;
+  padding-left: calc(var(--bw-nav-left) + max(16px, calc((100% - var(--bw-nav-left) - 728px) / 2))) !important;
+  padding-right: max(16px, calc((100% - var(--bw-nav-left) - 728px) / 2)) !important;
+}
+[data-bw-wide][data-bw-two-pane] body:not(:has(.bw-pane-detail)):has(.bw-pane-main[data-bw-main-tab="Chat"])::after,
+[data-bw-wide] body:has(.bw-pane-main[data-bw-main-tab="Chat"]) .bw-pane-placeholder {
+  display: none !important;
+}
+
 /* Event chats on a landscape tablet (Figma "iPad · 07 / Chat / Inbox &
-   thread · Landscape"): list | thread | event context. The thread gives up
-   the right-hand column to the context pane. */
+   thread · Landscape"): list | thread | event context. The one page with a third column, and only where the
+   thread keeps the width of a phone page and a half (from 1400 px, ChatDetailModal): the gig's times and place are
+   what is being talked about, and read while writing. Under that, two columns, and the strip opens the gig. */
 [data-bw-wide][data-bw-two-pane][data-bw-chat-context]:not([data-bw-chat-over-event]) body:not(:has(.bw-hub-shell)) .bw-chat-detail {
   right: 340px !important;
 }
@@ -226,26 +247,55 @@ html[data-keyboard="open"][data-bw-nav-dock="left"] .bw-nav-bar {
   max-width: 1040px !important;
 }
 
-/* ── Hub shell (Part U · U1.5, bw/HubLayout.tsx; designs a/17 a/18 a/20 a/21)
-   Landscape (`data-bw-hub-shell="rail"`): rail | list | detail across the
-   window after the nav rail. The page's detail (a `.bw-pane-detail`) moves
-   from the two-pane column to the third column; the two-pane divider and
-   placeholder step aside, the shell draws its own. Portrait (`"top"`): the
+/* ── Hub shell (Part U · U1.5, bw/HubLayout.tsx) ─────────────────────────────
+   Landscape and computer (`data-bw-hub-shell="rail"`): two columns, the app's own
+   (--bw-pane-leading-w, deviceRegions.ts), so the detail (a `.bw-pane-detail`) stands where
+   it does beside Home or Chat and needs no rule here. Portrait (`"top"`): the
    detail slides over from the right, over the tab bar, with a scrim. */
-:root {
-  --bw-hub-rail-w: clamp(240px, 21vw, 270px);
-  --bw-hub-list-w: clamp(300px, 30vw, 380px);
+.bw-hub-column {
+  width: calc(var(--bw-pane-leading-w) - var(--bw-nav-left));
 }
-[data-bw-wide] body:has(.bw-hub-shell[data-bw-hub-shell="rail"]) .bw-pane-detail {
-  left: calc(var(--bw-nav-left) + var(--bw-hub-rail-w) + var(--bw-hub-list-w) + 1px) !important;
-  right: 0 !important;
-  width: auto !important;
-  max-width: none !important;
+/* Nothing to open beside it: one page, as wide as To-dos and Riders & stage. */
+.bw-hub-shell[data-bw-hub-alone] .bw-hub-column {
+  width: 100%;
+  padding-inline: max(0px, calc((100% - 760px) / 2));
 }
-/* Never three columns (12-20 case 2): with a detail open the rail folds away
-   and the detail starts right after the list. */
-[data-bw-wide] body:has(.bw-hub-shell[data-bw-hub-shell="rail"][data-bw-hub-folded]) .bw-pane-detail {
-  left: calc(var(--bw-nav-left) + var(--bw-hub-list-w) + 1px) !important;
+/* What is shown by itself beside the list is under every page opened there (a suggestion, from its notice). */
+[data-bw-beside='resting'] {
+  z-index: 71 !important;
+}
+.bw-hub-detail-slot {
+  border-left: 1px solid var(--border);
+}
+/* A page of one column beside its list (Settings, the profile, Prices, Band files, My money, a chat): what is read is
+   728 px wide, as beside the band's lists, however wide the window is. */
+[data-bw-wide][data-bw-two-pane] :is(.bw-pane-one, .bw-pane-one > header, .bw-chat-top, .bw-chat-composer) > .px-4:not(.mx-auto) {
+  padding-inline: max(16px, calc((100% - 728px) / 2)) !important;
+}
+[data-bw-wide][data-bw-two-pane] .bw-pane-one :is(.max-w-2xl, .max-w-\[608px\]) {
+  max-width: 760px;
+}
+[data-bw-wide][data-bw-two-pane] .bw-pane-one .max-w-xl {
+  max-width: 728px;
+}
+/* What stands beside a list: its head, its words and its button in one column, in the middle of the room, as wide
+   as the pages with one column, so on a large screen lines don't run long. A song's page is one too, its bars from
+   edge to edge; read on the whole window it has all of it. */
+[data-bw-beside]:not(.bw-song-page) :is(header, .bw-head-row, .bw-head-titles, .bw-pane-col, .max-w-2xl) {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
+[data-bw-beside] .bw-setlist-bar > * {
+  max-width: none;
+}
+/* Its head (bw/PaneHead.tsx) goes from edge to edge, so what scrolls under it is covered; its words start with the page's. */
+[data-bw-beside]:not(.bw-song-page) [data-pane-head] {
+  max-width: none;
+  padding-inline: max(16px, calc((100% - 728px) / 2));
+}
+.bw-song-page[data-bw-beside]:not(.bw-song-full) :is([data-menu] > .px-4, [data-song-body], [data-song-dock]) {
+  padding-inline: max(16px, calc((100vw - var(--bw-pane-trailing-x) - 728px) / 2)) !important;
 }
 /* The hub owns its detail column. Settings' profile editor, opened beside
    "Who you are" on two panes (also when the iPad turns with a hub open),
@@ -272,6 +322,17 @@ html[data-keyboard="open"][data-bw-nav-dock="left"] .bw-nav-bar {
    over the song page (same z otherwise, and the page comes later in the DOM). */
 [data-bw-wide] body:has(.bw-hub-shell[data-bw-hub-shell="top"]) .bw-pane-detail.bw-pane-detail.bw-fold-reader {
   z-index: 106 !important;
+}
+/* A setlist whose song is open is under it, whichever of the two came last
+   (Resume brings the song back before its setlist). */
+[data-bw-wide] body:has(.bw-hub-shell[data-bw-hub-shell="top"]) .bw-pane-detail.bw-pane-detail[data-under-song] {
+  z-index: 104 !important;
+}
+/* A page to fill in, opened from a detail that slid over (a setlist's New
+   rehearsal), has the whole window: the detail and its scrim wait under it, as
+   they were, and come back when it closes. */
+[data-bw-wide] body:has(.bw-hub-shell[data-bw-hub-shell="top"]):has([data-bw-composer]:not(.bw-pane-detail)) :is(.bw-hub-scrim, .bw-pane-detail:not([data-bw-composer]):not(:has([data-bw-composer]))) {
+  visibility: hidden !important;
 }
 /* The mini player keeps playing over the song page and its reader (z 105/106
    here), so it stays above them (owner 12-02: hidden behind the song page on
@@ -302,13 +363,4 @@ html[data-keyboard="open"][data-bw-nav-dock="left"] .bw-nav-bar {
 [data-bw-two-pane] .bw-mini-player.bw-pane-float[data-side="lead"] {
   left: calc(var(--bw-lead-x, 0px) + 12px) !important;
   right: calc(100vw - var(--bw-pane-leading-w) + 12px) !important;
-}
-/* A hub on a wide tablet has columns of its own (tablet.css): its list, after its menu unless that folded away. */
-[data-bw-wide][data-bw-two-pane] body:has(.bw-hub-shell[data-bw-hub-shell="rail"]) .bw-mini-player.bw-pane-float[data-side="lead"] {
-  left: calc(var(--bw-nav-left) + var(--bw-hub-rail-w) + 12px) !important;
-  right: calc(100vw - var(--bw-nav-left) - var(--bw-hub-rail-w) - var(--bw-hub-list-w) + 12px) !important;
-}
-[data-bw-wide][data-bw-two-pane] body:has(.bw-hub-shell[data-bw-hub-shell="rail"][data-bw-hub-folded]) .bw-mini-player.bw-pane-float[data-side="lead"] {
-  left: calc(var(--bw-nav-left) + 12px) !important;
-  right: calc(100vw - var(--bw-nav-left) - var(--bw-hub-list-w) + 12px) !important;
 }

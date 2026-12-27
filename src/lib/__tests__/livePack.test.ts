@@ -125,6 +125,33 @@ describe('songFromRow', () => {
   });
 });
 
+describe('songFromRow: a key for this setlist only (330)', () => {
+  it('is the key it is played in; the words stay as written, with the key they are in', () => {
+    const s = songFromRow(row({ key: 'F' }, { key: 'G', lyrics: '[G]Harbor lights' }), 'Unknown Song');
+    expect(s).toMatchObject({ key: 'F', ownKey: 'G', lyrics: '[G]Harbor lights' });
+  });
+  it('the song’s label corrected from C to Am, with the same chords: as far as before, and said as a minor key', () => {
+    expect(songFromRow(row({ key: 'D' }, { key: 'Am' }), 'Unknown Song')).toMatchObject({ key: 'Bm', ownKey: 'Am' });
+    const s = songFromRow(row({ key: 'C' }, { key: 'Am' }), 'Unknown Song');
+    expect(s.key).toBe('Am');
+    expect(s).not.toHaveProperty('ownKey');
+  });
+  it('the song’s own, none, or one nobody can read: as before', () => {
+    for (const key of ['G', null, undefined, 'x']) {
+      const s = songFromRow(row({ key }, { key: 'G' }), 'Unknown Song');
+      expect(s.key).toBe('G');
+      expect(s).not.toHaveProperty('ownKey');
+    }
+    expect(songFromRow(row({ key: 'F' }, { key: null, chord_chart: null }), 'Unknown Song').key).toBeUndefined();
+  });
+  it('a pack kept offline is another one once the key moves', () => {
+    const at = (key: string | null) => packVersion([{ id: 'r1', songId: 's1', ...songFromRow(row({ key }, { key: 'G' }), '') }], {});
+    expect(at('F')).not.toBe(at(null));
+    expect(at('F')).not.toBe(at('E'));
+    expect(at('G')).toBe(at(null));
+  });
+});
+
 describe('songFromRow: arrangements (202, plan S3)', () => {
   it('the song\'s and this gig\'s arrangement, raw; bad shapes dropped', () => {
     const song = { v: 1, order: [{ at: 0, label: 'Verse' }, { at: 1, label: 'Chorus' }] };
@@ -296,6 +323,16 @@ describe('prefetchCandidates', () => {
   });
 });
 
+describe('prefetchCandidates past midnight', () => {
+  it('last night’s gig, still on, comes down until it ends; nothing older, nothing with no end', () => {
+    const ev = (eventId: string, date: string, end_time?: string) => ({ eventId, bandId: 'b1', setlistId: 's', eventType: 'gig', date, row: { event_date: date, start_time: '22:00', end_time } });
+    const list = [ev('on', '2026-11-20', '01:00'), ev('older', '2026-11-19', '01:00'), ev('no-end', '2026-11-20')];
+    const at = (h: number, m: number) => prefetchCandidates(list, new Date(2026, 10, 21, h, m)).map((e) => e.eventId);
+    expect(at(0, 30)).toEqual(['on']);
+    expect(at(1, 0)).toEqual([]);
+  });
+});
+
 // Codex review 12-13 A11: the app's event list holds a series once, on its
 // first date; the pack must come down for the next date still on.
 describe('upcomingOccurrences', () => {
@@ -314,6 +351,16 @@ describe('upcomingOccurrences', () => {
     expect(upcomingOccurrences([skipped], now).map((e) => e.date)).toEqual(['2026-12-21']);
     const ended = { ...weekly, recurrence_rule: { frequency: 'weekly', until: '2026-12-10' } };
     expect(upcomingOccurrences([ended], now)).toEqual([]);
+  });
+
+  it('a night still on past midnight is last night’s until it ends, not next week’s', () => {
+    const late = { ...weekly, time: '22:00', endTime: '01:00' };
+    const on = (h: number, m: number) => upcomingOccurrences([late], new Date(2026, 11, 15, h, m)).map((e) => e.date);
+    expect([on(0, 30), on(0, 59), on(1, 0)]).toEqual([['2026-12-14'], ['2026-12-14'], ['2026-12-21']]);
+    // The first night of all, and one taken out.
+    expect(upcomingOccurrences([late], new Date(2026, 11, 8, 0, 30))).toEqual([late]);
+    const off = { ...late, recurrence_rule: { frequency: 'weekly', skip_dates: ['2026-12-14'] } };
+    expect(upcomingOccurrences([off], new Date(2026, 11, 15, 0, 30)).map((e) => e.date)).toEqual(['2026-12-21']);
   });
 
   it('leaves events that do not repeat as they are', () => {

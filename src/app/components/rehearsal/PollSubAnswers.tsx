@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { LoadFailed } from '@/app/components/bw/LoadFailed';
 import { useT } from '@/lib/i18n';
 import { shortDay } from '@/lib/pollDay';
+import { PERSON_NAME } from '@/app/components/home/HomeLabel';
 import { listPollSubAnswers, type PollSubAnswer } from '@/lib/services/rehearsalSubs';
 
 /**
@@ -33,12 +35,9 @@ export const PollSubAnswers: React.FC<{
   }, [pollId, tick]);
   if (failed) {
     return (
-      <p className={className}>
-        <span className="bw-body-sm">{t('Couldn’t load the subs’ answers.')}</span>{' '}
-        <button type="button" className="bw-label-sm underline" onClick={() => setTick((n) => n + 1)}>
-          {t('Try again')}
-        </button>
-      </p>
+      <div className={className}>
+        <LoadFailed compact message={t('Couldn’t load the subs’ answers.')} onRetry={() => setTick((n) => n + 1)} />
+      </div>
     );
   }
   if (answers.length === 0) return null;
@@ -53,7 +52,7 @@ export const PollSubAnswers: React.FC<{
       <ul className="flex flex-col gap-1.5 mt-1.5">
         {answers.map((a) => (
           <li key={`${a.name}-${a.role ?? ''}`} className="flex items-center gap-2 flex-wrap">
-            <span className="bw-label-md [overflow-wrap:anywhere]">{a.name}</span>
+            <span className={PERSON_NAME}>{a.name}</span>
             <span className="bw-body-sm">{said(a)}</span>
           </li>
         ))}

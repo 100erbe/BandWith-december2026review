@@ -33,7 +33,13 @@ vi.mock('@/lib/services/inventory', async (orig) => ({
   listInventory: vi.fn(async () => ({ data: svc.items, error: null })),
   createInventoryItems: svc.createInventoryItems,
 }));
+// The Next gig tab (2.0) reads the gig's kits and what is packed.
+vi.mock('@/lib/services/gearPacked', async (orig) => ({
+  ...(await orig<typeof import('@/lib/services/gearPacked')>()),
+  loadGigPacked: vi.fn(async () => ({ data: { may: false, rows: [] }, error: null })),
+}));
 vi.mock('@/lib/services/gearKits', () => ({
+  loadGigKits: vi.fn(async () => ({ data: { uses: [], kits: [], links: [], inventory: [] }, error: null })),
   listBandKits: vi.fn(async () => ({ data: svc.kits, error: null })),
   listKitGigs: vi.fn(async () => (svc.gigs ? { data: svc.gigs, error: null } : { data: null, error: new Error('offline') })),
   createKit: vi.fn(),
@@ -51,6 +57,8 @@ globalThis.ResizeObserver = class {
 
 import { InventoryView } from '../InventoryView';
 import { flushDeletes, pendingDeletes, resetDeferredDeletes } from '@/lib/deferredDelete';
+import { kept } from '@/lib/heldWrites';
+import { setDeviceAccount } from '@/lib/deviceAccount';
 import { APP_TOAST_EVENT, type AppToast } from '@/lib/appToast';
 
 const created = '2026-11-01T10:00:00Z';
@@ -118,6 +126,16 @@ describe('265 · the item just added is seen, whatever the filter', { timeout: 3
   });
 });
 
+describe('the page’s one bar at its foot (2.0)', { timeout: 30_000 }, () => {
+  it('gear and no gig coming: Add gear is in it, and no second, empty one takes its place', async () => {
+    render(<InventoryView onBack={() => {}} bandId="band-1" />);
+    await screen.findByText('Shure SM58');
+    fireEvent.click(screen.getByRole('tab', { name: /Next gig/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add gear' }).closest('[data-page-action]')).not.toBeNull());
+    expect(document.querySelectorAll('[data-page-action]')).toHaveLength(1);
+  });
+});
+
 describe('266 · members open the band’s gear read-only', { timeout: 30_000 }, () => {
   it('tapping a band item opens where it is (whole) and its notes, nothing to edit', async () => {
     render(<InventoryView onBack={() => {}} bandId="band-1" canEdit={false} />);
@@ -146,9 +164,9 @@ describe('268 · deleting a kit names the gigs that use it first', { timeout: 30
   beforeEach(() => {
     svc.kits = { kits: [kit], links: [{ kit_id: 'k1', inventory_id: 'inv-1', position: 0 }], uses: [{ event_id: 'g1', kit_id: 'k1' }, { event_id: 'g2', kit_id: 'k1' }] };
     svc.gigs = [
-      { id: 'g1', title: 'Rooftop Session', date: '2026-12-26' },
-      { id: 'g2', title: 'Club night', date: '2027-01-15' },
-      { id: 'g3', title: 'Hudson Valley Wedding', date: '2027-02-06' },
+      { id: 'g1', title: 'Rooftop Session', date: '2030-01-08' },
+      { id: 'g2', title: 'Club night', date: '2030-01-15' },
+      { id: 'g3', title: 'Hudson Valley Wedding', date: '2030-02-06' },
     ];
   });
 
@@ -166,11 +184,14 @@ describe('268 · deleting a kit names the gigs that use it first', { timeout: 30
   });
 
   it('Delete: the kit goes, with Undo for a while; the real delete runs after', async () => {
+    setDeviceAccount('me');
     await openKitEditor();
     const ask = await screen.findByRole('alertdialog', { name: 'Delete Club kit?' });
     fireEvent.click(within(ask).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(pendingDeletes().map((p) => p.key)).toEqual(['kit:k1']));
     expect(svc.deleteKit).not.toHaveBeenCalled();
+    // What had it, for the day it is sent later (review of Dec 26).
+    expect(kept('delete')).toEqual([expect.objectContaining({ what: 'kit', ids: ['k1'], uses: { by: expect.arrayContaining([expect.stringMatching(/^gig:/)]), inside: expect.any(String) } })]);
     await waitFor(() => expect(screen.queryByRole('button', { name: /Club kit/ })).toBeNull());
     await act(() => flushDeletes());
     expect(svc.deleteKit).toHaveBeenCalledWith('k1');

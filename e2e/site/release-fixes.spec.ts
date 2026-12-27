@@ -37,7 +37,7 @@ test.describe('Stage demo: the click and the count-in over Bluetooth', () => {
     const demo = page.locator('[data-stage-demo]');
     await demo.scrollIntoViewIfNeeded();
     await demo.locator('[data-sd-wifi]').click();
-    await expect(demo.locator('[data-sd-note]')).toContainText('with the click and the count-in, over Bluetooth');
+    await expect(demo.locator('[data-sd-note]')).toContainText('with the beat light and the count-in, over Bluetooth');
     await expect(demo.locator('[data-sd-note]')).toContainText('The web app has no Bluetooth');
     await expect(demo.locator('[data-sd-note]')).not.toContainText(/click needs the internet|needs a connection|only the leader/);
     // The click lives in Options, under "For rehearsals" (StageV2Options).
@@ -63,22 +63,29 @@ test.describe('Stage demo: the click and the count-in over Bluetooth', () => {
     const page = await open(browser, '/features/stage/');
     const demo = page.locator('[data-stage-demo]');
     await demo.scrollIntoViewIfNeeded();
-    // The new Live: Prev, Play, Next. Nothing of the old one.
+    // The new Live: Prev, Play, Stop, Next. Nothing of the old one.
     await expect(demo.locator('[data-act="count"]')).toHaveCount(0);
     await expect(demo).not.toContainText(/Count in\b|Follow leader|Following leader/);
     const play = demo.locator('[data-act="play"]');
     await expect(play).toContainText('Play');
-    await expect(play).toContainText('Count-in · 100 BPM');
+    await expect(demo.locator('.sds__m')).toContainText('Count-in · 100 BPM');
+    const stop = demo.locator('[data-act="stop"]');
+    await expect(stop).toBeDisabled();
     await play.click();
     await expect(demo.locator('[data-sd-count]')).toHaveCount(4);
     await expect(demo.locator('[data-sd-log] li').first()).toContainText('on every phone');
-    // It runs to Go and clears by itself (5 beats at 100 BPM); then the song plays and the button is Stop.
+    // It runs to Go and clears by itself (5 beats at 100 BPM); then the song plays: Stop, in its own place, is held to end it.
     await expect(demo.locator('[data-sd-count] .is-go')).toHaveCount(4, { timeout: 6000 });
     await expect(demo.locator('[data-sd-count]')).toHaveCount(0, { timeout: 6000 });
-    await expect(play).toHaveAttribute('aria-pressed', 'true');
-    await expect(play).toContainText('Stop');
-    await play.click();
-    await expect(play).toHaveAttribute('aria-pressed', 'false');
+    await expect(play).toHaveCount(0);
+    await expect(demo.locator('.sdp__going')).toHaveText('Playing');
+    // A tap by mistake ends nothing, and the log says what to do.
+    await stop.click();
+    await expect(demo.locator('.sdp__going')).toHaveText('Playing');
+    await expect(demo.locator('[data-sd-log] li').first()).toContainText('Hold Stop to end the song for everyone');
+    await stop.click({ delay: 1000 });
+    await expect(play).toHaveCount(1);
+    await expect(stop).toBeDisabled();
     await expect(demo.locator('[data-sd-log] li').first()).toContainText('Stop · for the whole band');
 
     // No internet: Leo, Sara (iPhone) and Nico (Android) count together; Tom's web app shows nothing.
@@ -90,8 +97,8 @@ test.describe('Stage demo: the click and the count-in over Bluetooth', () => {
     await expect(demo.locator('[data-sd-log] li').first()).toContainText('over Bluetooth · the web app misses it');
     // The count-in never starts the click by itself.
     await expect(demo).not.toHaveClass(/is-click/);
-    // Stop ends it on every phone.
-    await play.click();
+    // Stop ends it on every phone: in the count-in a tap is enough.
+    await stop.click();
     await expect(demo.locator('[data-sd-count]')).toHaveCount(0);
     // Wi‑Fi back in the middle of a count: the web app joins on the beat the others are on.
     await play.click();
@@ -139,8 +146,9 @@ test.describe('Stage demo: the click and the count-in over Bluetooth', () => {
       const page = await open(browser, `/${lang}/features/stage/`);
       const demo = page.locator('[data-stage-demo]');
       await demo.scrollIntoViewIfNeeded();
-      // Play is Play in the app's Italian and Spanish too; the line under it is translated.
-      await expect(demo.locator('[data-act="play"]')).toHaveText(lang === 'it' ? /^Play\s*Conteggio · 100 BPM$/ : /^Play\s*Cuenta · 100 BPM$/);
+      // Play is Play in the app's Italian and Spanish too; the count-in's line under the title is translated.
+      await expect(demo.locator('[data-act="play"]')).toHaveText('Play');
+      await expect(demo.locator('.sds__m span')).toHaveText(lang === 'it' ? 'Conteggio · 100 BPM' : 'Cuenta · 100 BPM');
       await demo.locator('[data-sd-wifi]').click();
       await demo.locator('[data-act="opts"]').click();
       await demo.locator('[data-act="click"]').click();
@@ -149,6 +157,9 @@ test.describe('Stage demo: the click and the count-in over Bluetooth', () => {
       await demo.locator('[data-act="play"]').click();
       await expect(demo.locator('[data-sd-count] .is-go').first()).toHaveText(lang === 'it' ? 'Via' : 'Ya', { timeout: 6000 });
       await expect(demo.locator('[data-sd-count]')).toHaveCount(0, { timeout: 6000 });
+      await demo.locator('[data-act="stop"]').click();
+      await demo.locator('[data-act="stop"]').click({ delay: 1000 });
+      await expect(demo.locator('[data-act="play"]')).toHaveCount(1);
       const misses = await page.evaluate(() => [...((window as unknown as { __bwI18nMisses?: Set<string> }).__bwI18nMisses ?? [])]);
       expect(misses).toEqual([]);
       await expect(demo).not.toContainText(/Bluetooth · the web app|Count-in|needs a connection|has no Bluetooth|Back now|Auto in|Looking|Stay here|Options/);
@@ -157,35 +168,36 @@ test.describe('Stage demo: the click and the count-in over Bluetooth', () => {
   }
 });
 
-test.describe('Money demo: Pay, Sent, Received, and the log in the page’s language, in any order of taps', () => {
-  // Migration 221: the shares wait for the client's money; Pay is Sent until the musician taps Received.
-  test('the shares are locked until the client has paid in full; Pay is Sent, Received is Paid', async ({ browser }) => {
+test.describe('Money demo: Mark as sent, Received, and the log in the page’s language, in any order of taps', () => {
+  // Migration 221: the musicians are paid after the client; a payout is Sent until the musician taps Received.
+  test('nobody can be marked as sent until the client has paid in full; then Sent, and Received when she says so', async ({ browser }) => {
     const page = await open(browser, '/features/money/');
     const demo = page.locator('#try-demo');
     await demo.scrollIntoViewIfNeeded();
     const phone = demo.locator('[data-md-phone]');
     await expect(phone).toContainText('Your turn · 1');
-    await expect(phone).toContainText('Payouts locked');
-    await expect(phone).toContainText('SHARES LOCKED');
+    await expect(phone).toContainText('Still to collect');
+    await expect(phone).toContainText('The client hasn’t paid yet. Mark the payment, then pay the band.');
     await expect(phone).not.toContainText(/Action center|MARK ALL AS PAID|Ivo|Deputy|\bSubs?\b/i);
     const pay = (id: string) => phone.locator(`[data-md-act="pay"][data-id="${id}"]`);
-    await expect(pay('sara')).toBeDisabled();
+    await expect(pay('sara')).toHaveCount(0);
     await demo.locator('[data-md-client]').click();
     await expect(phone).toContainText('Payouts due');
-    await expect(phone).not.toContainText('SHARES LOCKED');
+    await expect(phone).not.toContainText('The client hasn’t paid yet');
+    await expect(pay('sara')).toHaveText('Mark as sent');
     await pay('sara').click();
     const last = demo.locator('[data-md-log] li').first();
     await expect(last).toContainText('Sara · Sent · $1,500 still due');
-    await expect(phone).toContainText('Not confirmed yet');
-    await expect(phone).toContainText('MUSICIANS · 0 OF 5 PAID');
+    await expect(phone).toContainText('Not received yet');
+    await expect(phone).toContainText('MUSICIANS · 1 SENT · 0 RECEIVED OF 5');
     // On Sara's phone: the money was sent to her, and she says it arrived.
     await demo.locator('[data-md-role="member"]').click();
     await expect(phone).toContainText('$400 sent to you');
     await expect(phone).not.toContainText(/2,400|1,900|Leo M\.|Payouts due/);
     await phone.locator('[data-md-act="received"]').click();
-    await expect(last).toContainText('Sara tapped Received · Paid');
+    await expect(last).toContainText('Sara · Received');
     await demo.locator('[data-md-role="admin"]').click();
-    await expect(phone).toContainText('MUSICIANS · 1 OF 5 PAID');
+    await expect(phone).toContainText('MUSICIANS · 1 RECEIVED OF 5');
     await page.context().close();
   });
 
@@ -198,7 +210,7 @@ test.describe('Money demo: Pay, Sent, Received, and the log in the page’s lang
       const pay = (id: string) => phone.locator(`[data-md-act="pay"][data-id="${id}"]`);
       const last = demo.locator('[data-md-log] li').first();
       await demo.locator('[data-md-client]').click();
-      await expect(last).toContainText(lang === 'it' ? 'Il cliente ha saldato tutto · le quote si sbloccano' : 'El cliente ha pagado todo · las partes se desbloquean');
+      await expect(last).toContainText(lang === 'it' ? 'Il cliente ha saldato tutto · ora segna quello che mandi a ognuno' : 'El cliente ha pagado todo · ahora marca lo que envías a cada uno');
       await pay('lena').click(); // not the scripted order (Leo first)
       await expect(last).toContainText(lang === 'it' ? 'Lena P. · Inviato · mancano ancora 1.720 $' : 'Lena P. · Enviado · quedan 1720 $ por pagar');
       await pay('sara').click();
@@ -207,7 +219,7 @@ test.describe('Money demo: Pay, Sent, Received, and the log in the page’s lang
       await expect(last).toContainText(lang === 'it' ? 'Leo M. · Inviato · non resta niente da pagare' : 'Leo M. · Enviado · no queda nada por pagar');
       // Leo's own share: he is the one who says it arrived.
       await phone.locator('[data-md-act="received"][data-id="leo"]').click();
-      await expect(last).toContainText(lang === 'it' ? 'Leo M. ha toccato Ricevuto · Pagato' : 'Leo M. ha tocado Recibido · Pagado');
+      await expect(last).toContainText(lang === 'it' ? 'Leo M. · Ricevuto' : 'Leo M. · Recibido');
       // Both phones write a line when picked: those are in the language too.
       await demo.locator('[data-md-role="member"]').click();
       await phone.locator('[data-md-act="received"]').click();
@@ -272,64 +284,23 @@ test.describe('narrow phones', () => {
   }
 });
 
-test.describe('the film’s chapters', () => {
-  // 12-11 (owner): on a ~1000px screen "Book the gig" ran over its time (0:17) and "Quotes & contracts ↗" lost its arrow.
-  const SIZES: [number, number][] = [[1920, 1080], [1440, 900], [1280, 800], [1100, 800], [1000, 760], [951, 669], [951, 334], [880, 700], [820, 1180], [466, 678], [390, 844], [320, 700]];
+test.describe('the app’s own screens on Home', () => {
+  // 12-26: they took the place of the old film. Each one loads, in the page's language where there is one.
   for (const lang of ['en', 'it', 'es'] as const) {
-    test(`${lang}: each chapter's name, time and tool link fit in its box, at every size`, async ({ browser }) => {
+    test(`${lang}: the phone under the title and the five of "New in 2.0" load, and nothing runs off the side`, async ({ browser }) => {
       test.slow(); // the home with its 3D pads, drawn in software by a headless browser
       const page = await open(browser, lang === 'en' ? '/' : `/${lang}/`);
-      await expect(page.locator('.chap li')).toHaveCount(6);
-      await page.evaluate(() => document.fonts.ready);
-      const bad: string[] = [];
-      for (const [width, height] of SIZES) {
-        await page.setViewportSize({ width, height });
-        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-        bad.push(...await page.evaluate((size) => [...document.querySelectorAll('.chap li')].flatMap((li) => {
-          const out: string[] = [];
-          const r = (el: Element) => el.getBoundingClientRect();
-          const box = r(li), b = li.querySelector('b')!, small = li.querySelector('small')!, a = li.querySelector('a')!;
-          const name = b.textContent!.trim();
-          const inside = (el: Element, what: string) => {
-            const e = r(el);
-            if (e.left < box.left - 0.5 || e.right > box.right + 0.5 || e.bottom > box.bottom + 0.5) out.push(`${size} ${name}: ${what} outside its box`);
-          };
-          inside(b, 'the name'); inside(small, 'the time'); inside(a, 'the tool link');
-          const arrow = a.querySelector('svg, [data-i], .ic');
-          if (arrow) inside(arrow, 'the link’s arrow');
-          if (b.scrollWidth > b.clientWidth + 1) out.push(`${size} ${name}: the name is cut`);
-          const [x, y] = [r(b), r(small)];
-          if (x.right > y.left + 0.5 && x.left < y.right - 0.5 && x.bottom > y.top + 0.5 && x.top < y.bottom - 0.5) out.push(`${size} ${name}: the name runs over the time`);
-          return out;
-        }), `${width}×${height}`));
+      const shots = page.locator('main img[src^="/shots/app/"]');
+      await expect(shots).toHaveCount(6);
+      for (let i = 0; i < 6; i++) {
+        await shots.nth(i).scrollIntoViewIfNeeded();
+        await expect.poll(() => shots.nth(i).evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBe(780);
+        expect(await shots.nth(i).getAttribute('src')).toMatch(lang === 'it' ? /\.it\.webp$/ : /\.en\.webp$/);
       }
-      expect(bad).toEqual([]);
-      await page.context().close();
-    });
-  }
-});
-
-test.describe('the film plays in the page', () => {
-  // 12-11 (owner): pressing play also opened the film on YouTube in a new tab (the button was a link).
-  for (const lang of ['en', 'it', 'es'] as const) {
-    test(`${lang}: play loads the site's own film with sound, and nothing else opens`, async ({ browser }) => {
-      test.slow(); // the home with its 3D pads, drawn in software by a headless browser
-      const page = await open(browser, lang === 'en' ? '/' : `/${lang}/`);
-      const opened: string[] = [];
-      page.context().on('page', (p) => opened.push(p.url()));
-      const url = page.url();
-      const play = page.locator('#vplay');
-      await play.scrollIntoViewIfNeeded();
-      await expect(play).toBeVisible();
-      expect(await play.evaluate((e) => e.tagName)).toBe('BUTTON');
-      expect(await page.locator('#film a[href*="youtu"]').count(), 'no link to YouTube in the film (with the script on)').toBe(0);
-      await play.click();
-      await expect.poll(() => page.evaluate(() => (document.querySelector('#vid') as HTMLVideoElement).src)).toContain('/videos/film/one-gig.mp4');
-      expect(await page.evaluate(() => (document.querySelector('#vid') as HTMLVideoElement).muted)).toBe(false);
-      expect(await page.evaluate(() => [...document.querySelectorAll('#vid track')].map((t) => (t as HTMLTrackElement).srclang))).toEqual([lang]);
-      await page.waitForTimeout(400);
-      expect(page.url(), 'the page stays where it was').toBe(url);
-      expect(opened, 'no new tab').toEqual([]);
+      for (const [width, height] of [[1440, 900], [951, 669], [951, 334], [820, 1180], [466, 678], [390, 844], [320, 700]]) {
+        await page.setViewportSize({ width, height });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}×${height}`).toBeLessThanOrEqual(0);
+      }
       await page.context().close();
     });
   }

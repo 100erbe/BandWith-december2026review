@@ -1,14 +1,16 @@
 import React from 'react';
+import { AboveButtonHome, AboveButtonSlot } from '@/app/components/bw/AboveButton';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { ChevronRight, MoreHorizontal, X } from '@/app/components/icons';
+import { ChevronRight, Loader2, MoreHorizontal, X } from '@/app/components/icons';
 import { cn } from '@/app/components/ui/utils';
 import { useT } from '@/lib/i18n';
 import { useSystemBack } from '@/lib/backStack';
 import { useFocusTrap } from '@/lib/focusTrap';
 import { presets } from '@/styles/motion';
 import { BwSheet, IconButton, type BwSheetProps, type IconButtonProps } from './Screen';
-import { PillButton } from './Form';
+import { SheetTitle } from './SheetTitle';
+import { FormError, PillButton } from './Form';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Part U (U1.7): one sheet family, all on BwSheet.
@@ -29,6 +31,13 @@ export interface SheetAction {
   hint?: React.ReactNode;
   icon?: React.ReactNode;
   onSelect: () => void;
+  /**
+   * Instead of `onSelect`, for what takes a while: the sheet stays, the row shows it is working and nothing can be
+   * tapped twice. Done (null), the sheet goes; the words it gives back say why it couldn't.
+   */
+  work?: () => Promise<string | null>;
+  /** The hint while it works ("Making…"). */
+  working?: React.ReactNode;
   /** Red, and kept at the end of the list behind a divider. */
   danger?: boolean;
   disabled?: boolean;
@@ -37,34 +46,36 @@ export interface SheetAction {
 }
 
 /** One row of an action sheet: 56 px, icon, label, optional hint. */
-const ActionRow: React.FC<{ action: SheetAction; onDone: () => void; dark: boolean }> = ({ action, onDone, dark }) => (
+const ActionRow: React.FC<{ action: SheetAction; onDone: () => void; /** The one working now. */ busy: string | null; onWork: (a: SheetAction) => void }> = ({ action, onDone, busy, onWork }) => (
   <button
     type="button"
-    disabled={action.disabled}
+    disabled={action.disabled || !!busy}
+    aria-busy={busy === action.key || undefined}
     data-action={action.key}
     onClick={() => {
+      if (action.work) return onWork(action);
       // The sheet goes first, so what the action opens is on top of the screen, not under the sheet.
       onDone();
       action.onSelect();
     }}
     className={cn(
-      'w-full min-h-14 flex items-center gap-3 px-4 py-3 rounded-[16px] text-left',
-      'transition-[transform,opacity] active:scale-[var(--press-scale,0.97)] disabled:opacity-40',
+      'w-full min-h-14 flex items-center gap-3 px-4 py-3 rounded-[16px] text-left bg-card',
+      'transition-[transform,opacity] active:scale-[var(--press-scale,0.97)]',
+      busy !== action.key && 'disabled:opacity-40',
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
-      dark ? 'bg-sheet-foreground/[0.08]' : 'bg-card',
       action.danger && 'text-destructive',
     )}
   >
     {action.icon && (
       <span className="w-6 h-6 flex items-center justify-center shrink-0 [&_svg]:w-5 [&_svg]:h-5" aria-hidden>
-        {action.icon}
+        {busy === action.key ? <Loader2 className="animate-spin" /> : action.icon}
       </span>
     )}
     <span className="flex-1 min-w-0 flex flex-col gap-0.5">
       <span className="bw-body-lg font-medium">{action.label}</span>
       {action.hint && (
-        <span className={cn('bw-body-sm', action.danger ? 'text-destructive' : dark ? 'text-sheet-foreground/70' : 'text-muted-foreground')}>
-          {action.hint}
+        <span className={cn('bw-body-sm', action.danger ? 'text-destructive' : 'text-muted-foreground')}>
+          {(busy === action.key && action.working) || action.hint}
         </span>
       )}
     </span>
@@ -80,22 +91,40 @@ export interface ActionSheetProps extends Pick<BwSheetProps, 'open' | 'onClose' 
 }
 
 /** A list of actions in a bottom sheet (a centred card on tablets). */
-export const ActionSheet: React.FC<ActionSheetProps> = ({ actions, children, onClose, tone = 'dark', ...sheet }) => {
+export const ActionSheet: React.FC<ActionSheetProps> = ({ actions, children, onClose, ...sheet }) => {
   const safe = actions.filter((a) => !a.danger);
   const danger = actions.filter((a) => a.danger);
-  const dark = tone === 'dark';
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const working = React.useRef(false);
+  React.useEffect(() => {
+    if (sheet.open) setError(null);
+  }, [sheet.open]);
+  const onWork = async (a: SheetAction) => {
+    if (working.current) return;
+    working.current = true;
+    setBusy(a.key);
+    setError(null);
+    const why = await a.work!();
+    working.current = false;
+    setBusy(null);
+    if (why) setError(why);
+    else onClose();
+  };
+  const row = { onDone: onClose, busy, onWork: (a: SheetAction) => void onWork(a) };
   return (
-    <BwSheet {...sheet} tone={tone} onClose={onClose}>
+    <BwSheet {...sheet} closesAnywhere onClose={() => !working.current && onClose()}>
       {children}
+      {error && <FormError className="mb-3">{error}</FormError>}
       <div className="flex flex-col gap-2" role="group">
         {safe.map((a) => (
-          <ActionRow key={a.key} action={a} onDone={onClose} dark={dark} />
+          <ActionRow key={a.key} action={a} {...row} />
         ))}
       </div>
       {danger.length > 0 && (
-        <div className={cn('flex flex-col gap-2', safe.length > 0 && 'mt-4 pt-4 border-t', dark ? 'border-sheet-foreground/15' : 'border-border')}>
+        <div className={cn('flex flex-col gap-2', safe.length > 0 && 'mt-4 pt-4 border-t border-border')}>
           {danger.map((a) => (
-            <ActionRow key={a.key} action={a} onDone={onClose} dark={dark} />
+            <ActionRow key={a.key} action={a} {...row} />
           ))}
         </div>
       )}
@@ -142,7 +171,6 @@ export const FormSheet: React.FC<FormSheetProps> = ({ primary, secondary, childr
         {secondary && (
           <PillButton
             variant={secondary.danger ? 'danger' : 'ghost'}
-            className={secondary.danger ? undefined : 'text-sheet-foreground'}
             onClick={secondary.onClick}
             disabled={secondary.disabled || primary.loading}
             loading={secondary.loading}
@@ -264,6 +292,8 @@ export interface FullScreenSheetProps {
   closeLabel?: string;
   /** Buttons beside the close (e.g. Options). */
   headerAction?: React.ReactNode;
+  /** Stays under the title while the body scrolls. In laptop pose the title and this are the upper half, the body the lower one: for a body that is touched all over. */
+  top?: React.ReactNode;
   /** Pinned bottom area: the composer's primary action. */
   footer?: React.ReactNode;
   children?: React.ReactNode;
@@ -283,6 +313,7 @@ export const FullScreenSheet: React.FC<FullScreenSheetProps> = ({
   overline,
   closeLabel,
   headerAction,
+  top,
   footer,
   children,
   zIndex = 120,
@@ -314,24 +345,28 @@ export const FullScreenSheet: React.FC<FullScreenSheetProps> = ({
           className={cn('bw-pane-detail fixed inset-0 flex flex-col bg-background text-foreground outline-none', className)}
           style={{ zIndex }}
         >
-          <header className="shrink-0 px-4 pb-3 flex items-start gap-3" style={{ paddingTop: 'calc(var(--safe-top) + 12px)' }}>
-            <div className="flex-1 min-w-0 flex flex-col gap-1">
-              {overline && <p className="bw-label-sm text-muted-foreground">{overline}</p>}
-              <h2 id={titleId} className="bw-h1 [overflow-wrap:anywhere]">
-                {title}
-              </h2>
-            </div>
-            {headerAction}
-            <IconButton label={closeLabel ?? t('Close')} icon={<X />} onClick={onClose} />
-          </header>
+          <AboveButtonHome>
+          <div className="bw-sheet-head shrink-0">
+            <header className="shrink-0 px-4 pb-3 flex items-start gap-3" style={{ paddingTop: 'calc(var(--safe-top) + 12px)' }}>
+              <div className="flex-1 min-w-0 flex flex-col gap-1">
+                {overline && <p className="bw-label-sm text-muted-foreground">{overline}</p>}
+                <SheetTitle id={titleId}>{title}</SheetTitle>
+              </div>
+              {headerAction}
+              <IconButton label={closeLabel ?? t('Close')} icon={<X />} onClick={onClose} />
+            </header>
+            {top}
+          </div>
           <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-4" tabIndex={0}>
             {children}
+            <AboveButtonSlot />
           </div>
           {footer && (
             <div className="shrink-0 px-4 pt-2 bg-background" style={{ paddingBottom: 'calc(var(--safe-bottom) + 16px)' }}>
               {footer}
             </div>
           )}
+          </AboveButtonHome>
         </motion.div>
       )}
     </AnimatePresence>,

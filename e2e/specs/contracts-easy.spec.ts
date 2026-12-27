@@ -1,7 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type App } from '../fixtures';
-import { openHubPage } from '../support/hub';
+import { besideList, openHubPage } from '../support/hub';
 import { openEvent, eventDetail, SEED } from '../support/flows';
+import { openReadiness } from '../support/event';
 import { setReadFaults, setWriteFaults, shot } from '../support/b2';
 import { cutText, largeText } from '../support/largeText';
 
@@ -117,9 +118,9 @@ test('@smoke @desktop Contracts: from an accepted quote, three taps from the lis
   await axe(app, 'contract-form');
   await btn(app, 'Send').click();
   await expect(app.page.getByTestId('contract-send')).toBeVisible();
-  // The fee, the venue and the address, over the ways to send.
+  // The fee and the venue over the ways to send; the address beside Send.
   await expect(app.page.getByTestId('send-gets')).toContainText('$');
-  await expect(app.page.getByTestId('send-gets')).toContainText('ops@northwind.example');
+  await expect(app.page.locator('[data-bottom-action]').filter({ visible: true }).last()).toContainText('ops@northwind.example');
   await targets(app, 'contract-send');
   await axe(app, 'contract-send');
   await app.check('the ways to send');
@@ -154,6 +155,7 @@ test('@smoke @desktop Contracts: from a gig without a quote, what is missing is 
     for (const e of db.events as Row[]) if (e.title === SEED.gigToday) { e.client_name = null; e.client_email = null; }
   });
   await openEvent(app, SEED.gigToday);
+  await openReadiness(app);
   const row = eventDetail(app).getByRole('button', { name: new RegExp(app.t('No contract yet')) });
   await row.scrollIntoViewIfNeeded();
   await row.click();
@@ -182,7 +184,7 @@ test('@smoke @desktop Contracts: from a gig without a quote, what is missing is 
 test('@smoke @desktop Contracts: where each one stands, and the next thing to do', async ({ app }) => {
   await seed(app);
   await openHubPage(app, 'Contracts & docs');
-  await doc(app, 'Year-end gala agreement').click();
+  await doc(app, 'Spring gala agreement').click();
   await app.settle();
   const next = () => app.page.getByTestId('doc-next').filter({ visible: true }).last().locator('[data-variant="primary"]');
   // Its link hasn't been opened: not signed yet either, so the main button sends it again.
@@ -194,11 +196,11 @@ test('@smoke @desktop Contracts: where each one stands, and the next thing to do
   await targets(app, 'doc-next');
   await axe(app, 'doc-actions');
   await axe(app, 'doc-next');
-  await app.page.keyboard.press('Escape');
+  if (!(await besideList(app))) await app.page.keyboard.press('Escape');
   await app.settle();
   await doc(app, 'Wedding performance agreement').click();
   await app.settle();
-  await expect(next()).toHaveText(app.t('Attach the signed copy'));
+  await expect(next()).toHaveAccessibleName(app.t('Attach the signed copy'));
   await app.check('a signed contract');
   await shot(app, 'c7-signed');
 });
@@ -342,7 +344,7 @@ for (const lang of ['de', 'fr'] as const) {
       await expect(form(app)).toBeHidden();
       await app.page.keyboard.press('Escape');
       await app.settle();
-      await doc(app, 'Year-end gala agreement').click();
+      await doc(app, 'Spring gala agreement').click();
       await app.settle();
       await nothingCut(app, 'doc-actions', 'the actions');
       await nothingCut(app, 'doc-next', 'the next step');
@@ -362,7 +364,7 @@ for (const lang of ['en', 'de'] as const) {
         // A draft behind its gig, a sent one and a signed one.
         const gig = (db.events as Row[]).find((e) => e.title === SEED.gigToday)!;
         gig.venue_name = 'Brooklyn Navy Yard';
-        const like = (db.contracts as Row[]).find((c) => c.title === 'Year-end gala agreement')!;
+        const like = (db.contracts as Row[]).find((c) => c.title === 'Spring gala agreement')!;
         (db.contracts as Row[]).unshift({ ...like, id: '10001799-0000-4000-8000-000000000999', title: 'Rooftop agreement', event_id: gig.id, event_date: gig.event_date, status: 'draft', sent_at: null, view_token: null, content: 'When and where: Nov 16, 2026 · Pier 17 Loft.\n\nTwo sets of 45 minutes.' });
       });
       const part = (id: string) => app.page.getByTestId(id).filter({ visible: true }).last();
@@ -378,8 +380,9 @@ for (const lang of ['en', 'de'] as const) {
       await whole('the list', part('contracts-hub'), 'list');
       // The first card's: the helper puts the page back near its top when something new is drawn.
       await app.page.getByRole('button', { name: app.t('Actions for {title}', { title: 'Rooftop agreement' }) }).filter({ visible: true }).last().click();
-      await whole('its menu', app.page.getByRole('menu').filter({ visible: true }).last(), 'menu');
-      await app.page.getByTestId('menu-backdrop').click({ position: { x: 5, y: 5 } });
+      // The "…" opens the Options sheet, as everywhere (2.0).
+      await whole('its options', sheet(), 'menu');
+      await app.page.keyboard.press('Escape');
       await app.settle();
       await btn(app, 'New contract').click();
       await whole('which gig', part('contract-gig-picker'), 'pick');
@@ -394,7 +397,7 @@ for (const lang of ['en', 'de'] as const) {
       await whole('a draft', sheet(), 'draft');
       await app.page.keyboard.press('Escape');
       await app.settle();
-      for (const [title, name] of [['Rooftop agreement', 'behind'], ['Year-end gala agreement', 'sent'], ['Wedding performance agreement', 'signed']] as const) {
+      for (const [title, name] of [['Rooftop agreement', 'behind'], ['Spring gala agreement', 'sent'], ['Wedding performance agreement', 'signed']] as const) {
         await doc(app, title).click();
         await whole(title, sheet(), name);
         await app.page.keyboard.press('Escape');

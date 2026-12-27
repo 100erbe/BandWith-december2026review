@@ -78,7 +78,7 @@ test('@smoke refused changes show in Offline & live, with Copy and Remove', asyn
   await section.click();
   await app.settle();
 
-  const list = app.page.getByRole('region', { name: app.t('Changes not sent'), exact: true }).filter({ visible: true }).first();
+  const list = app.page.getByRole('region', { name: app.t('Changes not saved'), exact: true }).filter({ visible: true }).first();
   await list.scrollIntoViewIfNeeded();
   await expect(list.getByText('Watch the drummer before the bridge')).toBeVisible();
   await expect(list.getByText('Slower intro on Empire State')).toBeVisible();
@@ -145,7 +145,11 @@ test('@smoke refused changes only: sign-out asks, and "Erase them and sign out" 
   await app.check('refused changes only before sign-out');
   await sheet.getByRole('button', { name: app.t('Erase them and sign out'), exact: true }).click();
   await expect(sheet).toBeHidden();
-  await expect.poll(() => app.page.evaluate((id) => localStorage.getItem(`bw:live_refused:${id}`), DEMO_USER_ID)).toBeNull();
+  // Signed out, the app starts again: a read in that instant finds no page, and is asked again.
+  await expect
+    .poll(() => app.page.evaluate((id) => localStorage.getItem(`bw:live_refused:${id}`), DEMO_USER_ID).catch(() => 'starting again'))
+    .toBeNull();
+  await expect(signOutRow).toBeHidden();
 });
 
 /**

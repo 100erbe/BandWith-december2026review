@@ -21,35 +21,45 @@ const home = readFileSync(path.join(SITE, 'index.html'), 'utf8');
 const get = readFileSync(path.join(SITE, 'get/index.html'), 'utf8');
 
 const FEATURES: [string, string, RegExp[]][] = [
+  // Release 2.0.
+  ['My songs and your own version of a song', 'songs', [/Make my version/, /My songs/, /D \+2/]],
+  ['a key for one setlist', 'songs', [/another key in this setlist only/]],
+  ['Play setlist, song after song', 'songs', [/Play setlist/, /next one starts by itself/]],
+  ['My pencil, on the words, the chart and the pages', 'songs', [/My pencil/, /draw with a finger/, /score’s pages/]],
+  ['the pages of a score, in order, following the song’s words or chart', 'songs', [/up to 40 pages/, /song’s words or chart are in BandWith too.*the pages follow/]],
+  ['the pages and the big chords in Live', 'stage', [/A PDF or your photos.*move with the song’s words or chart/, /Big chords/]],
+  ['whose turn a quote is, and a change after the yes', 'quotes-contracts', [/quotes that wait for you/, /what differs from what the client accepted/]],
+  ['the calendar opens on the week, the gig on its next step', 'calendar-gigs', [/opens on this week/, /One next step/]],
+  ['what a sub gets after a yes', 'privacy', [/that gig’s setlist/]],
   ['rehearsal timer and summary (#207)', 'rehearsals-polls', [/Start rehearsal/, /Pause/, /Rehearsal summary/]],
   ['rehearsal notes, mark now, write later (#209)', 'rehearsals-polls', [/\bMark\b/, /To write/]],
-  ['To practice and From last time (#211)', 'rehearsals-polls', [/To practice/, /FROM LAST TIME/]],
+  ['To practice, and the open notes at the next rehearsal (#211)', 'rehearsals-polls', [/To practice/, /each open note sits under its song/]],
   ['one push when a rehearsal ends (#212)', 'rehearsals-polls', [/one push/i]],
   ['a note on a lyric line (#225)', 'songs', [/Note for me/, /Note for the band/]],
   ['From rehearsals on the song page (#211)', 'songs', [/From rehearsals/, /Set on the song/]],
-  ['music symbols in charts (#228)', 'songs', [/What the symbols mean/, /coda/i]],
+  ['music symbols in charts (#228)', 'songs', [/What each sign in a chord chart means/, /coda/i]],
   ['stage manager (#223, #243)', 'stage', [/stage manager plays the songs/i, /Audio ready/, /Now playing/]],
   ['full screen (#228)', 'stage', [/Full screen/]],
   ['pedals (#236)', 'stage', [/page-turner pedal/i]],
-  // The new Live (live_v2, on in production): Full screen keeps the strip and the three buttons; there is no Song only.
-  ['Full screen, same screen (new Live)', 'stage', [/Full screen gives Live the whole display/, /The strip and the three buttons stay/]],
+  // The new Live (live_v2, on in production): Full screen keeps the strip and the big buttons; there is no Song only.
+  ['Full screen, same screen (new Live)', 'stage', [/Full screen gives Live the whole display/, /The strip and the big buttons stay/]],
   ['calendar sync for everyone (#220)', 'calendar-gigs', [/Calendar sync/, /Apple/, /Google/, /Outlook/, /Add to calendar/]],
   ['venue search finds venues by name (#222)', 'calendar-gigs', [/by name/]],
   ['pending invites (#224)', 'people', [/Invited/, /Send again/, /Cancel invite/]],
-  ['final balance (#229)', 'quotes-contracts', [/FINAL BALANCE/, /Mark deposit received/, /Mark as paid/, /Stripe/]],
+  ['final balance (#229)', 'quotes-contracts', [/FINAL BALANCE/, /Mark received/, /Mark as paid/, /Stripe/]],
   ['opt-in usage statistics in the apps (#238)', 'privacy', [/Anonymous usage statistics/]],
   // Release d3515141 (11-22). Labels as the app shows them (src/lib/i18n, English source).
-  ['the click over Bluetooth (#274)', 'stage', [/same click over Bluetooth/]],
+  ['the beat light over Bluetooth (#274)', 'stage', [/same beat light over Bluetooth/]],
   ['live without signal: say yes once (#267, #269)', 'stage', [/Say yes once/, /next 7 days/]],
   ['who is ready offline, Remind (#269)', 'stage', [/Offline: 4 of 5 members ready/, /Remind/]],
-  ['changes wait for signal (#270, #271)', 'devices', [/changes waiting for signal/, /Settings › Offline & live/, /next 7 days/, /Wi-Fi only/]],
+  ['changes wait for signal (#270, #271)', 'devices', [/changes waiting for signal/, /Band › App settings › Offline & live/, /next 7 days/, /Wi-Fi only/]],
   ['count-in (#290), over Bluetooth too (#311)', 'stage', [/tap Play/, /count-in/, /Vibrate on every beat/, /Sound in headphones/]],
   ['the song plays on every phone (new Live)', 'stage', [/chord to play now lights up on its beat/, /line being sung is tinted/, /Up next/]],
-  ['the new Live screen: strip, look and come back, Options', 'stage', [/Live opens on the song/, /Tap the strip for the whole setlist/, /Back now/, /after 8 seconds/, /In Options, for rehearsals/, /Prev, Play or Following, Next/]],
+  ['the new Live screen: strip, look and come back, Options', 'stage', [/Live opens on the song/, /Tap the strip for the whole setlist/, /Back now/, /after 8 seconds/, /In Options, for rehearsals/, /Prev, Play or Following, Next/, /The leader also has Stop, held/]],
   ['voice parts (#264, #266)', 'songs', [/Lead, 2nd voice, Backing, All or Spoken/, /with My part/, /who sings what/, /each singer gets a color/]],
   ['voice parts on stage (#264)', 'stage', [/My part dims the rest/, /Everyone shows it all/, /2nd voice, Backing, All and Spoken/]],
   ['song tempo fields for the stage (#272)', 'songs', [/time signature/, /count-in of 1 or 2 bars/]],
-  ['date on hold (#294)', 'quotes-contracts', [/Possible gig – keep the date free/, /I’m free/, /I can’t/, /No client, no fee/]],
+  ['date on hold (#294)', 'quotes-contracts', [/Possible gig, with I’m free and I can’t/, /I’m free/, /I can’t/, /No client, no fee/]],
   ['one date of a repeating rehearsal (#297)', 'rehearsals-polls', [/Delete this date/, /Delete the whole series/]],
   ['error reports, on by default (#277)', 'privacy', [/Send crash reports/, /on by default/i, /no name, email or account id/i, /14 days/, /Firebase Crashlytics only with that yes/]],
   // Since 1.2.0 the copies hold what was opened, contracts too: what stays true is where they are and when they go (#803, #805).
@@ -65,7 +75,7 @@ const IN_THE_GUIDE: [string, string, string, RegExp[]][] = [
   ['turning the stage manager on (#223)', 'stage', 'stage-manager', [/Stage manager: play audio here/]],
   ['stage manager audio ahead of the gig (#246)', 'stage', 'stage-manager', [/Audio on this device/, /Download audio/, /Try again/, /3 days before a confirmed gig/]],
   ['the click over Bluetooth (#274)', 'stage', 'stage-click', [/Bluetooth/]],
-  ['say yes once (#267)', 'stage', 'live-mode-offline', [/Download and keep it automatic/]],
+  ['say yes once (#267)', 'stage', 'live-mode-offline', [/\*\*Download\*\*|From now on it downloads by itself/]],
   ['the count-in over Bluetooth and in a browser (#311)', 'stage', 'count-in', [/Bluetooth/, /same beat/, /in a browser/]],
   ['the new Live: the screen, leading, looking at another song, Options', 'stage', 'live-v2-screen', [/Prev/, /Play/, /Next/]],
   ['looking at another song comes back by itself', 'stage', 'live-v2-follow-the-leader', [/Back now/, /8 seconds/]],
@@ -74,6 +84,8 @@ const IN_THE_GUIDE: [string, string, string, RegExp[]][] = [
 
 /** What the app no longer does (or never did): these words must not come back. */
 const GONE: [string, RegExp][] = [
+  // 2.0: names the app no longer shows.
+  ['Data insights, Band members, Scheduling mode, Save & share', /Data insights|Band members|Scheduling mode|Schedule directly|Save & share|Confirm & create event|None work\b|Client confirmation|Quote history/],
   // ("in a browser it needs the internet" is true of the count-in and stays.)
   ['the click needs the internet (#274)', /click needs the internet|BPM, and needs the internet|isn’t sent over Bluetooth/],
   ['open the gig once while online is the whole story (#267)', /Open the gig once while online/],
@@ -116,7 +128,7 @@ describe('the site covers the app', () => {
     const answer = /Who sees my data\?<\/summary><p>([\s\S]*?)<\/p>/.exec(get)?.[1] ?? '';
     expect(answer).toMatch(/error report/);
     expect(answer).toMatch(/no name, email or account id/);
-    expect(answer).toMatch(/switch that off in Settings/);
+    expect(answer).toMatch(/switch that off in the app\./);
   });
 
   for (const [what, re] of GONE) {
@@ -131,10 +143,10 @@ describe('the site covers the app', () => {
     expect(HOME_ANSWERS.map((x) => x.a).join(' ')).toMatch(/setlists of your next 7 days/);
     expect(a('stage')).toMatch(/next 7 days/);
     expect(a('stage')).toMatch(/taps Play/);
-    expect(a('stage')).toMatch(/Stop ends it on every phone/);
+    expect(a('stage')).toMatch(/Stop ends it on every phone: held while the song plays, a tap during the count-in/);
     expect(a('stage')).toMatch(/Moving highlight/);
     expect(a('songs')).toMatch(/with My part/);
-    expect(a('quotes-contracts')).toMatch(/Possible gig – keep the date free/);
+    expect(a('quotes-contracts')).toMatch(/Possible gig row under Your turn/);
     expect(a('privacy')).toMatch(/Send crash reports/);
     expect(a('rehearsals-polls')).toMatch(/delete one date or the whole series/);
   });

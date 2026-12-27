@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Mail, Send } from '@/app/components/icons';
+import { ArrowRight, Mail, Send } from '@/app/components/icons';
 import { useAuth } from '@/lib/AuthContext';
 import { AuthScreen, BackButton, FormError, Kicker, PillButton, PillField } from '@/app/components/bw/Form';
+import { CLOCK_CLEAR_END } from './OnboardingChrome';
 import { useT } from '@/lib/i18n';
 import { authErrorMessage } from '@/lib/authErrors';
 
@@ -53,7 +54,7 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
   const [sentBefore, sentAfter] = t('We sent a link to {email}. Follow it to create a new password. The link expires in 1 hour.').split('{email}');
 
   return (
-    <AuthScreen top={<BackButton onClick={onBack} className="bw-duo-rail-back" />}>
+    <AuthScreen top={<BackButton onClick={onBack} className="bw-lone-back" />}>
       <AnimatePresence mode="wait">
         {success ? (
           <motion.div
@@ -71,7 +72,7 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
             >
               <Mail className="w-10 h-10" strokeWidth={1.75} />
             </motion.div>
-            <Kicker overline={t('Link sent')} title={t('Check your email')} size="xl" />
+            <Kicker overline={t('Link sent')} title={t('Check your email')} size="xl" className={CLOCK_CLEAR_END} />
             <p className="bw-auth-lede text-[18px] font-medium leading-[1.35] tracking-[-0.005em] text-muted-foreground max-w-[340px]">
               {sentBefore}<span className="text-foreground">{email}</span>{sentAfter}
             </p>
@@ -80,8 +81,8 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
               {t('Open the link on this same phone, tablet or computer.')}
             </p>
             <div className="flex-1" />
-            <PillButton variant="dark" onClick={onBack}>
-              {t('Back to sign in')}
+            <PillButton icon={<ArrowRight className="w-5 h-5" />} onClick={onBack}>
+              {t('Sign in')}
             </PillButton>
           </motion.div>
         ) : (
@@ -94,7 +95,7 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
           >
-            <Kicker overline={t('Account recovery')} title={t('Reset password')} />
+            <Kicker overline={t('Account recovery')} title={t('Reset password')} className={CLOCK_CLEAR_END} />
             <p className="bw-auth-lede text-[16px] leading-[1.45] text-muted-foreground max-w-[340px]">
               {t("Enter the email you signed up with. We'll send you a link to choose a new password.")}
             </p>
@@ -116,12 +117,12 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
             <div className="flex-1" />
             <PillButton
               type="submit"
-              variant="dark"
+              variant="primary"
               loading={loading}
               disabled={!email}
-              trailingIcon={<Send className="w-5 h-5" />}
+              icon={<Send className="w-5 h-5" />}
             >
-              {t('Send reset link')}
+              {t('Send link')}
             </PillButton>
           </motion.form>
         )}

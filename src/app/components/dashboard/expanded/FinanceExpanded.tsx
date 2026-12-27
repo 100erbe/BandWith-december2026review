@@ -9,18 +9,18 @@ import {
   Calendar,
   Trash2,
 } from '@/app/components/icons';
-import { BwSheet, Card, IconButton, ListRow } from '@/app/components/bw/Screen';
+import { BwSheet, IconButton, ListRow } from '@/app/components/bw/Screen';
 import { PillButton, PillField, Selector, SectionHeader, Metric } from '@/app/components/bw';
 import { useConfirm } from '@/app/components/bw/Sheets';
 import { ExpandedCardWrapper, ExpandedTopBar } from './ExpandedCardWrapper';
 import { createTransaction, deleteTransaction, getTransaction, updateTransaction } from '@/lib/services/transactions';
 import type { Transaction } from '@/lib/services/transactions';
 import { FIRST_EXPENSE_CATEGORY, onceWords, type MoneyFlow } from '@/lib/moneyFlow';
-import { formatMoneyExact } from '@/lib/services/quoteMath';
+import { moneyWithCents } from '@/lib/gigExpenses';
 import { todayLocal } from '../../../../lib/dates';
 import { parseLocalDate } from '@/lib/dates';
 import { currencySymbol, getActiveSymbol as sym, useCurrency } from '@/lib/currency';
-import { useT, intlLocale, localDecimal } from '@/lib/i18n';
+import { dateName, useT, intlLocale, localDecimal } from '@/lib/i18n';
 import { parseAmount } from '@/lib/amount';
 import { isRefusal, requireWritten, useSaveAction } from '@/lib/saveAction';
 import { newLocalId } from '@/lib/sessionUser';
@@ -28,6 +28,7 @@ import { ActionError, SaveStatus } from '@/app/components/bw/SaveStatus';
 import { UserError } from '@/lib/userError';
 import { LoadFailed, StaleCopyNote } from '@/app/components/bw/LoadFailed';
 import { askSpot, spot, spotGone, useSpotAsk, useSpotLoaded } from '@/lib/spotlight';
+import { EmptyState } from '@/app/components/ui/EmptyState';
 
 interface FinanceExpandedProps {
   bandId: string;
@@ -44,8 +45,8 @@ interface FinanceExpandedProps {
   onTransactionAdded?: () => void;
 }
 
-/** Two decimals, as Analytics prints it; in the band's currency unless given another. */
-const exactMoney = (v: number, currency?: string | null): string => formatMoneyExact(v, currency ? currencySymbol(currency) : sym(), intlLocale());
+/** Cents only when there are some, as Money prints it; in the band's currency unless given another. */
+const exactMoney = (v: number, currency?: string | null): string => (Math.round(v * 100) < 0 ? '−' : '') + moneyWithCents(Math.abs(v), currency ? currencySymbol(currency) : sym(), intlLocale());
 
 /** A row's words on as many lines as they need: with the phone's large text a title was cut to a few letters. */
 const Whole: React.FC<{ children: React.ReactNode }> = ({ children }) => <span className="block whitespace-normal [overflow-wrap:anywhere]">{children}</span>;
@@ -181,7 +182,7 @@ export const FinanceExpanded: React.FC<FinanceExpandedProps> = ({
       tr.title,
       categoryLabel[fieldsOf(tr).category] ?? categoryLabel[fieldsOf(tr).category.toUpperCase()] ?? fieldsOf(tr).category,
       `${tr.type === 'income' ? '+' : '-'}${exactMoney(Math.abs(Number(tr.amount) || 0), tr.currency)}`,
-      parseLocalDate(tr.date).toLocaleDateString(intlLocale(), { month: 'short', day: 'numeric', year: 'numeric' }),
+      dateName(parseLocalDate(tr.date), { month: 'short', day: 'numeric', year: 'numeric' }),
     ].join(' · ');
 
   /**
@@ -450,7 +451,7 @@ export const FinanceExpanded: React.FC<FinanceExpandedProps> = ({
             uuidToNumericId(tr.id),
           row: tr,
           title: tr.title,
-          date: parseLocalDate(tr.date).toLocaleDateString(intlLocale(), {
+          date: dateName(parseLocalDate(tr.date), {
             month: 'short',
             day: 'numeric',
           }),
@@ -467,7 +468,7 @@ export const FinanceExpanded: React.FC<FinanceExpandedProps> = ({
     const abs = Math.abs(v);
     return `${v < 0 ? '-' : ''}${sym()}${abs >= 1000 ? `${localDecimal((abs / 1000).toFixed(1))}k` : abs.toFixed(0)}`;
   };
-  const dayOf = (ymd: string) => parseLocalDate(ymd).toLocaleDateString(intlLocale(), { month: 'short', day: 'numeric' });
+  const dayOf = (ymd: string) => dateName(parseLocalDate(ymd), { month: 'short', day: 'numeric' });
 
   // A failed read: nothing loaded yet -> "Couldn’t load"; older totals on screen -> kept, with a note.
   const readFailed = !!error && !loading;
@@ -500,7 +501,7 @@ export const FinanceExpanded: React.FC<FinanceExpandedProps> = ({
       />
 
       <div
-        className="bw-clear-deck-bar flex-1 flex flex-col gap-8 px-4 pt-2 max-w-[700px] w-full mx-auto bg-background text-foreground"
+        className="bw-clear-deck-bar flex-1 flex flex-col gap-8 px-4 pt-2 max-w-[760px] w-full mx-auto bg-background text-foreground"
         style={{ paddingBottom: 'max(calc(var(--safe-bottom) + 40px), var(--bw-mini-player-clear, 0px))' }}
       >
         {loadFailedNothing && <LoadFailed message={t('Couldn’t load your numbers')} onRetry={onRefetch} />}
@@ -524,7 +525,7 @@ export const FinanceExpanded: React.FC<FinanceExpandedProps> = ({
         {flow && (
           <div className="flex flex-col gap-2 min-w-0 -mt-2 bw-body-sm text-muted-foreground [overflow-wrap:anywhere]" data-testid="flow-notes">
             <p>{t('By the day the money moved: client payments and other income in, musicians and expenses out.')}</p>
-            {flow.sent > 0 && <p>{t('Money out includes {amount} sent to musicians and not confirmed yet.', { amount: exactMoney(flow.sent) })}</p>}
+            {flow.sent > 0 && <p>{t('Money out includes {amount} sent to musicians and not received yet.', { amount: exactMoney(flow.sent) })}</p>}
             {flow.approx && <p>{t('Payments with no day recorded are on the gig’s date.')}</p>}
           </div>
         )}
@@ -568,10 +569,7 @@ export const FinanceExpanded: React.FC<FinanceExpandedProps> = ({
             <LoadFailed compact message={t('Couldn’t open this entry')} onRetry={() => askSpot({ kind: 'transaction', id: wanted.id })} />
           )}
           {displayTransactions.length === 0 ? (
-            <Card className="items-center text-center py-8 gap-1">
-              <h3 className="bw-h3">{t('No transactions yet')}</h3>
-              <p className="bw-body-sm text-muted-foreground">{t('Your income and expenses will appear here.')}</p>
-            </Card>
+            <EmptyState title={t('No transactions yet')}>{t('Your income and expenses will appear here.')}</EmptyState>
           ) : (
             <div className="flex flex-col gap-2">
               {displayTransactions.map((tx, i) => (
@@ -630,6 +628,7 @@ export const FinanceExpanded: React.FC<FinanceExpandedProps> = ({
               <PillButton
                 onClick={handleAddTransaction}
                 loading={saving}
+                idle={!dirty && !save.unsettled}
                 disabled={!txTitle.trim() || !txAmount || deleting}
                 icon={<Check className="w-[18px] h-[18px]" />}
               >
@@ -654,7 +653,7 @@ export const FinanceExpanded: React.FC<FinanceExpandedProps> = ({
           )
         }
       >
-        <div className="dark flex flex-col gap-6 text-foreground">
+        <div className="flex flex-col gap-6 text-foreground">
           {txError && (
             <p role="alert" className="bw-body-sm text-destructive">{txError}</p>
           )}
@@ -706,7 +705,7 @@ export const FinanceExpanded: React.FC<FinanceExpandedProps> = ({
 
           <fieldset className="flex flex-col gap-2">
             <legend className="bw-label-sm text-muted-foreground mb-2">{t('Category')}</legend>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-x-2 gap-y-4">
               {/* An edited row keeps its own category (a gig expense's, an older one) as a choice. */}
               {(categories[txType].includes(txCategory) ? categories[txType] : [txCategory, ...categories[txType]]).map((cat) => (
                 <Selector key={cat} selected={txCategory === cat} onClick={() => setTxCategory(cat)}>

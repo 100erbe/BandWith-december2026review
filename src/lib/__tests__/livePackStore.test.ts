@@ -56,6 +56,9 @@ vi.mock('../stageBleNative', () => ({
   },
   forgetStageKeys: (e: string) => void keysForgot.push(e),
 }));
+// What draws the notes, in a browser (its own test: score/__tests__/engraver.test.ts).
+const engraver = vi.hoisted(() => ({ keep: vi.fn(async () => true) }));
+vi.mock('../score/engraver', async (real) => ({ ...(await real<typeof import('../score/engraver')>()), keepEngraver: engraver.keep }));
 vi.mock('../stageSignedMemory', () => ({ forgetSignedMemory: (u: string, e: string) => void signedForgot.push(`${u}:${e}`) }));
 // What the band's admins see (migration 170).
 const status = vi.hoisted(() => ({ reported: [] as string[], forgotten: [] as string[] }));
@@ -75,9 +78,6 @@ const files = vi.hoisted(() => ({
   gone: new Set<string>(),
   /** Removing a file really takes it off the device (hasPackFile then says no). */
   removeIsReal: false,
-  /** The stored band chart is over 5 MB (its HEAD says so). */
-  tooBig: false,
-  sizeChecks: 0,
   /** What is in the user's folder (downloads land here, removals take them off). */
   onDisk: new Set<string>(),
   /** hasPackFile waits for this (a slow file check on the phone). */
@@ -92,6 +92,8 @@ const files = vi.hoisted(() => ({
   transferGate: null as Promise<void> | null,
   /** Paths whose check fails (an I/O error): there or not, it can't tell. */
   unsure: new Set<string>(),
+  /** Paths of copies shorter than what is stored (1.1.0 kept a download that broke off). */
+  cut: new Set<string>(),
 }));
 vi.mock('../livePackFiles', async (orig) => ({
   ...(await orig<typeof import('../livePackFiles')>()),
@@ -121,7 +123,7 @@ vi.mock('../livePackFiles', async (orig) => ({
     files.onDisk.clear();
     if (files.removeIsReal) paths.forEach((x) => files.gone.add(x));
   },
-  packFileTooBig: async () => (files.sizeChecks++, files.tooBig),
+  packFileCut: async (f: { local?: { path: string } }) => !!f.local && files.cut.has(f.local.path),
   removePackFiles: async (fs: Array<{ local?: { path: string } }>) => {
     const paths = fs.filter((f) => f.local).map((f) => f.local!.path);
     files.removed.push(...paths);
@@ -141,7 +143,7 @@ vi.mock('../livePackFiles', async (orig) => ({
   },
 }));
 
-import { getCacheKey, getOfflineItem, setOfflineItem, syncCachedRoles, clearOfflineCache } from '../offline/storage';
+import { getCacheKey, getOfflineItem, removeOfflineItem, setOfflineItem, syncCachedRoles, clearOfflineCache } from '../offline/storage';
 import {
   deleteAllPacks,
   deletePack,
@@ -159,13 +161,14 @@ import {
   resetLivePackMemory,
   runLivePackPrefetch,
   savePackSongs,
+  dropPacksOf,
   sweepPacks,
   packOpenedEvent,
   sweepGonePacks,
   occurrenceNotesFromPack,
   bandChartFromPacks,
 } from '../livePackStore';
-import { bandChartFile, isPackReady, unavailablePackFiles } from '../livePack';
+import { bandChartFile, isPackReady, unavailablePackFiles, type LivePack } from '../livePack';
 import { supabase } from '../supabase';
 import { packFilePath } from '../livePackFiles';
 import { readinessOf } from '../offline/nearbyReady';
@@ -293,7 +296,8 @@ describe('removal', () => {
   it('goes when I am no longer in the band', async () => {
     await savePackSongs({ userId: me, event: gig(), songs });
     await savePackSongs({ userId: me, event: gig({ id: 'e2', band_id: 'b2', setlist_id: 's2' }), songs });
-    expect(await sweepPacks(me, ['b2'])).toBe(1);
+    expect(await sweepPacks(me)).toBe(0);
+    await dropPacksOf(me, ['b1']);
     expect((await listPacks(me)).map((p) => p.eventId)).toEqual(['e2']);
   });
 
@@ -301,17 +305,17 @@ describe('removal', () => {
     signedForgot.length = 0;
     await savePackSongs({ userId: me, event: gig(), songs });
     await savePackSongs({ userId: me, event: gig({ id: 'e2', band_id: 'b2', setlist_id: 's2' }), songs });
-    await sweepPacks(me, ['b2']);
+    await dropPacksOf(me, ['b1']);
     expect(signedForgot).toEqual([`${me}:e1`]);
   });
 
-  it('takes the digital scores along: the left band\'s, and all of them with "Delete all"', async () => {
+  it('"Delete all" takes the digital scores along', async () => {
     const kept = (b: string) => getCacheKey(me, b, 'score:s1');
     for (const b of ['b1', 'b2']) await setOfflineItem(kept(b), { songId: 's1' });
-    await sweepPacks(me, ['b2']);
-    expect([await getOfflineItem(kept('b1')), await getOfflineItem(kept('b2'))]).toEqual([null, { songId: 's1' }]);
+    await sweepPacks(me);
+    expect(await getOfflineItem(kept('b1'))).toEqual({ songId: 's1' });
     await deleteAllPacks(me);
-    expect(await getOfflineItem(kept('b2'))).toBeNull();
+    expect([await getOfflineItem(kept('b1')), await getOfflineItem(kept('b2'))]).toEqual([null, null]);
   });
 
   it('a digital score that did not come down (320): the gig says files are missing, not ready', async () => {
@@ -326,6 +330,18 @@ describe('removal', () => {
     await setOfflineItem(getCacheKey(me, 'b1', `score_file:${score.path}`), '<score-partwise/>');
     await refreshPack({ userId: me, event: gig(), unknownTitle: '?', withFiles: true });
     expect((await readinessOf(date, me)).state).toBe('ready');
+  });
+
+  it('a song with a phrase, in a browser: what draws it is kept with the gig, and without it the gig is not complete', async () => {
+    const chart = { v: 1, source: 'ireal', title: 'x', sections: [{ label: 'A', bars: [{ chords: ['C'], phrase: { name: 'Guitar', xml: '<score-partwise/>', bars: 1 } }] }] } as never;
+    engraver.keep.mockClear();
+    await refreshPack({ userId: me, event: gig(), songs, withFiles: true });
+    expect(engraver.keep).not.toHaveBeenCalled();
+    engraver.keep.mockResolvedValueOnce(false);
+    await refreshPack({ userId: me, event: gig(), songs: [{ ...songs[0], chart }], withFiles: true });
+    expect((await readPack(me, 'b1', 'e1'))?.partial).toBe(true);
+    await refreshPack({ userId: me, event: gig(), songs: [{ ...songs[0], chart }], withFiles: true });
+    expect((await readPack(me, 'b1', 'e1'))?.partial).toBeFalsy();
   });
 
   it('a phone with no yes to downloads: opening the gig brings no score file, as with my files', async () => {
@@ -481,7 +497,10 @@ describe('runLivePackPrefetch', () => {
     answers.setlist_songs = () => ({ data: [row('ss1', 'song1', 'Paper Boats'), row('ss2', 'song2', 'Harbor Lights')], error: null });
     expect(await runLivePackPrefetch({ userId: me, bandIds: ['b1'], events, online: true, force: ['e1'] })).toBe(1);
     expect((await readPack(me, 'b1', 'e1'))?.songs).toHaveLength(2);
-    await sweepPacks(me, []);
+    await dropPacksOf(me, ['b2']);
+    expect(await readPack(me, 'b1', 'e1')).not.toBeNull();
+    await dropPacksOf(me, ['b1']);
+    expect(await readPack(me, 'b1', 'e1')).toBeNull();
     expect(status.forgotten).toEqual(['e1']);
   });
 
@@ -506,7 +525,7 @@ describe('runLivePackPrefetch with downloads off', () => {
     row: gig({ id, event_date: date, ...over }),
   });
 
-  it('still moves the old copies in and removes packs of bands I left, downloads nothing', async () => {
+  it('still moves the old copies in, downloads nothing; a band missing from the list keeps its packs (leftBands.ts asks first)', async () => {
     writeChoice(me, { auto: true, events: [], wifiOnly: false });
     answers.setlist_songs = () => ({ data: [row('ss1', 'song1', 'Paper Boats')], error: null });
     await savePackSongs({ userId: me, event: gig({ id: 'e9', band_id: 'b2', setlist_id: 's9' }), songs });
@@ -517,7 +536,7 @@ describe('runLivePackPrefetch with downloads off', () => {
     expect(localStorage.getItem('bw-setlist-songs:s1')).toBeNull();
     expect((await readPack(me, 'b1', 'e1'))?.songs).toHaveLength(2); // the old copy, not a download
     expect(await readPack(me, 'b1', 'e2')).toBeNull();
-    expect(await readPack(me, 'b2', 'e9')).toBeNull();
+    expect(await readPack(me, 'b2', 'e9')).not.toBeNull();
   });
 
   it('switched off while downloading: the next event is not fetched', async () => {
@@ -928,6 +947,8 @@ describe('"Wi-Fi only" and what comes down by itself', () => {
     const run = refreshPack({ userId: me, event: gig(), withFiles: true });
     await new Promise((r) => setTimeout(r, 30));
     setDeviceAccount(null);
+    // What was kept until then goes with the sign-out; nothing comes after it.
+    await clearOfflineCache();
     open();
     await run;
     await new Promise((r) => setTimeout(r, 30));
@@ -1152,7 +1173,7 @@ describe('Codex round (review #273, 11-22)', () => {
       await refreshPack({ userId: me, event: gig({ id: 'e2', event_date: inDays(6) }), withFiles: true });
       expect((await readPack(me, 'b1', 'e2'))?.personal.song1.files[0].local?.path).toBe(PATH);
       // e1 is over (24 h after the event): its pack goes, the file stays for e2.
-      await sweepPacks(me, ['b1'], new Date(Date.now() + 3 * 24 * 3600 * 1000));
+      await sweepPacks(me, new Date(Date.now() + 3 * 24 * 3600 * 1000));
       expect(await readPack(me, 'b1', 'e1')).toBeNull();
       expect(await readPack(me, 'b1', 'e2')).not.toBeNull();
       expect(files.removed).not.toContain(PATH);
@@ -1348,12 +1369,12 @@ describe('round 8 (review #273)', () => {
     await refreshPack({ userId: me, event: gig(), withFiles: true });
     expect(files.downloads).toBe(1);
     // Opened again a moment later: waits.
-    await refreshPack({ userId: me, event: gig(), withFiles: true });
+    await refreshPack({ userId: me, event: gig(), withFiles: true, byItself: true });
     expect(files.downloads).toBe(1);
     expect(isPackReady(await readPack(me, 'b1', 'e1'))).toBe(false);
     // Back online: tried at once.
     window.dispatchEvent(new Event('online'));
-    await refreshPack({ userId: me, event: gig(), withFiles: true });
+    await refreshPack({ userId: me, event: gig(), withFiles: true, byItself: true });
     expect(files.downloads).toBe(2);
     // App open / resume (a refresh): tried at once, and this time it comes down.
     files.local = { path: PATH, directory: 'LIBRARY_NO_CLOUD' };
@@ -1455,26 +1476,81 @@ describe('the band chart in the pack (D-21)', () => {
     expect((await bandChartFromPacks(me, 'song1', chartRef))?.local?.path).toBe(at);
   });
 
-  it('a chart over 5 MB stays online only: not downloaded, the pack is still ready, checked once', async () => {
+  // 1.1.0 left a chart over 5 MB online only and said ready: the musician found out on stage (12-26).
+  it('a pack 1.1.0 called ready without a big chart isn’t; the chart comes down with the next refresh, by itself', async () => {
     files.available = true;
-    files.tooBig = true;
-    files.local = { path: 'live-pack/u1/chart-song1-paper-boats.pdf', directory: 'LIBRARY_NO_CLOUD' };
+    const at = packFilePath(me, bandChartFile('song1', chartRef));
+    files.local = { path: at, directory: 'LIBRARY_NO_CLOUD' };
     answers.setlist_songs = () => ({ data: [withChart()], error: null });
+    await refreshPack({ userId: me, event: gig(), withFiles: true });
+    const k = packKey(me, 'b1', 'e1');
+    const then = (await getOfflineItem<any>(k))!;
+    then.bandCharts.song1 = { ...then.bandCharts.song1, big: true, local: undefined };
+    await setOfflineItem(k, then);
+    // Nothing of it is lost, and it is not said to be ready.
+    let p = await readPack(me, 'b1', 'e1');
+    expect(p?.songs).toHaveLength(1);
+    expect(isPackReady(p)).toBe(false);
+    files.downloads = 0;
+    // A copy of moments ago: the prefetch doesn't take it for fresh.
+    writeChoice(me, { auto: true, events: [], wifiOnly: false });
+    answers.events = () => ({ data: [{ id: 'e1', status: 'confirmed', event_date: inDays(3), is_recurring: false }], error: null });
+    await runLivePackPrefetch({ userId: me, bandIds: ['b1'], events: [{ eventId: 'e1', bandId: 'b1', setlistId: 's1', date: inDays(3), eventType: 'gig', status: 'confirmed', row: gig() } as never], online: true });
+    expect(files.downloads).toBe(1);
+    p = await readPack(me, 'b1', 'e1');
+    expect(p?.bandCharts?.song1?.big).toBeUndefined();
+    expect(p?.bandCharts?.song1?.local?.path).toBe(at);
+    expect(isPackReady(p)).toBe(true);
+  });
+
+  it('a pack that lists a chart and has no file for it is never ready on a phone', async () => {
+    files.available = true;
+    files.local = { path: packFilePath(me, bandChartFile('song1', chartRef)), directory: 'LIBRARY_NO_CLOUD' };
+    answers.setlist_songs = () => ({ data: [withChart()], error: null });
+    await refreshPack({ userId: me, event: gig(), withFiles: true });
+    const k = packKey(me, 'b1', 'e1');
+    const { bandCharts: _gone, ...then } = (await getOfflineItem<any>(k))!;
+    await setOfflineItem(k, then);
+    expect(isPackReady(await readPack(me, 'b1', 'e1'))).toBe(false);
+  });
+
+  it('in a browser: ready only with the chart kept too, whatever the pack says', async () => {
+    const kept = `bw:${me}:b1:score_page:${chartRef}`;
+    answers.setlist_songs = () => ({ data: [withChart()], error: null });
+    await refreshPack({ userId: me, event: gig(), withFiles: true });
+    const k = packKey(me, 'b1', 'e1');
+    const { partial: _p, ...asReady } = (await getOfflineItem<any>(k))!;
+    await setOfflineItem(k, asReady);
+    await removeOfflineItem(kept);
+    expect(isPackReady(await readPack(me, 'b1', 'e1'))).toBe(false);
+    await setOfflineItem(kept, 'x');
+    expect(isPackReady(await readPack(me, 'b1', 'e1'))).toBe(true);
+  });
+
+  it('a chart 1.1.0 kept half downloaded comes down again; until it is here the pack isn’t ready and the old copy stays', async () => {
+    files.available = true;
+    const at = packFilePath(me, bandChartFile('song1', chartRef));
+    files.local = { path: at, directory: 'LIBRARY_NO_CLOUD' };
+    answers.setlist_songs = () => ({ data: [withChart()], error: null });
+    await refreshPack({ userId: me, event: gig(), withFiles: true });
+    expect(files.downloads).toBe(1);
+    files.cut.add(at);
     try {
+      // The signal drops again.
+      files.local = null;
       await refreshPack({ userId: me, event: gig(), withFiles: true });
-      const p = await readPack(me, 'b1', 'e1');
-      expect(files.downloads).toBe(0);
-      expect(p?.bandCharts?.song1).toMatchObject({ big: true });
-      expect(p?.bandCharts?.song1?.local).toBeUndefined();
-      expect(isPackReady(p)).toBe(true);
-      // The next refresh remembers it: no second HEAD, still no download.
-      const checks = files.sizeChecks;
+      let p = await readPack(me, 'b1', 'e1');
+      expect(isPackReady(p)).toBe(false);
+      expect(p?.bandCharts?.song1?.local?.path).toBe(at);
+      expect(files.removed).toEqual([]);
+      files.local = { path: at, directory: 'LIBRARY_NO_CLOUD' };
       window.dispatchEvent(new Event('online'));
       await refreshPack({ userId: me, event: gig(), withFiles: true });
-      expect(files.sizeChecks).toBe(checks);
-      expect(files.downloads).toBe(0);
+      p = await readPack(me, 'b1', 'e1');
+      expect(files.downloads).toBe(3);
+      expect(isPackReady(p)).toBe(true);
     } finally {
-      files.tooBig = false;
+      files.cut.clear();
     }
   });
 
@@ -1775,7 +1851,7 @@ describe('H14: the setlist editor\'s rows never complete a pack', () => {
   });
 });
 
-describe('M7: the 5 MB cap is for band charts only', () => {
+describe('M7: my own big files come down too', () => {
   // Re-review 12-17: a pack an older build completed without my big file is not ready.
   it('a pack held with my file marked big and not on the device reads partial (prefetch completes it)', async () => {
     answers.setlist_songs = () => ({ data: [row('ss1', 'song1', 'Paper Boats')], error: null });
@@ -1795,27 +1871,22 @@ describe('M7: the 5 MB cap is for band charts only', () => {
 
   it('my own 8 MB chart is downloaded with the pack; not here, the pack is not ready', async () => {
     files.available = true;
-    files.tooBig = true;
-    try {
-      answers.setlist_songs = () => ({ data: [row('ss1', 'song1', 'Paper Boats')], error: null });
-      answers.song_personal_files = () => ({ data: [big], error: null });
-      // The download fails: not ready, not skipped.
-      files.local = null;
-      await refreshPack({ userId: me, event: gig(), withFiles: true });
-      let p = await readPack(me, 'b1', 'e1');
-      expect(files.downloads).toBe(1);
-      expect(p?.personal.song1.files[0].big).toBeUndefined();
-      expect(isPackReady(p)).toBe(false);
-      // It comes down: ready.
-      files.local = { path: 'live-pack/u1/f9-arrangement.pdf', directory: 'LIBRARY_NO_CLOUD' };
-      window.dispatchEvent(new Event('online'));
-      await refreshPack({ userId: me, event: gig(), withFiles: true });
-      p = await readPack(me, 'b1', 'e1');
-      expect(p?.personal.song1.files[0].local?.path).toBe('live-pack/u1/f9-arrangement.pdf');
-      expect(isPackReady(p)).toBe(true);
-    } finally {
-      files.tooBig = false;
-    }
+    answers.setlist_songs = () => ({ data: [row('ss1', 'song1', 'Paper Boats')], error: null });
+    answers.song_personal_files = () => ({ data: [big], error: null });
+    // The download fails: not ready, not skipped.
+    files.local = null;
+    await refreshPack({ userId: me, event: gig(), withFiles: true });
+    let p = await readPack(me, 'b1', 'e1');
+    expect(files.downloads).toBe(1);
+    expect(p?.personal.song1.files[0].big).toBeUndefined();
+    expect(isPackReady(p)).toBe(false);
+    // It comes down: ready.
+    files.local = { path: 'live-pack/u1/f9-arrangement.pdf', directory: 'LIBRARY_NO_CLOUD' };
+    window.dispatchEvent(new Event('online'));
+    await refreshPack({ userId: me, event: gig(), withFiles: true });
+    p = await readPack(me, 'b1', 'e1');
+    expect(p?.personal.song1.files[0].local?.path).toBe('live-pack/u1/f9-arrangement.pdf');
+    expect(isPackReady(p)).toBe(true);
   });
 });
 
@@ -2131,7 +2202,7 @@ describe('round 5: write order, files and "Delete all"', () => {
     const real = window.localStorage.getItem.bind(window.localStorage);
     // Read as absent at that moment (being saved again).
     const spy = vi.spyOn(window.localStorage, 'getItem').mockImplementation((k: string) => (k === key ? null : real(k)));
-    const swept = sweepPacks(me, ['b1']);
+    const swept = sweepPacks(me);
     await tick();
     spy.mockRestore();
     await swept;
@@ -2801,3 +2872,49 @@ describe('round 8: real-use items', () => {
   });
 });
 
+
+describe('the gig’s setlist is swapped for another', () => {
+  const shared = { path: 'live-packs/u1/f1', directory: 'LIBRARY_NO_CLOUD' };
+  const note = { id: 'n1', song_id: 'song1', anchor: { kind: 'song' }, body: 'capo 2', updated_at: 't' };
+  const chart = 'sb://song-files/b1/chart/one.pdf';
+  const rows = (id: string, ...ids: string[]) => ids.map((s, i) => ({ ...row(`${id}-${i}`, s, s), song: { title: s, lyrics: 'la', updated_at: 't', ...(s === 'song1' ? { chart_url: chart } : {}) } }));
+  const at = packFilePath(me, bandChartFile('song1', chart));
+  const open = () => runLivePackPrefetch({ userId: me, bandIds: ['b1'], events: [], online: false });
+  const kept = async () => {
+    const p = await readPack(me, 'b1', 'e1');
+    return { setlist: p?.setlistId, note: p?.personal.song1?.notes[0]?.body, file: p?.personal.song1?.files[0]?.local?.path, chart: p?.bandCharts?.song1?.local?.path, other: p?.personal.song2, ready: isPackReady(p) };
+  };
+  beforeEach(async () => {
+    files.available = true;
+    writeChoice(me, { auto: true, events: [], wifiOnly: false });
+    answers.setlist_songs = (q) => ({ data: q.filters[0][2] === 's1' ? rows('a', 'song1', 'song2') : rows('b', 'song3', 'song1'), error: null });
+    answers.song_personal_notes = () => ({ data: [note, { ...note, id: 'n2', song_id: 'song2' }], error: null });
+    answers.song_personal_files = () => ({ data: [{ id: 'f1', song_id: 'song1', name: 'horns.pdf', kind: 'chart', ref: 'sb://personal-files/u1/f1' }], error: null });
+    files.local = shared;
+    await refreshPack({ userId: me, event: gig(), withFiles: true });
+    // The band's chart lies at its own path (this double lands every file at one).
+    const p = (await getOfflineItem<LivePack>(packKey(me, 'b1', 'e1')))!;
+    p.bandCharts!.song1.local = { path: at, directory: 'LIBRARY_NO_CLOUD' };
+    await setOfflineItem(packKey(me, 'b1', 'e1'), p);
+    files.onDisk.add(at);
+    expect(await kept()).toMatchObject({ setlist: 's1', note: 'capo 2', file: shared.path, chart: at, ready: true });
+  });
+
+  it('the app closed right after its words are saved: my notes, files and charts of the songs in both are here', async () => {
+    // Closed while my notes are asked for: nothing of the rest is ever saved.
+    answers.song_personal_notes = () => new Promise(() => {}) as never;
+    void refreshPack({ userId: me, event: gig({ setlist_id: 's2' }), withFiles: true });
+    await vi.waitFor(async () => expect((await kept()).setlist).toBe('s2'));
+    resetLivePackMemory();
+    await open();
+    expect(await kept()).toEqual({ setlist: 's2', note: 'capo 2', file: shared.path, chart: at, other: undefined, ready: false });
+    expect([...files.onDisk].sort()).toEqual([shared.path, at].sort());
+  });
+  it('the signal goes after the songs are read: the same', async () => {
+    answers.song_personal_notes = () => ({ data: null, error: new Error('Failed to fetch') });
+    await refreshPack({ userId: me, event: gig({ setlist_id: 's2' }), withFiles: true });
+    resetLivePackMemory();
+    await open();
+    expect(await kept()).toMatchObject({ setlist: 's2', note: 'capo 2', file: shared.path, chart: at, ready: false });
+  });
+});

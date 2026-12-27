@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useIsPresent } from 'motion/react';
 import { PillButton, Selector } from '@/app/components/bw';
-import { Card, ScreenHeader } from '@/app/components/bw/Screen';
-import { ChevronRight, Eye, EyeOff, StickyNote } from '@/app/components/icons';
+import { ScreenHeader } from '@/app/components/bw/Screen';
+import { ChevronRight, Eye, EyeOff } from '@/app/components/icons';
 import { useT } from '@/lib/i18n';
 import { haptic } from '@/lib/haptics';
 import { useSystemBack } from '@/lib/backStack';
@@ -12,6 +12,7 @@ import { useOptionalAuth } from '@/lib/AuthContext';
 import { useOptionalBand } from '@/lib/BandContext';
 import { markPlaceSeen } from '@/lib/whatsNew';
 import { useBandFlag } from '@/lib/flags';
+import { useSongPageV2 } from '@/lib/songPageV2';
 import { splitHidden, toPractise, type PractiseGroup } from '@/lib/toPractise';
 import { closeToPractise, openToPractise, showToPractise, useToPractisePage, type PractiseFilter } from '@/lib/toPractisePage';
 import { openPracticeSong } from '@/lib/practiceOpen';
@@ -22,6 +23,7 @@ import { PractiseNoteRow, notesCount, shortDay } from './ToPractiseCard';
 import { useCardOpen } from '@/app/hooks/useCardOpen';
 import { useMusicPage } from '@/lib/musicPlace';
 import { MiniPlayerEndSpacer } from '@/app/components/ui/MiniPlayerEndSpacer';
+import { EmptyState } from '@/app/components/ui/EmptyState';
 
 /** A song's card: a tap anywhere on it opens the song (Practiced and Hide keep theirs). */
 const SongSection: React.FC<{ title: string; onOpen: () => void; children: React.ReactNode }> = ({ title, onOpen, children }) => {
@@ -64,6 +66,7 @@ const PractiseScreen: React.FC<{ filter: PractiseFilter; bandId?: string | null 
   const bandName = band?.bands?.find((b) => b.id === bandId)?.name ?? (band?.selectedBand?.id === bandId ? band?.selectedBand?.name : undefined);
   const on = useBandFlag(bandId, 'rehearsal_notes');
   const { notes, hidden, practised, hide, loaded, unread } = useBandNotes(bandId, userId, on);
+  const songPages = useSongPageV2();
   const again = () => window.dispatchEvent(new CustomEvent(BAND_NOTES_CHANGED, { detail: { bandId } }));
   useBackOnline(again, !!unread);
   // What's new (Part N): the page is opened, its "New" badges go (Home, Repertoire).
@@ -88,7 +91,7 @@ const PractiseScreen: React.FC<{ filter: PractiseFilter; bandId?: string | null 
     if (!bandId) return;
     // The song opens over this list at once (loading, then the song; offline, the copy on this
     // phone; or why not, with Try again): closing it comes back here (case 57).
-    void openPracticeSong(g.songId, bandId, { title: g.title, userId });
+    void openPracticeSong(g.songId, bandId, { title: g.title, userId, page: songPages });
   };
 
   return (
@@ -104,8 +107,8 @@ const PractiseScreen: React.FC<{ filter: PractiseFilter; bandId?: string | null 
       role="dialog"
       aria-label={t('To practice')}
     >
-      <ScreenHeader pane onBack={closeToPractise} overline={bandName} title={t('To practice')} titleSize="h1">
-        <div className="flex flex-wrap gap-2 pb-1" role="group" aria-label={t('Show')}>
+      <ScreenHeader pane onBack={closeToPractise} overline={bandName} title={t('To practice')}>
+        <div className="flex flex-wrap gap-2 pb-1" role="group" aria-label={t('Show', { context: 'choose' })}>
           <Selector size="md" selected={filter === 'home'} onClick={() => showToPractise('home')} count={lists.home.length}>
             {t('On Home')}
           </Selector>
@@ -119,14 +122,11 @@ const PractiseScreen: React.FC<{ filter: PractiseFilter; bandId?: string | null 
           <LoadFailed message={t('Couldn’t load the notes from rehearsals')} onRetry={again} />
         )}
         {loaded && !unread && shown.length === 0 && (
-          <Card className="items-center text-center py-10 gap-3">
-            <StickyNote className="w-9 h-9 text-muted-foreground" aria-hidden />
-            <p className="bw-body-md text-muted-foreground max-w-sm">
-              {filter === 'home'
-                ? t('Nothing to practice. Notes from rehearsals for you or the band show here.')
-                : t('No hidden songs. Hide a song from Home and it waits here.')}
-            </p>
-          </Card>
+          filter === 'home' ? (
+            <EmptyState title={t('Nothing to practice')}>{t('Notes from rehearsals for you or the band show here.')}</EmptyState>
+          ) : (
+            <EmptyState title={t('No hidden songs')}>{t('Hide a song from Home and it waits here.')}</EmptyState>
+          )
         )}
         {shown.map((g) => {
           const title = g.title ?? t('Song');

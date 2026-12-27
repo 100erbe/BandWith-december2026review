@@ -71,6 +71,9 @@
   position: sticky;
   z-index: 1;
   background-color: var(--bw-follow-bg, transparent);
+  /* A pixel up: where the device's pixels don't fall on the row's edge (Android at 2.625), a hairline
+     stayed open above it and the words going by showed there (stage-live N6). */
+  box-shadow: 0 -1px 0 0 var(--bw-follow-bg, transparent);
 }
 [data-follow-chords] [data-line][data-follow-row] {
   background-color: color-mix(in srgb, var(--bw-follow) 6%, transparent);
@@ -82,6 +85,7 @@
 [data-follow-chords] [data-follow-pin][data-follow-row] {
   background-color: var(--bw-follow-bg, transparent);
   background-image: linear-gradient(color-mix(in srgb, var(--bw-follow) 6%, transparent), color-mix(in srgb, var(--bw-follow) 6%, transparent));
+  box-shadow: inset 2px 0 0 0 color-mix(in srgb, var(--bw-follow) 45%, transparent), 0 -1px 0 0 var(--bw-follow-bg, transparent);
   border-radius: 0;
 }
 [data-follow-chords] [data-cell] [data-follow-chord='now'],
@@ -139,23 +143,23 @@
    beside them, on the left, and everything else in the reader sits to its right (case 49).
    The video's column is at most 42% of the screen: the words keep their room on the Duo closed. */
 @media (orientation: landscape) and (max-height: 520px) {
-  .bw-fold-reader:has(.bw-practice-embed[data-youtube]) > :not(.bw-practice-embed),
-  .bw-fold-reader:has(.bw-practice-embed[data-youtube]) .bw-reader-controls > :not(.bw-practice-embed) {
-    margin-left: min(388px, 42vw);
+  .bw-fold-reader:has(.bw-practice-embed[data-youtube]) {
+    /* A border and not a padding: on a phone on its side the padding is the notch's. */
+    border-left: min(388px, 42vw) solid transparent;
   }
   .bw-fold-reader .bw-practice-embed[data-youtube] {
     position: absolute;
-    left: 0;
+    left: calc(-1 * min(388px, 42vw));
     top: calc(var(--safe-top) + 8px);
     width: min(388px, 42vw);
   }
 }
 /* Narrower still (the Duo closed sideways): the buttons would leave the title no room, so it has its own line. */
 @media (orientation: landscape) and (max-height: 520px) and (max-width: 740px) {
-  .bw-fold-reader:has(.bw-practice-embed[data-youtube]) [data-testid='reader-header'] {
+  .bw-fold-reader:has(.bw-practice-embed[data-youtube]) .bw-reader-head {
     flex-wrap: wrap;
   }
-  .bw-fold-reader:has(.bw-practice-embed[data-youtube]) [data-testid='reader-header'] > button:first-child {
+  .bw-fold-reader:has(.bw-practice-embed[data-youtube]) .bw-reader-title {
     flex-basis: 100%;
   }
 }

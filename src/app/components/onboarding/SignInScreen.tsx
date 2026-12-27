@@ -5,7 +5,7 @@ import {
   Lock,
   Eye,
   EyeOff,
-  ArrowUpRight,
+  ArrowRight,
   Fingerprint,
   ScanFace,
   GoogleBrandIcon,
@@ -16,10 +16,12 @@ import { supabase } from '@/lib/supabase';
 import { Capacitor } from '@capacitor/core';
 import { authErrorMessage, authErrorKind } from '@/lib/authErrors';
 import { leaveQuickSignInOffer } from '@/lib/quickSignInOffer';
-import { ConfirmEmailCode } from './ConfirmEmailCode';
+import { ConfirmEmailCode, type KeepWithCode } from './ConfirmEmailCode';
+import { loadPendingSignup } from '@/lib/pendingSignup';
 import { AcceptTerms } from './AcceptTerms';
 import { quickSignInDeclined } from '@/lib/quickSignInPrompt';
 import { BackButton, FormError, Kicker, OrDivider, PillButton, PillField } from '@/app/components/bw/Form';
+import { CLOCK_CLEAR_END } from './OnboardingChrome';
 import type { BiometricStatus } from '@/lib/services/biometric';
 import { useT } from '@/lib/i18n';
 
@@ -29,6 +31,8 @@ interface SignInScreenProps {
   onForgotPassword: (email?: string) => void;
   /** "New here? Create an account" */
   onCreateAccount?: () => void;
+  /** An invite being joined: kept with the code's page if the phone closes the app. */
+  keepWithCode?: KeepWithCode;
 }
 
 export const SignInScreen: React.FC<SignInScreenProps> = ({
@@ -36,11 +40,17 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
   onSuccess,
   onForgotPassword,
   onCreateAccount,
+  keepWithCode,
 }) => {
   const t = useT();
   const { signIn, signInWithGoogle, signInWithApple, isAuthenticated, authError, clearAuthError } = useAuth();
 
-  const [email, setEmail] = useState('');
+  /** The phone closed the app while the code was awaited: straight to its page again. */
+  const [waiting] = useState(() => {
+    const entry = loadPendingSignup();
+    return entry?.from === 'sign-in' ? entry.email : null;
+  });
+  const [email, setEmail] = useState(waiting ?? '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -48,7 +58,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
   /** Wrong email or password: the hint for people who signed up with Google or Apple (E-16). */
   const [oauthHint, setOauthHint] = useState(false);
   /** The address is not confirmed yet: its 6-digit code is asked here (E-13). */
-  const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
+  const [confirmEmail, setConfirmEmail] = useState<string | null>(waiting);
 
   // A sign-in that came back to the app and failed (expired link, Google /
   // Apple cancelled): say it here.
@@ -259,6 +269,8 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
     return (
       <ConfirmEmailCode
         email={confirmEmail}
+        from="sign-in"
+        keep={keepWithCode}
         codeSentEarlier
         onBack={() => {
           setConfirmEmail(null);
@@ -274,12 +286,13 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
     <div className="bw-auth-screen bw-fold-form min-h-[100dvh] bg-background text-foreground flex flex-col">
       <div className="shrink-0" style={{ paddingTop: 'var(--safe-top)' }}>
         <div className="h-14 shrink-0 flex items-center px-4 bw-status-clear">
-          <BackButton onClick={onBack} className="bw-duo-rail-back" />
+          <BackButton onClick={onBack} className="bw-lone-back" />
         </div>
         <motion.div className="flex flex-col gap-5 px-4 pt-4" {...enter}>
-        <Kicker overline={t('Welcome back')} title={t('Sign in')} />
+        <Kicker overline={t('Welcome back')} title={t('Sign in')} className={CLOCK_CLEAR_END} />
 
-        <div className="flex flex-col gap-3">
+        {/* Closed iPhone Duo, upright: the clock block reaches down beside the title, and Google starts under it. */}
+        <div className="flex flex-col gap-3 [[data-bw-posture=closed][data-bw-status-edge=right]_&]:pt-6">
           <PillButton
             variant="white"
             onClick={handleOAuthGoogle}
@@ -302,8 +315,9 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
         </motion.div>
       </div>
 
-      <div className="flex-1 flex flex-col px-4 pt-5 pb-6">
-      <motion.form className="flex flex-col gap-5" onSubmit={handleSubmit} noValidate {...enter}>
+      <div className="flex-1 flex flex-col px-4 pt-5 pb-6 [[data-bw-posture=closed][data-bw-status-edge=right]_&]:pb-2">
+      {/* With the keyboard up a field comes to rest over the middle: Sign in is under it (keyboardInsets.ts centres it). */}
+      <motion.form id="sign-in-form" className="flex flex-col gap-5 [html[data-keyboard=open]_&_input]:scroll-mb-12" onSubmit={handleSubmit} noValidate {...enter}>
         <OrDivider />
 
         <AnimatePresence>
@@ -356,16 +370,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
             {t('Forgot password?')}
           </PillButton>
         </div>
-
-        <PillButton
-          type="submit"
-          loading={loading}
-          disabled={!email || !password}
-          trailingIcon={<ArrowUpRight className="w-5 h-5" />}
-        >
-          {t('Sign in')}
-        </PillButton>
-
+      </motion.form>
+      </div>
+      {/* At the foot of the page, as on Create account. With the keyboard up only Sign in stays, right above it, and no taller than it must be: on a phone on its side it covered the field. */}
+      <div className="shrink-0 px-4 pt-3 pb-[calc(var(--safe-bottom)+16px)] [html[data-keyboard=open]:not([data-bw-posture=tabletop])_&]:py-2 flex flex-col gap-3 bg-background [html[data-keyboard=open]:not([data-bw-posture=tabletop])_&]:sticky [html[data-keyboard=open]:not([data-bw-posture=tabletop])_&]:bottom-0 [html[data-keyboard=open]:not([data-bw-posture=tabletop])_&]:z-10 [html[data-keyboard=open]_&>:not([type=submit])]:hidden">
         {/* Full-size biometric sign-in, as easy to hit as the main button. */}
         {canUseBiometric && (
           <PillButton
@@ -378,9 +386,17 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
           </PillButton>
         )}
         {canUseBiometric && biometricStatus?.email && (
-          <p className="bw-body-sm text-muted-foreground -mt-2 text-center break-all">{biometricStatus.email}</p>
+          <p className="bw-body-sm text-muted-foreground -mt-1 text-center break-all">{biometricStatus.email}</p>
         )}
-
+        <PillButton
+          type="submit"
+          form="sign-in-form"
+          loading={loading}
+          disabled={!email || !password}
+          icon={<ArrowRight className="w-5 h-5" />}
+        >
+          {t('Sign in')}
+        </PillButton>
         {onCreateAccount && (
           <p className="bw-body-sm text-muted-foreground">
             {t('New here?')}{' '}
@@ -389,8 +405,6 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
             </button>
           </p>
         )}
-      </motion.form>
-
       </div>
     </div>
   );

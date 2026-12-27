@@ -10,7 +10,7 @@ import { PAGES } from './pages';
 import { ANSWERS } from './answers';
 import { DEMOS } from './demos';
 import { FRAGMENTS } from './fragments';
-import { academyArticle, signupUrl } from './site';
+import { academyArticle, signupUrl, viaWeb } from './site';
 import type { FeatureUi } from './pages/types';
 import REGIONS from './regions.json';
 import TOPS from './tops.json';
@@ -42,8 +42,9 @@ const lines = (h: { lines: string[] }) => h.lines.map(esc).join('<br>');
 
 /** The pages outside the tools that answer the next question (content/guides/). */
 const READ: Record<string, [href: string, name: string][]> = {
-  money: [['/guides/split-band-pay/', 'How to split band pay']], songs: [['/setlist-maker/', 'Free setlist maker'], ['/guides/how-many-songs-in-a-setlist/', 'How many songs in a setlist'], ['/bring-your-band/', 'Send us your list and we’ll type it, free']],
+  money: [['/guides/split-band-pay/', 'How to split band pay']], songs: [['/sheet-music-app/', 'PDFs and sheet music'], ['/guides/transpose-a-song/', 'How to transpose a song'], ['/setlist-maker/', 'Free setlist maker'], ['/guides/how-many-songs-in-a-setlist/', 'How many songs in a setlist'], ['/bring-your-band/', 'Send us your list and we’ll type it, free']],
   'calendar-gigs': [['/band-management-app/', 'What a band management app does']], 'quotes-contracts': [['/templates/band-contract/', 'Free band contract template']],
+  stage: [['/sheet-music-app/', 'Your sheet music on stage']], devices: [['/sheet-music-app/', 'Sheet music on a tablet']],
   'stage-plot-rider': [['/stage-plot-maker/', 'Free stage plot maker']],
 };
 
@@ -67,9 +68,9 @@ export function featurePage(slug: string) {
   const steps = P.flow.steps.map((s, i) => ({ ...s, ...(RG[`${slug}/${i}`] ?? {}) }));
   const demo = P.demo ? DEMOS[P.demo.kind]?.() : '';
   return `
-<section class="hero fh" id="top"><canvas id="gl" aria-hidden="true"></canvas><div class="ht"><a class="back" href="/app/"><i data-i="left"></i>The app</a>
+<section class="hero fh" id="top"><canvas id="gl" aria-hidden="true"></canvas><div class="ht"><a class="back" href="/app/"><i data-i="left"></i>Features</a>
   <h1>${P.hero.heading.lines.map((l, i) => `<span class="l${i ? ' w' : ''}"><b>${esc(l)}</b></span>`).join(' ')}</h1></div>
-  <div class="say"><p>${esc(P.hero.lead)}</p><div class="cta">${demo ? `<a class="btn big" href="#try"><span>Try it here</span><i data-i="down"></i></a>` : `<a class="btn big" href="#how"><span>See how it works</span><i data-i="down"></i></a>`}<a class="btn big g" href="${signupUrl('site-hero')}" data-web-cta><span>Start free</span></a></div></div>
+  <div class="say"><p>${esc(P.hero.lead)}</p><div class="cta">${demo ? `<a class="btn big" href="#try"><span>Try it here</span><i data-i="down"></i></a>` : `<a class="btn big" href="#how"><span>See how it works</span><i data-i="down"></i></a>`}<a class="btn big g" href="${signupUrl('site-hero')}" data-web-cta><span>Start free</span></a></div>${viaWeb('site-hero')}</div>
 </section>
 <section class="flow" id="how"><div class="st"><div class="ftx"><h2>${lines(P.flow.heading)}</h2><ol>${steps.map((s) => `<li data-shot="${s.shot}" data-r="${s.region}" data-top="${top(s.shot, 'phone')}"><button type="button" class="stp">${esc(s.title)}</button><div class="bd"><p>${esc(s.body)}</p></div><div class="mcrop">${crop(s.shot, s.region, 'phone', s.title)}</div></li>`).join('')}</ol></div>
   <div class="fph" aria-hidden="true"><div class="dev dmob" id="fdev"><div class="dv"></div></div><div class="lens" id="lens"></div></div></div></section>

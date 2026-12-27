@@ -5,23 +5,23 @@ export const liveV2Texts: AreaText['articles'] = [
   {
     id: "live-v2-screen",
     title: "La pantalla del Live: franja, canción y botones",
-    summary: "Qué hay en la pantalla del Live: la franja de arriba, la canción, los tres botones de abajo, y cómo cambia en pantallas anchas.",
+    summary: "Qué hay en la pantalla del Live: la franja de arriba, la canción, los botones de abajo, y cómo cambia en pantallas anchas.",
     roles: ["admin", "member"],
     kind: "reference",
-    keywords: ["pantalla del live", "franja", "transporte", "anterior", "siguiente", "columna", "deck", "fin del setlist", "sin conexión"],
+    keywords: ["pantalla del live", "franja", "transporte", "anterior", "siguiente", "columna", "deck", "fin de la setlist", "sin conexión"],
     related: ["live-v2-options", "live-v2-lead-a-song", "live-v2-follow-the-leader", "stage-mode"],
     body: [
       {
         type: "p",
-        text: "El Live se abre en la canción. Una franja arriba dice por dónde va la banda en la setlist, la canción ocupa el centro y abajo hay tres botones grandes. Todo lo demás está en **Opciones** (ver [[live-v2-options]]).",
+        text: "El Live se abre en la canción. Una franja arriba dice por dónde va la banda en la setlist, la canción ocupa el centro y abajo están los botones grandes. Todo lo demás está en **Opciones** (ver [[live-v2-options]]).",
       },
-      { type: "shot", id: "live-v2-screen", caption: "Live antes de la primera canción: la canción con sus filas de acordes, y Play con el tempo de la cuenta." },
+      { type: "shot", id: "live-v2-screen", caption: "Live antes de la primera canción: la canción con sus filas de acordes, el tempo de la cuenta junto a la tonalidad, y Play." },
       {
         type: "list",
         title: "La franja de arriba",
         items: [
-          "El lugar de la canción en la setlist y su título, por ejemplo “04/12 Superstition”. Una canción quitada por esta noche aparece tachada.",
-          "Bajo el título, **Siguiente** y el título de la canción siguiente, o **Última canción**. Las canciones quitadas por esta noche se saltan.",
+          "Arriba, en pequeño, quién guía: **Diriges tú** para el admin, **Siguiendo** y el nombre del líder para un miembro. Debajo, el lugar de la canción en la setlist y su título, por ejemplo 04/12 Superstition. Una canción saltada esta noche aparece tachada.",
+          "Bajo el título, la tonalidad y los BPM, luego **Siguiente** y el título de la siguiente canción, o **Última canción**. Para el admin que dirige, los BPM son los de la cuenta, por ejemplo “Cuenta · 100 BPM”. Las canciones saltadas esta noche no cuentan.",
           "Una barra fina con un tramo por cada sección de la canción. Mientras la banda toca, la sección que suena está encendida.",
           "Toca la franja para abrir la setlist. Mientras la lees sigues al líder.",
           "A la derecha hay dos botones redondos: **Opciones** y X (**Salir de Live**). En una pantalla muy estrecha solo está **Opciones**, con la salida dentro.",
@@ -33,7 +33,8 @@ export const liveV2Texts: AreaText['articles'] = [
         title: "Los botones de abajo",
         items: [
           "**Anterior** y **Siguiente** van a la canción anterior y a la siguiente. En una pantalla estrecha son solo flechas.",
-          "El botón del centro cambia según el momento. Para el admin que dirige es **Play**, **Detener** (en un ensayo, **Pausa**), o **Diriges tú** en una canción sin BPM (ver [[live-v2-lead-a-song]]).",
+          "El botón del centro cambia según el momento. Para el admin que dirige es **Play**. Mientras suena la canción dice **Sonando**; en un ensayo es **Pausa**, luego **Reanudar**. En una canción sin BPM dice **Diriges tú** (ver [[live-v2-lead-a-song]]).",
+          "**Detener** tiene su propio sitio al lado, para el admin que dirige, y está apagado cuando no suena nada. Mantenlo pulsado para parar la canción para todos; durante la cuenta basta un toque.",
           "Para un miembro es **Siguiendo**, **Volver ya** o **Seguir** (ver [[live-v2-follow-the-leader]]).",
         ],
       },
@@ -43,13 +44,24 @@ export const liveV2Texts: AreaText['articles'] = [
         items: [
           "**A continuación**, hacia el final de la canción (ver [[live-v2-up-next]]).",
           "Tus notas sobre la canción, cuando están activadas (ver [[my-notes-and-files]]).",
-          "Cuando la última canción de la setlist ha terminado, **Fin del setlist** con el número de canciones tocadas y **Salir del directo**.",
+          "Cuando la última canción de la setlist ha terminado, **Fin de la setlist** con el número de canciones tocadas y **Salir de Live**.",
+        ],
+      },
+      {
+        type: "list",
+        title: "Silencio durante Live",
+        items: [
+          "Mientras Live está en la pantalla, las notificaciones de BandWith no aparecen ni suenan: esperan en el Buzón con su número rojo, y una línea dice cuántas llegaron al cerrar Live. Fuera de Live pasa lo mismo mientras suena una canción, un clic o una cuenta.",
+          "En Android, toca **Permitir** junto a **Silencia llamadas y notificaciones durante Live**, una sola vez, y activa el acceso para BandWith. Desde entonces No molestar se activa con Live y se desactiva después: las llamadas y las otras apps quedan en silencio. En Android 10 a 14, una app que dejas pasar en No molestar suena igual. En un teléfono más antiguo una llamada puede aparecer igual en la pantalla y, si tu propio No molestar ya está activado, es él quien decide quién puede sonar. Las alarmas siguen sonando. Tras tres horas sin un toque, sin una canción nueva y sin nada que suene, las llamadas vuelven a sonar hasta el próximo toque o canción.",
+          "En iPhone y iPad una app no puede silenciar las llamadas. Toca **Cómo** junto a **Silencia las llamadas durante Live**: con esos pasos creas una vez un modo de concentración solo para BandWith, que se activa solo mientras BandWith está abierto. Deja desactivadas las Notificaciones importantes: si están activadas, los recordatorios y los envíos siguen sonando. Tu No molestar se queda como está.",
+          "En un ordenador, activa tú No molestar: una página web no puede silenciar otros programas.",
+          "La línea aparece antes de la primera canción, nunca sobre una que ya empezó. Si la cierras, la tienes en **Banda** › **Notificaciones**.",
         ],
       },
       {
         type: "roles",
         rows: [
-          { role: "admin", text: "Dirige. El botón del centro es **Play** o **Detener** (en un ensayo, **Pausa**), y pasar a otra canción mueve a toda la banda." },
+          { role: "admin", text: "Dirige. El botón del centro es **Play** (en un ensayo, luego **Pausa**), con **Detener** al lado, y pasar a otra canción mueve a toda la banda." },
           { role: "member", text: "Sigue. El botón del centro es **Siguiendo**, y pasar a otra canción es un vistazo que vuelve solo a la canción del líder." },
         ],
       },
@@ -59,7 +71,7 @@ export const liveV2Texts: AreaText['articles'] = [
           { devices: ["phone", "phoneLand", "duoClosed"], text: "La franja, la canción y los botones, como se describe arriba." },
           {
             devices: ["tablet", "web", "duoBook"],
-            text: "En una pantalla ancha en horizontal y en un móvil de doble pantalla abierto como libro, una columna junto a la canción tiene el local, **Setlist** con todas las canciones (la actual resaltada, la siguiente con un aro y su entrada debajo), el acorde que toca ahora y el siguiente en grande, por dónde va la banda (“Estrofa 1 · Compás 7”) y un mapa de las secciones. Toca una canción de la columna para ir a ella. Una fila de título sobre la canción dice **Diriges tú**, **Siguiendo**, **Mirando** o **Por tu cuenta**. **Opciones** pasa al final de la fila de abajo.",
+            text: "En una pantalla ancha en horizontal y en un móvil de doble pantalla abierto como libro, una columna junto a la canción tiene el local, **Setlist** con todas las canciones (la actual resaltada, la siguiente con un contorno, **A continuación** y su entrada), el acorde que toca ahora y el siguiente en grande, por dónde va la banda (“Estrofa 1 · Compás 7”) y un mapa de las secciones. Toca una canción de la columna para ir a ella. Una fila de título sobre la canción dice **Diriges tú**, **Siguiendo**, **Mirando** o **Por tu cuenta**. **Opciones** pasa al final de la fila de abajo.",
           },
           {
             devices: ["tablet"],
@@ -90,15 +102,16 @@ export const liveV2Texts: AreaText['articles'] = [
         type: "table",
         head: ["Fila", "Qué hace"],
         rows: [
+          ["**Parar la canción para todos**", "Aparece mientras suena una canción o la cuenta, para quien dirige: la para con un toque, si te cuesta mantener pulsado **Detener**."],
           [
             "**Letra**, **Letra y acordes**, **Cuadro de acordes**, **Acordes grandes**",
             "La vista de la canción. Solo se ofrecen las vistas que esta canción tiene. **Acordes grandes** muestra el acorde que toca ahora y el siguiente en letra muy grande en lugar de la canción. Se ofrece en una canción con acordes y BPM, y la elección se guarda en este dispositivo.",
           ],
           ["**Tamaño del texto**", "− y + hacen el texto de la canción más pequeño o más grande."],
-          ["**Transponer**", "− y + bajan o suben los acordes un semitono en tu pantalla. Aparece cuando la canción tiene acordes."],
+          ["**Mi tonalidad**", "− y + bajan o suben los acordes un semitono, solo para ti. Aparece cuando la canción tiene acordes."],
           ["**Arreglo**", "Solo admins: el orden en que se tocan las secciones de la canción (ver [[live-v2-arrangement]])."],
           ["**Resaltado en movimiento**", "Activado, el acorde que toca ahora se enciende mientras la banda toca. Desactivado, lo oculta en este dispositivo (ver [[live-v2-chords-on-the-beat]])."],
-          ["**Mostrar el siguiente acorde**", "**Desactivada**, **½ tiempo** o **1 tiempo**: con cuánta antelación se marca el contorno del siguiente acorde, en este dispositivo."],
+          ["**Mostrar el siguiente acorde**", "**No**, **½ tiempo** o **1 tiempo**: con cuánta antelación se marca el contorno del siguiente acorde, en este dispositivo."],
           ["**Acordes simplificados**", "Activada, los acordes de paso (un tiempo o menos) desaparecen del cuadro de acordes y de la letra en este dispositivo; el acorde anterior sigue sonando. Empieza desactivada."],
           ["**Conexión**", "**Internet** y **Bluetooth**: un punto encendido significa que ese enlace con la banda funciona ahora."],
           ["**Para ensayos**", "**Luz del pulso** inicia o detiene la luz del pulso. **Cuenta** abre las opciones de la cuenta (ver [[stage-click]] y [[count-in]])."],
@@ -106,7 +119,7 @@ export const liveV2Texts: AreaText['articles'] = [
           ["Tus notas", "El interruptor y los botones de tus notas sobre esta canción (ver [[my-notes-and-files]])."],
           ["**Cabina: audio desde aquí**", "Los admins, y el miembro elegido como cabina para el evento: hace que este dispositivo sea el que reproduce el audio de las canciones (ver [[stage-manager]]). Cuando reproduce, sus controles vuelven a la pantalla."],
           ["**Pantalla completa**", "Da al Live toda la pantalla. La franja y los botones se quedan."],
-          ["**Salir del directo**", "Cierra el Live."],
+          ["**Salir de Live**", "Cierra el Live."],
         ],
       },
     ],
@@ -129,15 +142,15 @@ export const liveV2Texts: AreaText['articles'] = [
         title: "Empezar una canción",
         items: [
           "Ve a la canción con **Siguiente**, **Anterior** o desde la setlist.",
-          "Toca **Play**. Debajo lees el tempo de la cuenta, por ejemplo “Cuenta · 100 BPM”.",
+          "Toca **Play**. Bajo el título de la canción lees el tempo de la cuenta, por ejemplo “Cuenta · 100 BPM”.",
           "Mira la cuenta: corre en todos los teléfonos. En su último tiempo la pantalla muestra **Primer acorde** con el acorde con el que empezar.",
-          "Toca: la canción empieza en el compás 1 para todos. El botón ahora es **Detener**. Tócalo para parar la cuenta o la canción para toda la banda. En un ensayo es **Pausa**, luego **Reanudar** desde ese compás o **Desde el principio** (ver [[stage-mode]]).",
+          "Toca: la canción empieza en el compás 1 para todos. Para pararla para toda la banda, mantén pulsado **Detener**, junto al botón del centro: un toque por error no corta la canción. Durante la cuenta basta un toque. En un ensayo el botón del centro es **Pausa**, luego **Reanudar** desde ese compás o **Desde el principio** (ver [[stage-mode]]).",
         ],
       },
       {
         type: "list",
         items: [
-          "**Play** está en toda canción con BPM, también con pista de acompañamiento o mientras la cabina reproduce el audio. El archivo de la cabina empieza alineado con el compás 1 de la banda, y bajo el botón lees **Pista + banda** mientras suena esa pista.",
+          "**Play** está en toda canción con BPM, también con pista de acompañamiento o mientras la cabina reproduce el audio. El archivo de la cabina empieza alineado con el compás 1 de la banda, y en el centro lees **Pista + banda** mientras suena esa pista.",
           "Una canción sin BPM no puede llevar cuenta: el botón dice **Diriges tú** y la banda te sigue igualmente de canción en canción. Para añadir el BPM ver [[song-live-settings]].",
           "Cómo cuenta la banda se elige en las opciones de la cuenta (ver [[count-in]]).",
         ],
@@ -187,7 +200,7 @@ export const liveV2Texts: AreaText['articles'] = [
     body: [
       {
         type: "p",
-        text: "Cuando abres el Live sigues al líder. La canción de tu pantalla cambia cuando el líder se mueve, y mientras la banda toca el resaltado avanza con la música. Un solo interruptor vale para las dos cosas: el botón del centro, **Siguiendo**.",
+        text: "Al abrir Live sigues al líder. ¿Aún no hay nadie? En el centro pone **Esperando al líder** y mueves tu pantalla tú. Cuando entra, la canción de tu pantalla cambia cuando se mueve el líder, y mientras la banda toca el resaltado sigue la música. Un interruptor vale para las dos cosas: el botón del centro, **Siguiendo**.",
       },
       {
         type: "steps",
@@ -239,7 +252,7 @@ export const liveV2Texts: AreaText['articles'] = [
           "Una fila sin nada cantado después, como una intro o un solo, toca sus compases tantas veces como dice su “x2”, “(x3)” o “repeat”. Palabras como “to top” o “D.C.” se muestran, no se tocan.",
           "Una sección escrita sin acordes propios, como una segunda estrofa, toca la fila de la última sección del mismo tipo. Su acorde aparece en **Acordes grandes** y junto a la canción en pantallas anchas; en la otra sección no se ilumina nada.",
           "El siguiente acorde se marca con un contorno un poco antes, para que veas venir el cambio. Una repetición del acorde que suena no se marca.",
-          "Elige la antelación en **Opciones**, en **Mostrar el siguiente acorde**: **Desactivada**, **½ tiempo** o **1 tiempo**. Empieza en **½ tiempo**.",
+          "Elige la antelación en **Opciones**, en **Mostrar el siguiente acorde**: **No**, **½ tiempo** o **1 tiempo**. Empieza en **½ tiempo**.",
           "**Acordes simplificados** en **Opciones** oculta los acordes de paso, de un tiempo o menos, en el cuadro de acordes y en la letra en este dispositivo. El acorde anterior sigue siendo el que se toca. Empieza desactivada.",
           "**Resaltado en movimiento** en **Opciones** oculta el resaltado en este dispositivo. Empieza activado.",
           "Las dos elecciones se guardan en el dispositivo, no en tu cuenta.",
@@ -269,14 +282,14 @@ export const liveV2Texts: AreaText['articles'] = [
     body: [
       {
         type: "p",
-        text: "Hay cuatro formas de ir a otra canción en el Live. Las canciones quitadas por esta noche se saltan.",
+        text: "Hay cuatro formas de ir a otra canción en Live. Las canciones saltadas esta noche se pasan de largo.",
       },
       {
         type: "list",
         items: [
           "Toca **Siguiente** o **Anterior** abajo.",
           "Desliza la canción de lado: hacia la izquierda para la canción siguiente, hacia la derecha para la anterior.",
-          "Pisa un pedal pasapáginas o pulsa una tecla: → y Av Pág van a la canción siguiente, ← y Re Pág a la anterior, en todas las vistas.",
+          "Pisa un pedal pasapáginas o pulsa una tecla: → y Av Pág van a la canción siguiente, ← y Re Pág a la anterior, en todas las vistas. En una partitura con las páginas quietas, primero pasan sus páginas.",
           "Toca la franja y elige una canción de la setlist.",
         ],
       },
@@ -285,7 +298,7 @@ export const liveV2Texts: AreaText['articles'] = [
         rows: [
           {
             role: "admin",
-            text: "Cada paso mueve a toda la banda. Tras deslizar, **Deshacer: volver a …** se muestra 3 segundos: tócalo para devolver a la banda a la canción de antes. Mientras la banda toca una canción, o la canción está en pausa, el pedal pasa en cambio de sección en sección (ver [[live-v2-lead-a-song]]).",
+            text: "Cada paso mueve a toda la banda. Tras deslizar, **Banda movida a … · Deshacer** se muestra 3 segundos: tócalo para devolver a la banda a la canción de antes. Mientras suena una canción, tu deslizamiento no cambia de canción: usa **Anterior**, **Siguiente** o la setlist. Si no suena nada, o en pausa, sí la cambia. Mientras la banda toca una canción, o la canción está en pausa, el pedal pasa en cambio de sección en sección (ver [[live-v2-lead-a-song]]).",
           },
           { role: "member", text: "Un paso es un vistazo a otra canción: tu pantalla vuelve sola a la canción del líder (ver [[live-v2-follow-the-leader]])." },
         ],
@@ -293,7 +306,7 @@ export const liveV2Texts: AreaText['articles'] = [
       {
         type: "note",
         tone: "tip",
-        text: "Un deslizamiento solo cuenta si es claramente lateral y no empieza en el borde de la pantalla, así que desplazar la letra no cambia de canción. En un cuadro de acordes que se desplaza de lado, el deslizamiento cambia de canción solo cuando el cuadro ha llegado al final.",
+        text: "Un deslizamiento solo cuenta si es claramente lateral y no empieza en el borde de la pantalla, así que desplazar la letra no cambia de canción. En un cuadro más ancho que la pantalla, o en páginas ampliadas, el dedo hacia un lado las mueve y la canción se queda.",
       },
     ],
   },
@@ -318,8 +331,8 @@ export const liveV2Texts: AreaText['articles'] = [
           "Cuando la entrada te nombra a ti, por tu cuenta o por el instrumento que tocas, la tarjeta se rellena con el color de resaltado y dice **Empiezas tú**.",
           "La setlist de un concierto puede llevar su propia entrada para una canción. Gana a la de la canción, detalle por detalle.",
           "En el último tiempo de la cuenta, **Primer acorde** muestra el acorde de la entrada, o si no el primer acorde de la canción.",
-          "Las canciones quitadas por esta noche se saltan: la tarjeta habla de la próxima canción que la banda va a tocar.",
-          "La última canción no tiene tarjeta. Cuando ha terminado, la pantalla dice **Fin del setlist**.",
+          "Las canciones saltadas esta noche no cuentan: la tarjeta habla de la próxima canción que tocará la banda.",
+          "La última canción no tiene tarjeta. Cuando ha terminado, la pantalla dice **Fin de la setlist**.",
         ],
       },
       {
@@ -382,8 +395,8 @@ export const liveV2Texts: AreaText['articles'] = [
   },
   {
     id: "live-v2-tempo-map",
-    title: "Marcar los cambios de tempo de una pista de acompañamiento",
-    summary: "Como admin, indica a la app dónde está el compás 1 y dónde cambia de tempo una pista, con una pista de clic o un archivo MIDI, para que cada pantalla siga la pista compás a compás.",
+    title: "Encontrar el tempo de una grabación, su compás 1 y sus cambios",
+    summary: "Como admin, deja que la app escuche la grabación de la canción: encuentra los BPM, dónde está el compás 1 y dónde cambia el tempo, para que cada pantalla la siga compás a compás.",
     roles: ["admin"],
     kind: "task",
     keywords: ["mapa de tempo", "cambio de tempo", "pista de acompañamiento", "secuencia", "pista de clic", "clic", "midi", "daw", "compás 1", "primer tiempo fuerte", "ritardando"],
@@ -391,77 +404,65 @@ export const liveV2Texts: AreaText['articles'] = [
     body: [
       {
         type: "p",
-        text: "Una pista de acompañamiento cuyo tempo cambia necesita marcar sus cambios de tempo: dónde empieza la música y cada aceleración o ralentización del archivo. Con ellos el resaltado, los acordes, la luz del pulso y la cuenta siguen la pista compás a compás en todos los teléfonos.",
+        text: "Si la canción tiene una grabación, la app puede escucharla y encontrar los BPM, el compás 1 y cada vez que acelera o frena. El resaltado, los acordes, la luz de tiempo y la cuenta de entrada siguen después la grabación compás a compás en cada teléfono.",
       },
       {
         type: "steps",
-        title: "Abrir Cambios de tempo",
+        title: "Encontrar el tempo",
         items: [
-          "En el Repertorio, toca la canción, luego **Editor**, **Experto** y la pestaña **Tiempos**.",
-          "Toca **Cambios de tempo**. La fila muestra lo que hay guardado: **Ninguno**, **Un solo tempo en toda la canción**, el número de cambios de tempo, o **Hecho para otra pista**.",
+          "Abre la página de la canción y toca **Editar tema**. En **Detalles**, abre **Tempo y pista**.",
+          "Toca **Encontrar el tempo**. La app escucha en tu dispositivo, también un archivo recién elegido: tarda unos segundos, más si la canción es larga.",
+          "Toca **Escuchar**: la grabación suena con un clic. ¿Los clics no caen en el pulso? Toca **Mitad** o **Doble**, o marca el pulso en **Tap**.",
+          "Cuando una grabación se puede contar de más de una manera, o la canción ya tiene un tempo, la app muestra entre qué elegir, tres como mucho, cada uno con su botón para oírlo. **Usar** toma uno, **Conservar** deja lo que tiene la canción: antes de eso no cambia nada.",
+          "Toca **Guardar** arriba: todo se guarda con la canción.",
         ],
       },
       {
         type: "note",
         tone: "tip",
-        text: "**Cambios de tempo** necesita una grabación subida y guardada con la canción. Añádela en **Grabación** (en **Fácil**, o en **Experto** › **Palabras** › **Archivos**) y toca antes **Guardar**; luego vuelve a abrir el **Editor**.",
+        text: "Un enlace de YouTube, Spotify u otro no se puede escuchar. Añade la grabación como archivo en **Detalles**, o usa **Tap**.",
       },
       {
         type: "steps",
-        title: "Crearlo desde un archivo",
+        title: "Fijar el compás 1",
         items: [
-          "Toca **Desde una pista de clic** y elige el clic solo, exportado de tu DAW desde el mismo inicio que la pista. La app encuentra los clics.",
-          "O toca **Desde un archivo MIDI** y elige un archivo MIDI estándar con la pista de tempo, exportado desde el mismo inicio.",
-          "Mira la imagen de la pista: las líneas finas son los compases, las líneas marcadas son los cambios de tempo y la línea blanca es el compás 1.",
-          "En **El compás 1 empieza en**, mueve el compás 1 antes o después con − y +: los pequeños 10 ms, los grandes 100 ms.",
-          "Toca **Escuchar con el clic** para oír la pista con un clic que sigue sus cambios de tempo. Toca **Detener** para terminar.",
-          "Toca **Guardar**.",
+          "En **Dónde empieza la canción** ves la grabación con un 1 encima. Es el compás 1: donde termina la cuenta y desde donde se cuenta la música.",
+          "Arrastra el 1, o muévelo de tiempo en tiempo con − y +.",
+          "Toca **Escuchar el compás 1** para oírlo con el clic. Mientras suena también puedes tocar **Este es el 1** justo ahí.",
         ],
       },
       {
         type: "list",
-        title: "Corregirlo a mano",
+        title: "Cambios de tempo",
         items: [
-          "En **Cambios de tempo**, cada fila tiene el segundo en que empieza y su BPM. Puedes cambiar los dos.",
-          "**Añadir un cambio de tempo** añade una fila; sin filas el botón es **Añadir el primer tempo**. × quita una fila.",
-          "Cada cambio debe ir después del anterior, entre 20 y 400 BPM.",
-          "**Quitar los cambios de tempo** borra lo que hay guardado.",
+          "En **Cambios de tempo** cada línea dice desde cuándo y a qué velocidad. **Escuchar el cambio** hace sonar el primero con el clic.",
+          "El lápiz corrige una línea, la papelera la quita, **Añadir un cambio** añade una. La app sigue la canción, pero puede no oír un final que solo frena en los últimos tiempos: añade ese cambio a mano.",
+          "¿La grabación se hizo con clic? **Pista de clic** lee el clic solo y **Archivo MIDI** un archivo MIDI estándar con el tempo: los dos son exactos. Expórtalos desde el mismo inicio que la grabación.",
         ],
       },
       {
         type: "list",
         title: "Conviene saber",
         items: [
-          "Los cambios de tempo se marcan para una sola grabación. Si cambias la grabación de la canción, no se usan hasta que los marques de nuevo.",
-          "La cuenta usa el tempo del compás 1.",
+          "El tempo de la grabación, su compás 1 y sus cambios son de ese archivo. Si cambias la grabación de la canción no se usan para la nueva: encuéntralos otra vez.",
+          "¿Los BPM de la canción no son los de la grabación? La app lo dice, y la letra sigue la grabación. Elige cuál de los dos usar.",
+          "La cuenta de entrada usa el tempo del compás 1. Si la grabación ya cuenta sola, la app lo dice en **Cuenta**: **Usar esa cuenta** no pone más clics encima.",
           "Una canción sin cambios de tempo suena a un solo BPM. Una sección con un tempo en el nombre, por ejemplo “Bridge = 92”, suena a 92.",
-          "Los cambios de tempo no se usan en una canción con su propio orden de secciones (ver [[live-v2-arrangement]]).",
+          "Los cambios de tempo no se usan en una canción con su propio orden de secciones (ver [[live-v2-arrangement]]). Con las partes de la canción marcadas en una grabación recortada, sí (ver [[live-v2-track-sections]]).",
         ],
       },
-      {
-        type: "list",
-        title: "Compás 1 encontrado en la pista",
-        items: [
-          "Si la canción aún no tiene compás 1, la app escucha el inicio de la grabación en tu dispositivo. Si oye una cuenta (baquetas o un clic antes de la banda), te dice dónde entra la banda, por ejemplo “Cuenta encontrada: 4 golpes. Compás 1 en 0:01.840, donde entra la banda.” Si la banda empieza tras un silencio, propone su primer golpe.",
-          "Toca **Usarlo** para mover ahí el compás 1, luego **Escuchar con el clic** para comprobarlo y **Guardar**. No se guarda nada hasta entonces.",
-          "“Compruébalo de oído.” acompaña una propuesta que conviene revisar: el primer golpe de la banda tras el silencio, golpes que no van al tempo de la canción, o una canción que aún no tiene BPM.",
-          "El compás 1 se puede guardar sin ningún cambio de tempo: la fila dice entonces **Compás 1 en** y el tiempo.",
-          "Con las partes de la canción marcadas en una grabación recortada, los cambios de tempo se usan (ver [[live-v2-track-sections]]).",
-            "El compás 1 pertenece a la grabación en la que lo marcaste. Si cambias la grabación, o en una canción cuyo compás 1 se guardó antes de que se recordara esto, la fila dice **Compás 1** y “Tócalo otra vez para este archivo”: toca **Reproducir y tocar** para marcarlo de nuevo.",
-        ],
-      },
-      { type: "shot", id: "live-v2-bar1-found", caption: "Cambios de tempo en una pista que aún no tiene compás 1: dónde empieza la banda, y Usarlo." },
+      { type: "shot", id: "live-v2-bar1-found", caption: "Tempo y pista con el tempo encontrado en la grabación: los BPM, el compás 1 y dónde cambia." },
       {
         type: "note",
         tone: "privacy",
-        text: "La pista de clic y el archivo MIDI que eliges se leen en tu dispositivo. No se suben.",
+        text: "La grabación se escucha en tu dispositivo. La pista de clic y el archivo MIDI que eliges también se leen ahí, y no se suben.",
       },
     ],
   },
   {
     id: "live-v2-ready-for-live",
-    title: "Lista para Live: lo que una canción necesita antes del bolo",
-    summary: "En una canción y en un setlist, mira lo que Live necesita para seguir cada canción con la banda y, como admin, cómo arreglarlo.",
+    title: "Lista para Live: lo que una canción necesita antes del concierto",
+    summary: "En una canción y en una setlist, mira lo que Live necesita para seguir cada canción con la banda y, como admin, cómo arreglarlo.",
     roles: ["admin", "member"],
     kind: "reference",
     keywords: ["lista para live", "compás 1", "tempo", "filas de acordes", "duración de la pista", "cosas por arreglar", "setlist", "popurrí"],
@@ -469,14 +470,14 @@ export const liveV2Texts: AreaText['articles'] = [
     body: [
       {
         type: "p",
-        text: "Antes del bolo, BandWith comprueba lo que Live necesita para seguir cada canción con la banda. En la página de la canción, la fila **Lista para Live** muestra una marca, o cuántas cosas hay por arreglar. Tócala para ver la lista. Para un admin, cada arreglo es un botón que abre el **Editor** de la canción en ese paso.",
+        text: "Antes del concierto, BandWith comprueba lo que Live necesita para seguir cada canción con la banda. En el menú de la canción, la fila **Lista para Live** muestra una marca, o cuántas cosas hay por arreglar. Tócala para ver la lista. Para un admin, cada arreglo es un botón que abre el editor de la canción en ese paso.",
       },
       {
         type: "table",
         head: ["Comprobación", "Lista cuando", "Cómo lo arregla un admin"],
         rows: [
-          ["**Tempo**", "La canción tiene un BPM. Sin él, Live no puede seguirla.", "«Fija el tempo: márcalo con toques o tómalo de la grabación.» abre el **BPM** en **Experto** › **Tiempos**."],
-          ["**Compás 1**", "La canción no tiene pista, o el compás 1 está fijado en su pista (ver [[live-v2-tempo-map]]). Sin él, la pista y las pantallas pueden ir desfasadas por la cuenta.", "«Indica dónde está el compás 1, en Cambios de tempo.» abre **Cambios de tempo**. La app puede encontrarlo en la pista."],
+          ["**Tempo**", "La canción tiene un BPM. Sin él, Live no puede seguirla.", "«Fija el tempo: márcalo con toques o tómalo de la grabación.» abre el **BPM** en **Detalles**."],
+          ["**Compás 1**", "La canción no tiene pista, o el compás 1 está fijado en su pista (ver [[live-v2-tempo-map]]). Sin él, la pista y las pantallas pueden ir desfasadas por la cuenta.", "«Fija dónde está el compás 1, en Dónde empieza la canción.» abre **Dónde empieza la canción**. La app puede encontrarlo en la pista."],
           ["**Acordes**", "La canción tiene una tabla de acordes, acordes sobre la letra o filas de acordes (ver [[live-v2-chords-on-the-beat]]). Con solo la letra, Live muestra la letra. Sin nada escrito es solo información: Live reproduce igualmente la pista y la luz del pulso, y la canción no cuenta como no lista.", "Nada que arreglar. Para encender acordes en Live, escríbelos sobre la letra o en filas, o importa una tabla de acordes."],
           ["**Tiempos de la letra**", "Marcados con [[live-v2-sync-lines]], o estimados a partir de la duración de la canción (solo información). Editar la letra conserva el tiempo de cada línea que sigue ahí (una palabra corregida los conserva todos); una línea nueva hay que marcarla otra vez: eso hay que arreglarlo, por ejemplo “Línea 9 · Marca su tiempo de nuevo”.", "«Vuelve a sincronizar la letra, en Tiempos de la letra.» abre **Tiempos de la letra**."],
           ["**Duración de la pista**", "La pista no es mucho más corta que la letra, o las partes de la canción que reproduce están marcadas (ver [[live-v2-track-sections]]). Si no, una versión recortada, como un medley, repartiría toda la letra en menos tiempo.", "«Marca las partes de la canción que toca esta pista, en Partes de la canción en la grabación.» abre **Partes de la canción en la grabación**."],
@@ -485,17 +486,17 @@ export const liveV2Texts: AreaText['articles'] = [
       { type: "shot", id: "live-v2-ready-song", caption: "Lista para Live en una canción cuya pista aún no tiene compás 1: cada comprobación, y cómo la arregla un admin." },
       {
         type: "list",
-        title: "En un setlist",
+        title: "En una setlist",
         items: [
-          "El setlist de un bolo o de un ensayo muestra una línea como “3 canciones no están listas para Live”. Tócala para ver esas canciones y lo que le falta a cada una.",
+          "La setlist de un concierto o de un ensayo muestra una línea como “3 canciones no están listas para Live”. Tócala para ver esas canciones y lo que le falta a cada una.",
           "Cuando todas las canciones están listas, la línea dice **Todas las canciones están listas para Live**.",
         ],
       },
-      { type: "shot", id: "live-v2-ready-setlist", caption: "El setlist de esta noche: la línea bajo las canciones dice que una canción no está lista para Live." },
+      { type: "shot", id: "live-v2-ready-setlist", caption: "La setlist de esta noche: la línea bajo las canciones dice que una canción no está lista para Live." },
       {
         type: "note",
         tone: "tip",
-        text: "Los admins ven cómo arreglar cada comprobación, y cada arreglo abre el **Editor** de la canción en ese paso. Los miembros solo ven el estado, con **Avisar al administrador** para contarle al admin lo que falta. En un setlist leen “Tus admins pueden arreglarlos antes del bolo.”",
+        text: "Los admins ven cómo arreglar cada punto, y cada arreglo abre el editor de la canción en ese paso. Los miembros solo ven el estado, con **Avisar al administrador** para enviar al admin lo que falta. En una setlist leen «Tus admins pueden arreglarlos antes del concierto.»",
       },
     ],
   },
@@ -516,7 +517,7 @@ export const liveV2Texts: AreaText['articles'] = [
         type: "steps",
         title: "Abre Tiempos de la letra",
         items: [
-          "En el Repertorio, toca la canción, luego **Editor**, **Experto** y la pestaña **Tiempos**.",
+          "Abre la página de la canción y toca **Editar tema**. En **Detalles**, abre **Tempo y pista**: la fila está al final.",
           "Toca **Tiempos de la letra**. La fila muestra lo que hay guardado: **Estimadas a partir de la duración de la canción.**, **Sincronizadas: marcadas al ritmo de la pista**, **Sincronizadas: compases por línea** o **Sincronizadas: tiempos de un archivo .lrc** (consulta [[import-chords-and-lyrics]]).",
         ],
       },
@@ -527,8 +528,8 @@ export const liveV2Texts: AreaText['articles'] = [
           "Toca **Play**. En el botón grande ves la siguiente línea que marcar. En un dispositivo de doble pantalla plegado como un portátil, las líneas están en la mitad de arriba y los botones en la de abajo, bajo tus manos.",
           "Toca el botón cuando empieza cada línea. Una fila de acordes sin nada cantado después, como una intro o un solo, se marca cuando empiezan sus acordes; una fila con líneas cantadas después empieza con ellas.",
           "¿Tocaste antes de tiempo? **Deshacer** quita el último toque. ¿Te perdiste? **Atrás 5 s** lleva la pista atrás y quita las líneas marcadas después de ese punto. **Empezar de nuevo** las quita todas.",
-          "Cuando todas las líneas estén marcadas, toca **Guardar**. El paso muestra **Listo** al momento.",
-          "¿Necesitas una pausa? Ciérralo (X, Atrás o un toque fuera): pregunta, por ejemplo, “¿Guardar 12 líneas?”. **Guardar y terminar luego** deja tus taps en este dispositivo, y al abrir **Tiempos de la letra** otra vez sigues en la línea siguiente. **Seguir** se queda, **Descartar** los quita.",
+          "Cuando todas las líneas estén marcadas, toca **Listo** y luego **Guardar** arriba en la canción.",
+          "¿Necesitas una pausa? Ciérralo (X, Atrás o un toque fuera): pregunta, por ejemplo, “¿Guardar 12 líneas?”. **Guardar**, debajo de **La terminas luego**, deja tus taps en este dispositivo, y al abrir **Tiempos de la letra** otra vez sigues en la línea siguiente. **Seguir** se queda, **Descartar** los quita.",
         ],
       },
       { type: "shot", id: "live-v2-sync-lines", caption: "Tiempos de la letra mientras suena la pista: tres líneas marcadas, la siguiente en el botón grande." },
@@ -538,7 +539,7 @@ export const liveV2Texts: AreaText['articles'] = [
         items: [
           "¿Todas las líneas se iluminan un poco antes o después? Abre **Tiempos de la letra** en una canción marcada sobre su pista: debajo de los botones está **Mover todas las líneas**.",
           "Toca **Reproducir**, o una línea de la lista para empezar justo antes. **Iluminada ahora en Live** muestra la línea que Live iluminaría en ese momento.",
-          "Toca 0,1 s o 0,5 s en **Antes** o **Más tarde** hasta que esté bien y luego toca **Guardar**.",
+          "Toca 0,1 s o 0,5 s en **Antes** o **Más tarde** hasta que esté bien, luego toca **Listo** y guarda la canción.",
         ],
       },
       {
@@ -546,7 +547,7 @@ export const liveV2Texts: AreaText['articles'] = [
         title: "Sin pista: compases por línea",
         items: [
           "Sin grabación, con una que este dispositivo no puede reproducir, o en **Compases por línea**, cada línea tiene − y + para decir cuántos compases dura, desde el compás 1. Empieza con la estimación de Live.",
-          "Toca **Guardar**. **Usar la estimación** quita los tiempos guardados.",
+          "Toca **Listo** y guarda la canción. **Usar la estimación** quita los tiempos guardados.",
         ],
       },
       {
@@ -554,13 +555,13 @@ export const liveV2Texts: AreaText['articles'] = [
         title: "Dos voces a la vez",
         items: [
           "Cuando dos cantantes se solapan, en **Compases por línea** activa **Juntas** entre sus dos líneas (aparece cuando dos líneas seguidas tienen voces distintas, marcadas en la letra). Las dos siguen encendidas hasta que empieza la línea siguiente o un solo, cada una con sus acordes.",
-          "Toca **Guardar**. El inicio de las líneas no cambia.",
+          "Toca **Listo** y guarda la canción. El inicio de las líneas no cambia.",
         ],
       },
       {
         type: "note",
         tone: "tip",
-        text: "Los tiempos cuentan desde el compás 1 y siguen los cambios de tempo: si la pista tiene cuenta de entrada, fija primero el compás 1 en **Cambios de tempo**. Un cambio de tempo después no los pierde, ni editar la letra: al guardar, la app dice “Guardado. Tiempos conservados”, o nombra las líneas nuevas que hay que marcar otra vez. El paso necesita la letra: sin ella dice “Necesita la letra: añádela en Palabras.”",
+        text: "Los tiempos cuentan desde el compás 1 y siguen los cambios de tempo: si la pista tiene cuenta de entrada, fija primero el compás 1 en **Dónde empieza la canción**. Un cambio de tempo después no los pierde, ni editar la letra: al guardar, la app dice “Guardado. Tiempos conservados”, o nombra las líneas nuevas que hay que marcar otra vez. El paso necesita la letra: sin ella dice “Primero escribe la letra.”",
       },
       {
         type: "note",
@@ -586,20 +587,20 @@ export const liveV2Texts: AreaText['articles'] = [
         type: "steps",
         title: "Marcar las partes de la canción",
         items: [
-          "En el Repertorio, toca la canción, luego **Editor**, **Experto** y la pestaña **Tiempos**.",
-          "Toca **Partes de la canción en la grabación**. La fila muestra **Como está escrito** o las secciones marcadas.",
+          "Abre la página de la canción y toca **Editar tema**. En **Detalles**, abre **Tempo y pista**: la fila está al final.",
+          "Toca **Partes de la canción en la grabación** (**Partes de la canción en la pista** si tocáis con una pista). La fila muestra **Como está escrito** o las secciones marcadas.",
           "En **Orden**, quita con × las secciones que la grabación se salta y mueve las demás con las flechas al orden de la grabación.",
           "En **Añadir una sección**, toca el nombre de una sección para añadirla al final, por ejemplo un estribillo que la grabación repite.",
-          "Toca **Guardar**. Se guarda en la canción al momento.",
+          "Toca **Listo** y luego **Guardar** arriba en la canción.",
         ],
       },
-      { type: "shot", id: "live-v2-track-sections", caption: "Partes de la canción en la grabación: el orden en que las toca la grabación, Añadir una sección, Como está escrito y Guardar." },
+      { type: "shot", id: "live-v2-track-sections", caption: "Partes de la canción en la grabación: el orden en que las toca la grabación, Añadir una sección, Como está escrito y Listo." },
       {
         type: "list",
         title: "Conviene saber",
         items: [
           "La fila aparece en una canción con una grabación subida y al menos dos secciones.",
-          "Las secciones se marcan para una grabación. Si cambias la grabación de la canción no se usan (la fila dice **Marcadas en otra pista**) hasta que las marques de nuevo.",
+          "Las secciones se marcan para una grabación. Si cambias la grabación de la canción no se usan hasta que las marques de nuevo.",
           "**Como está escrito** las quita: la grabación reproduce la canción tal como está escrita.",
           "Los cambios de tempo y el compás 1 pertenecen a la grabación, así que siguen valiendo.",
           "Un orden que la banda fija en Live, o **Como está escrito** allí, gana sobre las secciones de la grabación. Entonces el dispositivo del regidor no reproduce ningún archivo (ver [[live-v2-arrangement]]).",
@@ -609,7 +610,7 @@ export const liveV2Texts: AreaText['articles'] = [
       {
         type: "roles",
         rows: [
-          { role: "admin", text: "Marca las partes de la canción en el **Editor** de la canción, en **Experto** › **Tiempos**." },
+          { role: "admin", text: "Marca las partes de la canción en su editor, en **Tempo y pista**." },
           { role: "member", text: "Las sigue en Live. Ve si el paso está hecho, con **Avisar al administrador**." },
         ],
       },

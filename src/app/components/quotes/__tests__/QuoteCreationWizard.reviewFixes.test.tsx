@@ -74,16 +74,12 @@ async function openNew(props: Record<string, unknown> = {}) {
 const draftKeys = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) || '').filter((k) => k.includes('quote-new'));
 const typeClient = (name: string) => fireEvent.change(screen.getByPlaceholderText('Client full name'), { target: { value: name } });
 const clientValue = () => (screen.getByPlaceholderText('Client full name') as HTMLInputElement).value;
-const next = async () => {
-  fireEvent.click(screen.getByRole('button', { name: /^next/i }));
+/** 2.0: one page; everything past who, when, where and the lineup is a row that opens on a tap. */
+const unfold = async (row: string) => {
+  fireEvent.click(within(screen.getByTestId(row)).getAllByRole('button')[0]);
   await settle();
 };
-const toReview = async () => {
-  await next();
-  await next();
-  await screen.findByText('Breakdown');
-};
-const setBaseFee = (v: string) => fireEvent.change(screen.getByLabelText('Base fee override'), { target: { value: v } });
+const setBaseFee = (v: string) => fireEvent.change(screen.getByLabelText('Band fee'), { target: { value: v } });
 const gross = (letter: string) => Number((screen.getByLabelText(`Gross fee for option ${letter}`) as HTMLInputElement).value);
 const optionName = (letter: string) => (screen.getByLabelText(`Option ${letter} name`) as HTMLInputElement).value;
 
@@ -166,25 +162,36 @@ describe('L5: the leave question promises a hold only for a quote with a date', 
   it('no date: the band is told nothing', async () => {
     await openNew();
     typeClient('Maya Chen');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close quote wizard' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
     expect(await screen.findByText(/With no date yet, the band is told nothing\./)).toBeTruthy();
     expect(screen.queryByText(/hold card/)).toBeNull();
   });
   it('a date: members see the hold card', async () => {
     await openNew({ initialData: { eventDate: '2027-06-12' } });
     typeClient('Maya Chen');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close quote wizard' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
     expect(await screen.findByText(/hold card with the day, time and place/)).toBeTruthy();
   });
 });
 
 describe('L3: the title has room at 320px', () => {
-  it('on a narrow phone the title goes on its own line under Save draft', async () => {
-    await openNew();
-    const cls = screen.getByTestId('quote-wizard-title').className;
-    expect(cls).toContain('max-[359px]:basis-full');
-    expect(cls).toContain('max-[359px]:order-last');
-    expect(screen.getByRole('button', { name: 'Save draft' }).className).toContain('max-[359px]:ml-auto');
+  it('when Save draft leaves the title no room, it goes whole on its own line', async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+    const row = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(328);
+    const seen = vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    // jsdom has no lines of text: the main button's words fit.
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    try {
+      await openNew();
+      const cls = screen.getByTestId('quote-wizard-title').className;
+      expect(cls).toContain('basis-full');
+      expect(cls).toContain('order-last');
+      expect(cls).not.toContain('truncate');
+    } finally {
+      wide.mockRestore();
+      row.mockRestore();
+      seen.mockRestore();
+    }
   });
 });
 
@@ -204,7 +211,7 @@ describe('L1: the leave question’s Save on an expired quote', () => {
     await screen.findByText('Editing');
     await settle();
     fireEvent.change(await screen.findByDisplayValue('Maya Chen'), { target: { value: 'Maya Chen-Park' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close edit quote modal' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]);
     const sheet = (await screen.findByText('Save your changes?')).closest('[role="dialog"]') as HTMLElement;
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Renew this quote?')).toBeTruthy();
@@ -242,6 +249,8 @@ describe('L4: the hotel line and its cents', () => {
     render(<QuoteCreationWizard startAt="validity" initialData={saved as never} onClose={vi.fn()} onCreate={vi.fn()} />);
     await screen.findByText('Editing');
     await settle();
+    fireEvent.click(screen.getByTestId('quote-travel-sound').querySelector('h3 > button')!);
+    await settle();
     const line = () => screen.getByTestId('quote-hotel-line').textContent;
     expect(line()).toContain('3 rooms × 1 night ×');
     expect(line()).not.toContain('1 nights');
@@ -260,9 +269,9 @@ describe('L6: the options the app makes', () => {
     render(<QuoteCreationWizard initialData={{ eventDate: '2027-06-12' } as never} onClose={vi.fn()} onCreate={vi.fn()} />);
     await screen.findByText('New quote');
     await settle();
-    await toReview();
+    await unfold('quote-price');
+    await unfold('quote-terms');
     setBaseFee('300');
-    fireEvent.click(screen.getByRole('button', { name: /multi-option proposal & terms/i }));
     fireEvent.click(screen.getByLabelText('Multi-option proposal comparison table'));
     await settle();
   };
@@ -300,9 +309,9 @@ describe('L6: an option of an older quote that is exactly the app’s follows th
   it('options saved with no `auto` (made by the app) follow a new fee; one that differs stays', async () => {
     // Made by the app, saved, then stored without the flag (an older quote).
     const first = await openNew({ initialData: { eventDate: '2027-06-12' } });
-    await toReview();
+    await unfold('quote-price');
+    await unfold('quote-terms');
     setBaseFee('300');
-    fireEvent.click(screen.getByRole('button', { name: /multi-option proposal & terms/i }));
     fireEvent.click(screen.getByLabelText('Multi-option proposal comparison table'));
     await settle();
     fireEvent.change(screen.getByLabelText('Gross fee for option C'), { target: { value: '900' } });
@@ -322,9 +331,10 @@ describe('L6: an option of an older quote that is exactly the app’s follows th
     );
     await screen.findByText('Editing');
     await settle();
+    await unfold('quote-price');
     setBaseFee('400');
     await settle();
-    if (!screen.queryByLabelText('Gross fee for option A')) fireEvent.click(screen.getByRole('button', { name: /proposal options & terms/i }));
+    if (!screen.queryByLabelText('Gross fee for option A')) fireEvent.click(screen.getByTestId('quote-terms').querySelector('h3 > button')!);
     expect(gross('A')).toBe(400);
     expect(gross('B')).toBe(550);
     // C was typed (900, not the app's number): it stays.

@@ -17,12 +17,10 @@ vi.mock('@/lib/supabase', () => {
 });
 const svc = vi.hoisted(() => ({
   createSong: vi.fn(async (row: Record<string, unknown>) => ({ data: { id: 'new', ...row }, error: null as Error | null })),
-  notifySongAdded: vi.fn(async () => ({ error: null })),
   uploadSongFile: vi.fn(async (..._a: unknown[]) => ({ ref: 'song-files/b1/rec.mp3', kind: 'audio', error: null }) as { ref: string | null; kind: string | null; error: Error | null }),
   removeSongFiles: vi.fn(async (..._a: unknown[]) => {}),
 }));
 vi.mock('@/lib/services/songs', () => ({ createSong: svc.createSong, NOT_ARCHIVED: 'x' }));
-vi.mock('@/lib/services/notifications', () => ({ notifySongAdded: svc.notifySongAdded }));
 vi.mock('@/lib/services/songFiles', () => ({
   uploadSongFile: svc.uploadSongFile,
   removeSongFiles: svc.removeSongFiles,
@@ -32,7 +30,7 @@ vi.mock('@/lib/services/songFiles', () => ({
 import { quickAddSong, linkFields, type QuickAddInput } from '../quickAddSong';
 import { setOfflineQueueUser } from '@/lib/offline/syncQueue';
 
-const base: QuickAddInput = { bandId: 'b1', isAdmin: true, userId: 'u1', byName: 'Ana', title: 'Hudson River Blues', artist: 'Velvet Static' };
+const base: QuickAddInput = { bandId: 'b1', isAdmin: true, userId: 'u1', title: 'Hudson River Blues', artist: 'Velvet Static' };
 
 beforeEach(() => {
   // The songs an earlier test left waiting count as there.
@@ -40,7 +38,6 @@ beforeEach(() => {
   setOfflineQueueUser('u1');
   db.existing = [];
   svc.createSong.mockClear();
-  svc.notifySongAdded.mockClear();
   svc.uploadSongFile.mockClear();
   svc.removeSongFiles.mockClear();
 });
@@ -56,17 +53,15 @@ describe('quickAddSong', () => {
     expect(again.song?.id).toBe(svc.createSong.mock.calls[0][0].id);
   });
 
-  it('an admin picks Ready or Learning; the band is told', async () => {
+  it('an admin picks Ready or Learning (the server tells the band, 337)', async () => {
     const { song } = await quickAddSong({ ...base, status: 'learning', key: 'Bb', bpm: '96', durationSeconds: 210 });
     expect(svc.createSong).toHaveBeenCalledWith(expect.objectContaining({ status: 'learning', key: 'Bb', bpm: 96, duration_seconds: 210, source: 'manual', band_id: 'b1' }));
     expect(song).toBeTruthy();
-    expect(svc.notifySongAdded).toHaveBeenCalledWith('b1', expect.objectContaining({ id: song?.id, title: 'Hudson River Blues' }), expect.objectContaining({ suggested: false, byName: 'Ana' }));
   });
 
   it('a member suggests: status suggested, no band notice (the server tells the admins)', async () => {
     await quickAddSong({ ...base, isAdmin: false, status: 'ready' });
     expect(svc.createSong).toHaveBeenCalledWith(expect.objectContaining({ status: 'suggested' }));
-    expect(svc.notifySongAdded).not.toHaveBeenCalled();
   });
 
   it('a catalogue pick kept as picked is saved as catalog', async () => {
@@ -121,5 +116,36 @@ describe('linkFields', () => {
     expect(second.duplicateOf).toBe('Hudson River Blues');
     finish({ data: { id: 'x', title: 'Hudson River Blues' }, error: null });
     await first;
+  });
+});
+
+// 335: the recording and the backing track, from the start.
+describe('a backing track', () => {
+  const file = (n: string) => new File([new Uint8Array(8)], n, { type: 'audio/mpeg' });
+  it('both files: the one the band plays with in front, the track in its own folder', async () => {
+    svc.uploadSongFile.mockImplementation(async (_b: unknown, f: any, o: any) => ({ ref: `sb://song-files/b1/${o?.track ? 'track' : 'audio'}/${f.name}`, kind: 'audio', error: null }));
+    await quickAddSong({ ...base, recording: file('take.mp3'), track: file('track.mp3'), more: { backing_track: true } });
+    expect(svc.createSong).toHaveBeenCalledWith(expect.objectContaining({ audio_url: 'sb://song-files/b1/track/track.mp3', other_audio_url: 'sb://song-files/b1/audio/take.mp3', backing_track: true }));
+  });
+  it('only a track: it is the song’s file, and no second column is sent', async () => {
+    svc.uploadSongFile.mockImplementation(async (_b: unknown, f: any) => ({ ref: `sb://song-files/b1/track/${f.name}`, kind: 'audio', error: null }));
+    await quickAddSong({ ...base, track: file('track.mp3'), more: { backing_track: true } });
+    const sent = svc.createSong.mock.calls[0][0];
+    expect(sent.audio_url).toBe('sb://song-files/b1/track/track.mp3');
+    expect('other_audio_url' in sent).toBe(false);
+  });
+});
+
+describe('a new song with the tempo of its recording (12-26)', () => {
+  it('is saved with it, on the uploaded file', async () => {
+    const recording = new File(['x'], 'take.m4a');
+    await quickAddSong({ ...base, bpm: '117', recording, clock: { source: 'audio', segments: [{ at: 0, bpm: 117.4 }], bar1: 2040 } });
+    const row = svc.createSong.mock.calls[0][0] as { audio_url: string; bpm: number; first_downbeat_ms: number; tempo_map: { audio: string } };
+    expect(row).toMatchObject({ bpm: 117, first_downbeat_ms: 2040, tempo_map: { segments: [{ at: 0, bpm: 117.4 }] } });
+    expect(row.tempo_map.audio).toMatch(/^[0-9a-f]{8}$/);
+  });
+  it('without the file, without it', async () => {
+    await quickAddSong({ ...base, bpm: '117', clock: { source: 'audio', segments: [], bar1: 2040 } });
+    expect(svc.createSong.mock.calls[0][0]).not.toHaveProperty('first_downbeat_ms');
   });
 });

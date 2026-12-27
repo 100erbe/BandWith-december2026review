@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cueLength, firstChordOf, isMyCue, parseStartCue, resolveStartCue, setlistLine, showUpNext, UP_NEXT_BARS } from './setlistAware';
+import { cueLength, firstChordOf, isMyCue, parseStartCue, playedCue, resolveStartCue, setlistLine, showUpNext, UP_NEXT_BARS } from './setlistAware';
 import { buildTimeline, type PlayheadPosition } from './playhead';
 import type { SongChart } from './ireal';
 
@@ -56,6 +56,57 @@ describe('start cue (plan L5)', () => {
     const tl = buildTimeline({ chart, bpm: 100 });
     expect(firstChordOf(tl)).toBe('Em7');
     expect(firstChordOf(null)).toBeUndefined();
+  });
+});
+
+describe('the cue as this setlist plays it (330)', () => {
+  const at = (first: string, key?: string, ownKey?: string, mine = 0) => playedCue({ key, ownKey, startCue: { how: 'chord', first } }, mine)?.first;
+
+  it('follows the setlist’s key, then mine, whoever wrote it', () => {
+    expect(at('C', 'D', 'C')).toBe('D');
+    expect(at('C', 'D', 'C', 2)).toBe('E');
+    expect(at('C', 'C')).toBe('C');
+    expect(at('C', 'C', undefined, -1)).toBe('B');
+    expect(playedCue({ key: 'D', ownKey: 'C', startCue: { first: 'F' }, setlistStartCue: { first: 'C' } })).toEqual({ first: 'D' });
+  });
+
+  it('spells it as the song’s chords are spelled, and leaves words alone', () => {
+    // E +2 is F♯: its fourth is written B, its major sixth C♯m → D♯m.
+    expect(at('C#m', 'F#', 'E')).toBe('D#m');
+    expect(at('C#m', 'Eb', 'E')).toBe('Cm');
+    expect(at('low drone', 'D', 'C')).toBe('low drone');
+    expect(at('Am then C', 'D', 'C')).toBe('Bm then D');
+  });
+
+  it.each([
+    ['E, G', 'F#, A'],
+    ['E,G', 'F#,A'],
+    ['Em7;C/G,D', 'F#m7;D/A,E'],
+    ['E-G-A', 'F#-A-B'],
+    ['E–G', 'F#–A'],
+    ['(E) | G', '(F#) | A'],
+    ['E|G.', 'F#|A.'],
+    ['riff:E,Bb', 'riff:F#,C'],
+    ['C(add9),G', 'D(add9),A'],
+    ['E → G', 'F# → A'],
+    ['E-Bow', 'E-Bow'],
+    ['Fill, Drums', 'Fill, Drums'],
+    ['D.C.', 'D.C.'],
+    ['D.S. al coda', 'D.S. al coda'],
+    ['(D.C. Fine), G', '(D.C. Fine), A'],
+    ['N.C. then E', 'N.C. then F#'],
+    ['intro:D.C.', 'intro:D.C.'],
+    ['intro:D.C.,G', 'intro:D.C.,A'],
+    ['A.J., then D.', 'A.J., then E.'],
+    ['On E. Then G.', 'On F#. Then A.'],
+  ])('every chord moves, whatever is between them: %s', (written, played) => {
+    // G → A: up a tone, sharps.
+    expect(at(written, 'A', 'G')).toBe(played);
+  });
+
+  it('no cue, no chord: as it is', () => {
+    expect(playedCue({ key: 'D', ownKey: 'C' })).toBeNull();
+    expect(playedCue({ key: 'D', ownKey: 'C', startCue: { how: 'pad' } })).toEqual({ how: 'pad' });
   });
 });
 

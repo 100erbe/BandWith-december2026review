@@ -3,7 +3,7 @@ import { Calendar, Clock, EyeOff, MapPin, Pencil, Trash2 } from '@/app/component
 import { BwSheet } from '@/app/components/bw/Screen';
 import { PillButton } from '@/app/components/bw/Form';
 import type { EventDraft } from '@/lib/wizardDrafts';
-import { clockTime, useT, intlLocale } from '@/lib/i18n';
+import { dateName, clockTime, useT, intlLocale } from '@/lib/i18n';
 
 export type DraftKind = 'gig' | 'rehearsal' | 'quote';
 
@@ -95,7 +95,7 @@ export const DraftPreviewSheet: React.FC<{
       footer={
         confirm ? (
           <div className="grid grid-cols-2 gap-2">
-            <PillButton variant="white" onClick={() => setConfirm(false)}>
+            <PillButton variant="dark" onClick={() => setConfirm(false)}>
               {tr('Cancel')}
             </PillButton>
             <PillButton variant="danger" icon={<Trash2 className="w-4 h-4" />} onClick={() => d && onDelete(d)}>
@@ -104,8 +104,8 @@ export const DraftPreviewSheet: React.FC<{
           </div>
         ) : (
           <div className="flex flex-col items-center gap-2">
-            <PillButton icon={<Pencil className="w-4 h-4" />} onClick={() => d && onContinue(d)}>
-              {tr('Continue editing')}
+            <PillButton spoken={tr('Continue editing')} icon={<Pencil className="w-4 h-4" />} onClick={() => d && onContinue(d)}>
+              {tr('Continue')}
             </PillButton>
             {/* Part U · U1.8: Delete is a quiet action; the red is for the confirm step. */}
             <PillButton
@@ -146,7 +146,7 @@ export const DraftPreviewSheet: React.FC<{
           </div>
           {d?.savedAt && (
             <p className="bw-body-sm text-sheet-foreground/70">
-              {tr('Saved {time}', { time: `${new Date(d.savedAt).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'short' })}, ${clockTime(new Date(d.savedAt))}` })}
+              {tr('Saved {time}', { time: `${dateName(new Date(d.savedAt), { day: 'numeric', month: 'short' })}, ${clockTime(new Date(d.savedAt))}` })}
             </p>
           )}
         </div>

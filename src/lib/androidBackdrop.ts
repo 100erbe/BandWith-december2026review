@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { splashGone } from './splash';
 
 /**
  * The colour behind the web view, Android app only.
@@ -12,7 +13,10 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
  * (android/…/BackdropPlugin.java). Newer WebViews draw under the bars and the
  * padding is never seen. iOS and the web draw under the bars: nothing to do.
  */
-const Backdrop = registerPlugin<{ set(options: { color: string }): Promise<void> }>('BwBackdrop');
+const Backdrop = registerPlugin<{ set(options: { color: string }): Promise<void>; scrim(): Promise<void> }>('BwBackdrop');
+
+/** The launch splash's black (index.html): the bands around the page keep it for as long as it is up. */
+const SPLASH = '#050505';
 
 /** The elements under the top of the page, topmost first (document.elementsFromPoint). */
 type ElementsAtTop = () => Element[];
@@ -43,19 +47,30 @@ export function topSurfaceColor(find: ElementsAtTop = atTop): string | null {
 
 let last: string | null = null;
 let frame = 0;
+let settle = 0;
+/** A page sliding in, or a header folding as the page scrolls: over by then. */
+export const SETTLE_MS = 500;
 
 /**
  * Matches the backdrop to the top of the page, after the next paint (a layer
  * that just opened is on screen by then). Called whenever the system bars'
- * tone changes and when Stage mode enters or leaves full screen.
+ * tone changes and when Stage mode enters or leaves full screen. Read once
+ * more when what moved has come to rest: a gig sliding in left its colour one
+ * page behind, gray over the gig and the gig's over the gray after it.
  */
 export function syncAndroidBackdrop(find: ElementsAtTop = atTop): void {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
   if (typeof requestAnimationFrame !== 'function') return;
+  read(find);
+  window.clearTimeout(settle);
+  settle = window.setTimeout(() => read(find), SETTLE_MS);
+}
+
+function read(find: ElementsAtTop): void {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(() => {
     frame = requestAnimationFrame(() => {
-      const color = topSurfaceColor(find);
+      const color = splashGone() ? topSurfaceColor(find) : SPLASH;
       if (!color || color === last) return;
       last = color;
       // Apps built before the plugin don't have it: the band stays as it was.
@@ -78,7 +93,19 @@ export function resyncBackdropAfterSplash(find: ElementsAtTop = atTop): void {
   else window.addEventListener('bw:splash-gone', () => syncAndroidBackdrop(find), { once: true });
 }
 
+/**
+ * Android puts a light veil behind the three navigation buttons. Over the black
+ * launch splash it was a gray band, so the app starts without it
+ * (LaunchScreen.java) and asks for it back here, once the splash is gone.
+ */
+export function navigationScrimBack(): void {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  // Apps built before it have the veil from the start.
+  void Backdrop.scrim().catch(() => {});
+}
+
 export function resetAndroidBackdropForTests(): void {
   last = null;
   cancelAnimationFrame(frame);
+  window.clearTimeout(settle);
 }

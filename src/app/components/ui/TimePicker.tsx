@@ -203,7 +203,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({
       )}
     >
       {showIcon && <Clock className="w-5 h-5 shrink-0" aria-hidden />}
-      <span className={cn('flex-1 min-w-0 truncate tabular-nums', !displayTime && 'text-muted-foreground/60')}>
+      <span className={cn('flex-1 min-w-0 truncate tabular-nums', !displayTime && 'text-muted-foreground')}>
         {clockLabel(displayTime) || (allowEmpty ? emptyLabel : placeholder ?? t('Select time...'))}
       </span>
     </button>
@@ -230,7 +230,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({
               {t('Clear')}
             </PillButton>
           )}
-          <PillButton
+          <PillButton spoken={t('Select {date}', { date: clockLabel(currentTime) })}
             icon={<Check className="w-5 h-5" />}
             className="flex-1"
             onClick={() => {
@@ -239,7 +239,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({
               setOpen(false);
             }}
           >
-            {t('Set {time}', { time: clockLabel(currentTime) })}
+            {t('Select')}
           </PillButton>
         </div>
       }

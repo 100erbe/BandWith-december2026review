@@ -1,6 +1,8 @@
 import { buildTaggedPdf, recordCanvasText, type PdfTextRun } from './pdfDocument';
 import { formatHoursMinutes } from '@/lib/songGenres';
 import { getLocale, t } from '@/lib/i18n';
+import { drawnKey } from '@/lib/accidentalShapes';
+import { semitoneLabel } from '@/lib/transpose';
 
 /**
  * Setlist → printable PDF (A4, one or more pages): set by set, with the
@@ -12,6 +14,8 @@ export interface SetlistPdfSong {
   title: string;
   artist?: string | null;
   key?: string | null;
+  /** How far that key is from the song's own, in this setlist. */
+  moved?: number;
   bpm?: number | null;
   durationSeconds?: number | null;
   setNumber: number;
@@ -43,10 +47,12 @@ export function generateSetlistPdf(opts: {
   name: string;
   bandName?: string | null;
   songs: SetlistPdfSong[];
+  /** One line under the name: the gig and its date. */
+  subtitle?: string;
   /** Paid plans §4.3: "Made with BandWith" at the foot (madeWithMark(plan)). */
   madeWith?: boolean;
 }): { blob: Blob; fileName: string } {
-  const { name, bandName, songs, madeWith } = opts;
+  const { name, bandName, songs, madeWith, subtitle } = opts;
   const pages: string[] = [];
   // The text of each page, for screen readers (the pages are pictures).
   const pageText: PdfTextRun[][] = [];
@@ -101,8 +107,17 @@ export function generateSetlistPdf(opts: {
         multiSet ? t('{count} sets', { count: sets.length }) : null,
         total > 0 ? t('Total {time}', { time: formatHoursMinutes(total) }) : null,
       ].filter(Boolean).join(' · ');
-      ctx.fillText(meta, M, y + 175);
-      y += 230;
+      let below = 175;
+      if (subtitle) {
+        ctx.fillStyle = INK;
+        ctx.font = `600 34px ${SANS}`;
+        ctx.fillText(fit(ctx, subtitle, W - 2 * M), M, y + below);
+        ctx.fillStyle = MUTED;
+        ctx.font = `400 30px ${SANS}`;
+        below += 50;
+      }
+      ctx.fillText(meta, M, y + below);
+      y += below + 55;
     } else {
       ctx.fillStyle = MUTED;
       ctx.font = `500 26px ${MONO}`;
@@ -143,25 +158,26 @@ export function generateSetlistPdf(opts: {
       c.fillStyle = MUTED;
       c.font = `500 28px ${MONO}`;
       c.fillText(String(n).padStart(2, '0'), M, y + 44);
-      const right = [s.key, s.bpm ? `${s.bpm} BPM` : null, clock(s.durationSeconds)].filter(Boolean).join('  ·  ');
+      const key = s.key && drawnKey(s.key);
+      const right = [key && s.moved ? `${key} ${semitoneLabel(s.moved)}` : key, s.bpm ? `${s.bpm} BPM` : null, clock(s.durationSeconds)].filter(Boolean).join('  ·  ');
       c.font = `400 26px ${MONO}`;
       const rightW = c.measureText(right).width;
       const textX = M + 80;
       const maxW = W - M - rightW - 40 - textX;
-      // Drawn in reading order (the PDF's text follows it): title, then key · BPM · time.
+      // Drawn in reading order (the PDF's text follows it): title, artist, then key · BPM · time.
       c.fillStyle = INK;
       c.font = `700 36px ${SANS}`;
       c.fillText(fit(c, s.title || t('Untitled'), maxW), textX, y + 44);
-      c.fillStyle = MUTED;
-      c.font = `400 26px ${MONO}`;
-      c.textAlign = 'right';
-      c.fillText(right, W - M, y + 44);
-      c.textAlign = 'left';
       if (s.artist) {
         c.fillStyle = MUTED;
         c.font = `400 26px ${SANS}`;
         c.fillText(fit(c, s.artist, maxW), textX, y + 80);
       }
+      c.fillStyle = MUTED;
+      c.font = `400 26px ${MONO}`;
+      c.textAlign = 'right';
+      c.fillText(right, W - M, y + 44);
+      c.textAlign = 'left';
       y += ROW;
       c.fillStyle = LINE;
       c.fillRect(textX, y - 6, W - M - textX, 2);

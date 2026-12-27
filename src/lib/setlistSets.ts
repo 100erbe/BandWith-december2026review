@@ -2,6 +2,7 @@
  * A saved setlist (setlist_songs rows) as the gig wizard edits it: one entry
  * per set, songs in their saved order.
  */
+import { ownKeyOf, playedKeyOf, setShift } from '@/lib/songPage/setKeys';
 import { newRowKey } from '@/lib/uuid';
 
 export interface WizardSetSong {
@@ -9,6 +10,11 @@ export interface WizardSetSong {
   title: string;
   artist: string;
   songId: string;
+  /** The key its setlist plays it in (330); none: the song's own. */
+  key?: string;
+  /** What its row says: the key it is played in and, moved, the song's own. */
+  songKey?: string;
+  ownKey?: string;
 }
 
 export interface WizardSet {
@@ -21,7 +27,8 @@ export interface SavedSetlistSong {
   song_id: string;
   set_number?: number | null;
   position?: number | null;
-  song?: { title?: string | null; artist?: string | null } | null;
+  key?: string | null;
+  song?: { title?: string | null; artist?: string | null; key?: string | null; chord_chart?: unknown } | null;
 }
 
 /** Groups the rows by set (1, 2, …) and keeps each set's saved order. */
@@ -40,12 +47,20 @@ export function setsFromSetlistSongs(rows: SavedSetlistSong[], setTitle: (n: num
       title: setTitle(n),
       songs: [...songs]
         .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-        .map((s) => ({
+        .map((s) => {
+          const own = s.song ? ownKeyOf(s.song) : null;
+          const moved = setShift(s.key, own) !== 0;
+          const played = moved ? playedKeyOf(s.key, own!) : own;
+          return {
           uid: newRowKey('song'),
           title: s.song?.title || 'Untitled',
           artist: s.song?.artist || '',
           songId: s.song_id,
-        })),
+          ...(s.key ? { key: s.key } : {}),
+          ...(played ? { songKey: played } : {}),
+          ...(moved ? { ownKey: own! } : {}),
+          };
+        }),
     }));
 }
 

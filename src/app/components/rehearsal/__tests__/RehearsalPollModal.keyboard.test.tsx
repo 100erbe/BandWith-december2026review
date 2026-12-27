@@ -35,7 +35,7 @@ describe('Poll builder and the keyboard', () => {
     render(<RehearsalPollModal isOpen onClose={() => {}} bandId="b1" adminId="a1" />);
     const bar = screen.getByRole('button', { name: /Publish poll/i }).closest('.bw-poll-cta');
     expect(bar).not.toBeNull();
-    expect(await readCss()).toMatch(/html\[data-keyboard="open"\] \.bw-poll-cta \{\s*display: none !important;/);
+    expect(await readCss()).toMatch(/html\[data-keyboard-covers\] \.bw-poll-cta \{\s*display: none !important;/);
   });
 
   it('in the Duo laptop pose the poll header holds the Display', () => {
@@ -43,13 +43,10 @@ describe('Poll builder and the keyboard', () => {
     expect(document.querySelector('.bw-fold-form > header:first-child')).not.toBeNull();
   });
 
-  it('venue suggestions open under the whole Location field, as wide as it', () => {
+  it('venue suggestions open under the whole Place row, as wide as it', () => {
     render(<RehearsalPollModal isOpen onClose={() => {}} bandId="b1" adminId="a1" />);
-    const input = screen.getByLabelText('Location / studio');
-    // The search box itself is not a positioning box: the field pill is.
-    const search = input.closest('div.w-full') as HTMLElement;
-    expect(search.className.split(' ')).toContain('static');
-    expect(search.className.split(' ')).not.toContain('relative');
-    expect((search.parentElement as HTMLElement).className.split(' ')).toContain('relative');
+    // The box the list is placed in is as wide as its row, never as the words.
+    const search = screen.getByLabelText('Place').closest('div.w-full') as HTMLElement;
+    expect(search.className.split(' ')).toContain('relative');
   });
 });

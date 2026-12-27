@@ -1,5 +1,5 @@
 import { test, expect, type App } from '../fixtures';
-import { openHub, openHubPage } from '../support/hub';
+import { hubRow, openHub, openHubPage } from '../support/hub';
 import { isWide } from '../support/flows';
 import { isLaptop } from '../support/live';
 
@@ -21,7 +21,7 @@ const scrollPane = (app: App, by: number) =>
 
 test('@smoke Repertoire: one line of numbers, the songs above the fold', async ({ app }) => {
   await openHub(app);
-  await app.page.getByRole('button', { name: new RegExp(`^${app.t('Repertoire')}:`, 'i') }).filter({ visible: true }).first().click();
+  await hubRow(app, 'Repertoire').click();
   await app.settle();
   const line = app.page.getByText(/\d+ songs · \d+ setlists/i).filter({ visible: true }).first();
   await expect(line).toBeVisible();
@@ -61,11 +61,8 @@ test('@smoke Gear: the category filters are one row that scrolls sideways', asyn
   await openHubPage(app, 'Gear & inventory');
   const group = app.page.getByRole('group', { name: app.t('Category') }).filter({ visible: true }).first();
   await expect(group).toBeVisible();
-  // In the tablet rail the chips wrap (U1.5 c): the rail is narrow and tall.
-  if (await app.page.locator('[data-bw-hub-shell="rail"]').count()) {
-    await expect(group).toHaveCSS('flex-wrap', 'wrap');
-    return;
-  }
+  // (With a mouse, which can't push the row aside: as many as fit, and More. two-columns.spec.ts.)
+  test.skip(await app.page.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches), 'a finger only');
   const tops = await group.locator('button').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))]);
   expect(tops).toHaveLength(1);
   await expect(group).toHaveCSS('overflow-x', 'auto');

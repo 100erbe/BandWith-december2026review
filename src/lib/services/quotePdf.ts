@@ -17,13 +17,13 @@ import {
 } from '@/lib/services/quoteMath';
 import { ONLINE_DEPOSITS_ENABLED } from './pricing';
 import { safePaymentUrl } from '@/lib/quoteBalance';
-import { intlLocale, loadLocale, translate, type Locale, type TranslateVars } from '@/lib/i18n';
+import { dateName, intlLocale, loadLocale, translate, type Locale, type TranslateVars } from '@/lib/i18n';
 import { buildTaggedPdf, recordCanvasText, type PdfDocInfo, type PdfTextRun } from './pdfDocument';
 import { BW_INK, BW_LIME, brandTheme, withAlpha } from '@/lib/quoteBrand';
 import { quoteTaxLabel } from '@/lib/quoteTax';
 import { formatClock } from '@/lib/clockFormat';
 import { currencySymbol } from '@/lib/currency';
-import { chosenOption, hasProductionLine, offersOptions, quoteBandSize, quoteLineupText, quoteSets } from '@/lib/quoteFacts';
+import { chosenOption, hasProductionLine, offersOptions, quoteBandSize, quoteOccasion, quoteLineupText, quoteSets } from '@/lib/quoteFacts';
 import { clientInstrument, clientInstruments, lineupName } from '@/lib/clientText';
 import { encodeQr } from '@/lib/qr';
 import { optionExtrasFloor } from '@/lib/quoteOptionFloor';
@@ -188,7 +188,7 @@ const docDay = (v?: string | null): Date | null => {
 };
 /** "Nov 30, 2026" in English (US), "30 nov 2026" in Italian… */
 const docDate = (d: Date, lang: Locale, o: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) =>
-  d.toLocaleDateString(intlLocale(lang), o);
+  dateName(d, o, lang);
 
 /** "(Includes 3 sets…)" → "Includes 3 sets…"; "( Pro Production )" → "Pro Production"; "• PA" → "PA". */
 /**
@@ -386,7 +386,7 @@ const renderQuoteSheets = (params: SingleQuotePageParams): Sheet[] => {
     });
   }
   if (quote.mealsIncluded === false && (quote.mealsFee || 0) > 0) {
-    items.push({ title: tr('CATERING / MEALS'), detail: lines({ text: tr('{count} persons', { count: musiciansCount }) }), amount: money(quote.mealsFee || 0) });
+    items.push({ title: tr('CATERING / MEALS'), detail: lines({ text: musiciansCount ? tr('{count} persons', { count: musiciansCount }) : '' }), amount: money(quote.mealsFee || 0) });
   }
 
   // ---- pages
@@ -469,7 +469,7 @@ const renderQuoteSheets = (params: SingleQuotePageParams): Sheet[] => {
   const lw = stubX - lx - 40;
   const client = (quote.clientName || '').trim();
   put(ctx!, (client ? tr('For {name}', { name: client }) : docTitle).toUpperCase(), lx, ty + 44, fnt(600, 21, MONO), tk.accent, 'left', lw);
-  const eventTitle = (quote.eventName || quote.eventTitle || tr('Event Quote')).toUpperCase();
+  const eventTitle = quoteOccasion(quote, lang).text.toUpperCase();
   const evSize = fitSize(ctx!, eventTitle, 800, 66, 34, lw);
   put(ctx!, eventTitle, lx, ty + 82, fnt(800, evSize), tk.fg, 'left', lw);
   const facts: [string, string, string?][] = [];

@@ -1,6 +1,6 @@
 /**
  * What is done with no signal and sent later, besides gigs, songs and answers: votes on rehearsal
- * dates, a gig's new expense, a gig cancelled or deleted, its stage. Each can be sent twice and
+ * dates, a gig's new expense, a gig cancelled or deleted, its stage, my version of a song to a band. Each can be sent twice and
  * counts once. What someone else changed meanwhile is never written over: it goes to "Not saved"
  * with why, to decide (keptActions.ts sends or keeps; syncQueue.ts sends what was kept).
  */
@@ -15,19 +15,29 @@ import { deleteBandEvent, EventNotDeleted } from '@/lib/services/eventDelete';
 import { getEventPrivate } from '@/lib/services/eventPrivate';
 import { deletePersonalGig } from '@/lib/services/events';
 import { changeGigStatus } from '@/lib/services/gigStatus';
-import { clearPollUnavailable, markPollUnavailable, setPollVote } from '@/lib/services/rehearsalPolls';
+import { clearPollUnavailable, markPollUnavailable, setPollVote, tellLockedInNow, tellPollNow, type KeptLockedIn, type KeptPoll } from '@/lib/services/rehearsalPolls';
 import { addGigExpense, correctSentExpense, type Transaction } from '@/lib/services/transactions';
 import { saveEventStageChecked } from '@/lib/services/eventStage';
 import { asKept, mineFields, sameSection, STAGE_FIELDS } from '@/lib/stageMerge';
 import type { StageData } from '@/lib/stagePlot';
 import type { VoteOverlay } from '@/lib/pollVoteSync';
-import type { RefusedAction } from '@/lib/liveOutbox';
+import type { GigSince, RefusedAction } from '@/lib/liveOutbox';
 import { EXPENSE_LABELS } from '@/lib/gigExpenses';
 import { shortDay } from '@/lib/pollDay';
+import { shareKeptVersion, type KeptVersion } from '@/lib/mySongs/shareVersion';
 import { beforeCutoff } from './cutoff';
+import { insideSince, type GigInside } from './gigInside';
+import type { KeptLineupNotice } from './lineupNotice';
+import { saveQueuedLineup, sendQueuedInvite } from './queuedInvite';
+import { sendQueuedRemoval } from './queuedRemoval';
+import { invitesSent } from '@/lib/eventInvites';
+import { realGigId } from './realGigIds';
 
-export const KEPT_ACTIONS = ['poll_vote', 'add_expense', 'cancel_gig', 'save_stage'] as const;
+export const KEPT_ACTIONS = ['poll_vote', 'add_expense', 'cancel_gig', 'save_stage', 'tell_locked_in', 'tell_lineup', 'tell_poll', 'share_version'] as const;
 export type KeptActionType = (typeof KEPT_ACTIONS)[number];
+/** What someone is to be told of a save already made (lockedInNotice.ts, lineupNotice.ts, pollNotice.ts): nothing to keep in "Not saved". */
+export type KeptNoticeType = 'tell_locked_in' | 'tell_lineup' | 'tell_poll';
+export const isKeptNotice = (type: string): type is KeptNoticeType => type === 'tell_locked_in' || type === 'tell_lineup' || type === 'tell_poll';
 export const isKeptAction = (type: string): type is KeptActionType => (KEPT_ACTIONS as readonly string[]).includes(type);
 
 export interface KeptPollVote { pollId: string; userId: string; title?: string; overlay: VoteOverlay }
@@ -65,6 +75,10 @@ export interface KeptDelete extends KeptGigOff {
   setlistId?: string | null;
   /** Who was on its lineup, when it was known. */
   lineup?: string[];
+  /** When it was deleted here: what somebody else added to it after that is asked about. */
+  at?: string;
+  /** Its to-dos and songs as they were here then. */
+  inside?: GigInside;
 }
 export interface KeptStage {
   eventId: string;
@@ -79,15 +93,13 @@ export interface KeptStage {
 }
 
 /** The same thing done again before it was sent: only the last one goes. */
-/** A gig made here, by the id it has once it is created: what waits on it may still have the one from before. */
-let realId = (id: string): string => id;
-export const setRealGigIds = (fn: (id: string) => string): void => { realId = fn; };
-
 export const actionKey = (type: string, payload: unknown): string | null => {
-  const p = (payload ?? {}) as { pollId?: string; eventId?: string; row?: { id?: string } };
-  if (type === 'poll_vote') return `${type}:${p.pollId}`;
+  const p = (payload ?? {}) as { pollId?: string; eventId?: string; requestId?: string; row?: { id?: string }; songId?: string; bandId?: string };
+  if (type === 'poll_vote' || type === 'tell_locked_in' || type === 'tell_poll') return `${type}:${p.pollId}`;
+  if (type === 'tell_lineup') return p.requestId ?? null;
   if (type === 'add_expense') return `${type}:${p.row?.id}`;
-  if (type === 'cancel_gig' || type === 'save_stage' || type === 'delete_event') return `${type}:${p.eventId && realId(p.eventId)}`;
+  if (type === 'share_version') return `${type}:${p.songId}:${p.bandId}`;
+  if (type === 'cancel_gig' || type === 'save_stage' || type === 'delete_event') return `${type}:${p.eventId && realGigId(p.eventId)}`;
   return null;
 };
 
@@ -130,7 +142,7 @@ let tellLate: ((ctx: never, deleted: boolean) => void) | null = null;
 export const setGigOffTeller = (fn: TellSubs | null, late: typeof tellLate = null): void => { tellSubs = fn; tellLate = late; };
 
 const WHEN_AND_WHERE = ['event_date', 'start_time', 'venue_name', 'venue_address'];
-const ROW = 'id, status, event_type, quote_id, title, event_date, date, start_time, time, end_time, load_in_time, soundcheck_time, venue_name, venue_address, venue_city, notes, indoor_outdoor, estimated_guests, performance_minutes, not_needed, dress_code';
+const ROW = 'id, status, event_type, quote_id, setlist_id, title, event_date, date, start_time, time, end_time, load_in_time, soundcheck_time, venue_name, venue_address, venue_city, notes, indoor_outdoor, estimated_guests, performance_minutes, not_needed, dress_code';
 
 /** Where the gig stands on the server; null: it can't be asked. */
 export async function gigStanding(eventId: string): Promise<'on' | 'cancelled' | 'gone' | null> {
@@ -153,7 +165,7 @@ async function gigNow(p: KeptGigOff, columns: readonly string[]): Promise<EventR
   if (opened && columns.some((c) => c in opened && !sameUnit(c, opened, row))) throw changedSince();
   return row;
 }
-const changedSince = () => Object.assign(coded(CHANGED_SINCE), { refused: true });
+const changedSince = (since?: GigSince) => Object.assign(coded(CHANGED_SINCE), { refused: true, ...(since ? { since } : {}) });
 
 const notAdmin = () => Object.assign(new Error(t('Only band admins can do this.')), { refused: true });
 /** No row: gone, or this person was taken out of its band and can't see it any more. The second was not done: never said as done. */
@@ -168,6 +180,18 @@ async function surelyGone(p: KeptGigOff): Promise<void> {
 }
 
 export const PRIVATE = ['fee', 'client_name', 'client_phone', 'client_email'];
+/** What would go with it, or be left with no gig, added by somebody else after it was deleted here: none of it changes the gig's own row. */
+const ADDED = [['event_gear_kits', 'assigned_by'], ['transactions', 'created_by'], ['contracts', 'created_by']] as const;
+async function addedSince(p: KeptDelete, row: EventRow): Promise<boolean> {
+  if (!p.at) return false;
+  if (row.setlist_id && row.setlist_id !== p.setlistId) return true;
+  const me = deviceAccount();
+  const found = await Promise.all(ADDED.map(([table, by]) => supabase.from(table).select(by).eq('event_id', p.eventId).gt('created_at', p.at!)));
+  const failed = found.find((r) => r.error);
+  if (failed) throw failed.error;
+  return found.some((r, i) => ((r.data ?? []) as unknown as Record<string, string | null>[]).some((x) => x[ADDED[i][1]] !== me));
+}
+
 /** Somebody has worked on it since it was deleted here: booked (or put back on), another fee or client, somebody added to its lineup. */
 async function workedOnSince(p: KeptDelete, row: EventRow): Promise<boolean> {
   if (!p.opened) return false;
@@ -179,6 +203,7 @@ async function workedOnSince(p: KeptDelete, row: EventRow): Promise<boolean> {
     const now = data.find((r) => r.event_id === p.eventId)?.private;
     if (now && seen.some((c) => c in now && !sameUnit(c, p.opened!, now))) return true;
   }
+  if (await addedSince(p, row)) return true;
   if (!p.lineup) return false;
   const { data, error } = await supabase.from('event_members').select('user_id').eq('event_id', p.eventId);
   if (error) throw error;
@@ -199,7 +224,11 @@ export async function replayDelete(p: KeptDelete): Promise<KeptOutcome> {
     if (p.sent && p.subs) tellLate?.(p.subs as never, true);
     return { ok: true };
   }
-  if (!p.personalOf && (await workedOnSince(p, row))) throw changedSince();
+  if (!p.personalOf && p.opened) {
+    if (await workedOnSince(p, row)) throw changedSince();
+    const since = await insideSince(p);
+    if (since) throw changedSince(since);
+  }
   if (p.personalOf) {
     const { error } = await deletePersonalGig(p.eventId, p.personalOf);
     return error ? { ok: false, error } : { ok: true };
@@ -309,13 +338,42 @@ export async function replayKeptAction(type: KeptActionType, payload: unknown): 
       return replayCancel(payload as KeptGigOff);
     case 'save_stage':
       return replayStage(payload as KeptStage);
+    case 'share_version':
+      return (await shareKeptVersion(payload as KeptVersion)) === 'sent' ? { ok: true } : { ok: false, error: coded(CHANGED_SINCE), refused: true };
+    case 'tell_locked_in': {
+      const { error } = await tellLockedInNow(payload as KeptLockedIn);
+      return error ? { ok: false, error } : { ok: true };
+    }
+    case 'tell_poll': {
+      const { error } = await tellPollNow(payload as KeptPoll);
+      return error ? { ok: false, error } : { ok: true };
+    }
+    case 'tell_lineup': {
+      const { eventId, lineup, invite, removal } = payload as KeptLineupNotice;
+      try {
+        if (lineup) await saveQueuedLineup(eventId, lineup, invite?.actorId);
+        if (invite) {
+          await sendQueuedInvite(eventId, invite);
+          // The gig's page has nobody left to tell.
+          invitesSent(eventId, invite.ids);
+        }
+        if (removal) await sendQueuedRemoval(eventId, removal);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error };
+      }
+    }
   }
 }
 
-/** As "Not saved" keeps it: what it was, for which gig, and the whole of it to send again. Votes have nothing to keep. */
+/** As "Not saved" keeps it: what it was, for which gig, and the whole of it to send again. Votes and notices have nothing to keep. */
 export function refusedAction(mutation: { id: string; type: string; payload: unknown }, titleOf: (eventId: string) => string | undefined): RefusedAction | null {
   const { type } = mutation;
   const p = mutation.payload as KeptDelete & KeptExpense;
+  if (type === 'share_version') {
+    const v = mutation.payload as KeptVersion;
+    return { kind: 'action', what: 'version', title: v.title, words: v.band, entry: mutation.id, mutation: { type, payload: mutation.payload } };
+  }
   const title = p.title?.trim() || (p.eventId ? titleOf(p.eventId) : undefined) || t('A gig or rehearsal');
   const what = type === 'delete_event' ? 'delete' : type === 'cancel_gig' ? 'cancel' : type === 'add_expense' ? 'expense' : type === 'save_stage' ? 'stage' : null;
   if (!what) return null;

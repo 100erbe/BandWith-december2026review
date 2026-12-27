@@ -59,6 +59,8 @@ const updateBand = vi.hoisted(() =>
   }),
 );
 
+const pose = vi.hoisted(() => ({ laptop: false }));
+vi.mock('@/app/components/duo/FoldSplit', async (orig) => ({ ...(await orig<typeof import('@/app/components/duo/FoldSplit')>()), useLaptopPose: () => pose.laptop }));
 vi.mock('@/lib/supabase', () => ({ supabase: {}, isDemoMode: false }));
 vi.mock('@/lib/haptics', () => ({
   haptic: { tap: vi.fn(), medium: vi.fn(), confirm: vi.fn(), delete: vi.fn(), selection: vi.fn(), success: vi.fn(), error: vi.fn() },
@@ -162,7 +164,7 @@ afterEach(cleanup);
 
 const pickBand = vi.fn();
 const OTHER = { id: 2, name: 'Velvet Static', role: 'ADMIN', initials: 'VS', members: 4, genre: '', plan: 'Free' } as Band;
-const hub = (extra: { startEditingBand?: boolean } = {}) => (
+const hub = (extra: Partial<React.ComponentProps<typeof IdentityHub>> = {}) => (
     <IdentityHub
       {...extra}
       isOpen
@@ -178,11 +180,11 @@ const hub = (extra: { startEditingBand?: boolean } = {}) => (
       onOpenBandSettings={vi.fn()}
     />
 );
-const renderHub = (extra: { startEditingBand?: boolean } = {}) => render(hub(extra));
+const renderHub = (extra: Partial<React.ComponentProps<typeof IdentityHub>> = {}) => render(hub(extra));
 
 const bandCard = () => within(screen.getByRole('region', { name: 'Current band' }));
-const openEdit = () => fireEvent.click(bandCard().getByRole('button', { name: /^edit$/i }));
-const save = () => fireEvent.click(screen.getByRole('button', { name: /save details/i }));
+const openEdit = () => fireEvent.click(bandCard().getByRole('button', { name: /^edit band details$/i }));
+const save = () => fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
 describe('Band details: the logo', () => {
   it('Remove logo then Save takes the logo off the band and off its quotes', async () => {
@@ -201,6 +203,7 @@ describe('Band details: the logo', () => {
   it('saving without touching the logo keeps it, and leaves the price list alone', async () => {
     renderHub();
     openEdit();
+    fireEvent.change(screen.getByLabelText('Band name'), { target: { value: 'Hudson Line NYC' } });
     save();
     await waitFor(() => expect(updateBand).toHaveBeenCalled());
     expect(updateBand.mock.calls[0][1]).toMatchObject({ logo_url: 'https://cdn.example.com/hudson.png' });
@@ -215,6 +218,7 @@ describe('Band details: the logo', () => {
     renderHub();
     openEdit();
     expect(screen.queryByRole('button', { name: 'Remove logo' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Band name'), { target: { value: 'Hudson Line NYC' } });
     save();
     await waitFor(() => expect(updateBand).toHaveBeenCalled());
     expect(saveBandPricing).not.toHaveBeenCalled();
@@ -261,12 +265,12 @@ describe('Band details: the prices could not be read', () => {
 describe('Band details: opened from Band settings', () => {
   it('opens with the form open, for an admin', () => {
     renderHub({ startEditingBand: true });
-    expect(screen.getByRole('button', { name: /save details/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeTruthy();
   });
 
   it('opens closed otherwise', () => {
     renderHub();
-    expect(screen.queryByRole('button', { name: /save details/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
   });
 });
 
@@ -312,7 +316,7 @@ describe('Band details: the prices, reviewed', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Band details not saved. Check your connection and try again.');
     // Nothing half-saved: the band keeps its logo when its quotes couldn't take the change.
     expect(updateBand).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /save details/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeTruthy();
 
     state.pricingSaveFails = false;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -335,13 +339,13 @@ describe('Band details: review 2 of 130', () => {
     expect(saveBandPricing.mock.calls[1][0]).toMatchObject({ band_logo_url: 'https://cdn.example.com/hudson-quotes.png' });
   });
 
-  it('Cancel forgets the edit: a place picked then cancelled is not saved with a later name change', async () => {
+  it('Back and Discard forget the edit: a place picked then left is not saved with a later name change', async () => {
     renderHub();
     openEdit();
     fireEvent.click(screen.getByRole('button', { name: 'Pick Queens' }));
     fireEvent.change(screen.getByLabelText('Band name'), { target: { value: 'Not this one' } });
-    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
-    // With changes, Cancel asks first (review): Discard forgets them.
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    // With changes, Back asks first (review): Discard forgets them.
     fireEvent.click(within(await screen.findByRole('dialog', { name: /without saving|save your changes/i })).getByRole('button', { name: 'Discard' }));
     openEdit();
     expect((screen.getByLabelText('Band name') as HTMLInputElement).value).toBe('Hudson Line');
@@ -397,13 +401,16 @@ describe('Band details: a band whose price list was never saved (review 6 of 130
   });
 });
 
-describe('the menu comes back when the hub closes (12-20 case 27)', () => {
-  it('Edit on the band, then the hub closes: the tab bar is not kept away', () => {
-    const { rerender } = renderHub();
+describe('the menu stays while the band is edited (12-20 case 27)', () => {
+  it('the page takes no bar away: on the Duo in Laptop pose Back lives in that bar', () => {
+    renderHub();
     openEdit();
-    expect(document.documentElement.hasAttribute('data-bw-form-open')).toBe(true);
-    rerender(React.cloneElement(hub(), { isOpen: false }));
     expect(document.documentElement.hasAttribute('data-bw-form-open')).toBe(false);
+  });
+  it('Laptop pose: the title holds the Display and the fields start on the Deck', () => {
+    renderHub();
+    openEdit();
+    expect(document.querySelector('form.bw-pane-detail.bw-fold-form > :first-child > header:first-child')).not.toBeNull();
   });
 });
 
@@ -455,7 +462,7 @@ describe('Band details: saved only when saved (Dec 20 feedback)', () => {
     const name = screen.getByLabelText('Band name');
     expect(name).toHaveValue('Hudson Line');
     expect(name).toBeDisabled();
-    expect(screen.queryByRole('button', { name: /save details/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
     expect(within(alert).getByRole('button', { name: 'Ask an admin' })).toBeTruthy();
   });
 
@@ -475,7 +482,7 @@ describe('Band details: saved only when saved (Dec 20 feedback)', () => {
     await waitFor(() => expect(name).toBeEnabled());
     expect(name).toHaveValue('Velvet Static');
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('button', { name: /save details/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeTruthy();
   });
 
   describe('one band never reaches the other’s form', () => {
@@ -489,6 +496,12 @@ describe('Band details: saved only when saved (Dec 20 feedback)', () => {
     const toOther = (view: ReturnType<typeof renderHub>) => {
       state.bandId = 'b2';
       view.rerender(hub());
+    };
+    /** The band's name on top opens Switch band; a band picked there asks as AuthenticatedApp does (bandSwitchAsks.wiring). */
+    const switchTo = (onSwitchBand: ReturnType<typeof vi.fn>) => {
+      fireEvent.click(screen.getByRole('button', { name: /switch band/i }));
+      expect(onSwitchBand).toHaveBeenCalledTimes(1);
+      act(() => runGuarded(() => pickBand(OTHER)));
     };
     const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 
@@ -548,6 +561,7 @@ describe('Band details: saved only when saved (Dec 20 feedback)', () => {
       await act(async () => { slow.done('https://cdn.example.com/hudson-new.png'); });
       await settle();
       expect(document.querySelector('img[src*="hudson-new"]')).toBeNull();
+      fireEvent.change(field(), { target: { value: 'Velvet Static NYC' } });
       save();
       await waitFor(() => expect(updateBand).toHaveBeenCalled());
       expect(JSON.stringify(updateBand.mock.calls)).not.toContain('hudson-new');
@@ -576,11 +590,12 @@ describe('Band details: saved only when saved (Dec 20 feedback)', () => {
       expect(field()).toHaveValue('Hudson Line Trio');
     });
 
-    it('Your bands, Save in the question: saved to the band it was typed for, then the other one opens', async () => {
-      renderHub();
+    it('Switch band, Save in the question: saved to the band it was typed for, then the other one opens', async () => {
+      const onSwitchBand = vi.fn();
+      renderHub({ onSwitchBand });
       openEdit();
       fireEvent.change(field(), { target: { value: 'Hudson Line NYC' } });
-      fireEvent.click(screen.getByRole('button', { name: /Velvet Static/ }));
+      switchTo(onSwitchBand);
       const question = await screen.findByRole('dialog');
       fireEvent.click(within(question).getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(pickBand).toHaveBeenCalledWith(OTHER));
@@ -589,11 +604,12 @@ describe('Band details: saved only when saved (Dec 20 feedback)', () => {
       expect(updateBand.mock.calls[0][1]).toMatchObject({ name: 'Hudson Line NYC' });
     });
 
-    it('another band tapped in Your bands: asks first when something is typed', async () => {
-      renderHub();
+    it('another band picked in Switch band: asks first when something is typed', async () => {
+      const onSwitchBand = vi.fn();
+      renderHub({ onSwitchBand });
       openEdit();
       fireEvent.change(field(), { target: { value: 'Hudson Line NYC' } });
-      fireEvent.click(screen.getByRole('button', { name: /Velvet Static/ }));
+      switchTo(onSwitchBand);
       expect(pickBand).not.toHaveBeenCalled();
       fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
       await waitFor(() => expect(pickBand).toHaveBeenCalledWith(OTHER));
@@ -627,7 +643,7 @@ describe('Band details: saved only when saved (Dec 20 feedback)', () => {
     expect(await screen.findByText('Another admin just changed the city.')).toBeTruthy();
     expect(screen.getByLabelText('Band bio / tagline (optional)')).toHaveValue('Four-piece from Brooklyn');
     expect((document.getElementById('hub-band-city') as HTMLInputElement).value).toBe('Queens, NY');
-    expect(screen.getByRole('button', { name: /save details/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeTruthy();
   });
 
   it('134: a picture that can’t be used says why under the logo, with Choose another', async () => {
@@ -642,12 +658,11 @@ describe('Band details: saved only when saved (Dec 20 feedback)', () => {
     expect(within(alert).getByRole('button', { name: 'Choose another' })).toBeTruthy();
   });
 
-  it('typed in the band details: closing the hub asks first; Discard closes it', async () => {
+  it('typed in the band details: another tab asks first; Discard goes there', async () => {
     const onClose = vi.fn();
     render(
       <IdentityHub
         isOpen
-        showCloseButton
         onClose={onClose}
         bands={[]}
         selectedBand={{ id: 1, name: 'Hudson Line', role: 'ADMIN', initials: 'HL', members: 5, genre: '', plan: 'Free' } as Band}
@@ -662,7 +677,8 @@ describe('Band details: saved only when saved (Dec 20 feedback)', () => {
     );
     openEdit();
     fireEvent.change(screen.getByLabelText('Band name'), { target: { value: 'Velvet Static NYC' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Close Account Hub' }));
+    // The tabs are the way out of Band: each runs through runGuarded (AuthenticatedApp).
+    act(() => runGuarded(onClose));
     const q = await screen.findByRole('dialog', { name: 'Save your changes?' });
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(within(q).getByRole('button', { name: 'Discard' }));
@@ -672,22 +688,28 @@ describe('Band details: saved only when saved (Dec 20 feedback)', () => {
 
 
 describe('Band details: leaving the hub with changes (review)', () => {
-  it('X asks; after Discard nothing is left asking: the next move goes at once', async () => {
-    render(<IdentityHub {...(hub().props as React.ComponentProps<typeof IdentityHub>)} showCloseButton />);
+  it('another tab asks; after Discard nothing is left asking: the next move goes at once', async () => {
+    render(<IdentityHub {...(hub().props as React.ComponentProps<typeof IdentityHub>)} />);
     openEdit();
     fireEvent.change(screen.getByLabelText('Band name'), { target: { value: 'Not this one' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Close Account Hub' }));
+    const left = vi.fn();
+    act(() => runGuarded(left));
+    expect(left).not.toHaveBeenCalled();
     fireEvent.click(within(await screen.findByRole('dialog', { name: /without saving|save your changes/i })).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(left).toHaveBeenCalledTimes(1));
     const go = vi.fn();
     runGuarded(go);
     expect(go).toHaveBeenCalledTimes(1);
   });
 
-  it('the Edit toggle with changes asks before closing the form', async () => {
+  it('is its own page, as Edit profile; its Back with changes asks before leaving', async () => {
     renderHub();
     openEdit();
+    const page = screen.getByRole('form', { name: 'Edit band details' });
+    expect(screen.getByRole('region', { name: 'Current band' }).contains(page)).toBe(false);
+    expect(page.classList.contains('bw-identity-detail')).toBe(true);
     fireEvent.change(screen.getByLabelText('Band name'), { target: { value: 'Not this one' } });
-    fireEvent.click(bandCard().getByRole('button', { name: /close|edit/i, expanded: true }));
+    fireEvent.click(within(page).getByRole('button', { name: 'Go back' }));
     expect(await screen.findByRole('dialog', { name: /without saving|save your changes/i })).toBeTruthy();
     expect((screen.getByLabelText('Band name') as HTMLInputElement).value).toBe('Not this one');
   });
@@ -702,5 +724,35 @@ describe('Band details: a retyped home base (re-review)', () => {
     save();
     await waitFor(() => expect(updateBand).toHaveBeenCalled());
     expect(updateBand.mock.calls[0][1]).toMatchObject({ home_base_address: 'Hoboken, NJ', home_base_latitude: null, home_base_longitude: null });
+  });
+});
+
+describe('Band details on the Duo as a laptop', () => {
+  afterEach(() => {
+    pose.laptop = false;
+  });
+
+  it('logo and color are on the upright half with the title, the fields on the Deck: none waits under the dock', () => {
+    pose.laptop = true;
+    renderHub();
+    openEdit();
+    const [display, deck] = [...screen.getByRole('form', { name: 'Edit band details' }).children] as HTMLElement[];
+    expect(within(display).getByRole('heading', { name: 'Edit band details' })).toBeTruthy();
+    expect(within(display).getByRole('button', { name: /Upload|Change/ })).toBeTruthy();
+    expect(within(display).getAllByRole('radio').length).toBeGreaterThan(1);
+    expect(within(deck).queryAllByRole('radio')).toEqual([]);
+    expect([...deck.querySelectorAll('input:not([type="file"])')].map((i) => i.id)).toEqual(['hub-band-name', 'hub-band-city', 'hub-band-bio']);
+  });
+
+  it('folded while a picture is being chosen, the picture still arrives: its input stays the same', () => {
+    renderHub();
+    openEdit();
+    const form = screen.getByRole('form', { name: 'Edit band details' });
+    const before = form.querySelector('input[type="file"]');
+    expect(within(form.children[0] as HTMLElement).queryAllByRole('radio')).toEqual([]);
+    pose.laptop = true;
+    fireEvent.change(screen.getByLabelText('Band name'), { target: { value: 'Hudson Line NYC' } });
+    expect(within(form.children[0] as HTMLElement).getAllByRole('radio').length).toBeGreaterThan(1);
+    expect(form.querySelector('input[type="file"]')).toBe(before);
   });
 });

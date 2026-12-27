@@ -5,7 +5,9 @@ const h = vi.hoisted(() => ({ runs: [] as Array<{ force?: string[]; events?: Arr
 // getPlatform too: without it the flags can't be read and stay at their default (on).
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' } }));
 vi.mock('@/lib/appResume', () => ({ onAppResume: () => () => undefined }));
+const night = vi.hoisted(() => ({ asks: 0 }));
 vi.mock('@/lib/livePackStore', () => ({
+  askTonight: async () => void night.asks++,
   runLivePackPrefetch: async (a: { force?: string[]; events?: Array<{ eventId: string; date: string; status?: string }> }) => {
     h.runs.push(a.force ? { force: a.force } : { events: a.events });
     return 0;
@@ -19,7 +21,7 @@ vi.mock('@/lib/livePackStatus', () => ({
 }));
 
 import { prefetchListFrom, useLivePackPrefetch } from '../useLivePackPrefetch';
-import { LIVE_PACK_REFRESH_EVENT } from '@/lib/livePack';
+import { isTonight, LIVE_PACK_REFRESH_EVENT } from '@/lib/livePack';
 import { readChoice } from '@/lib/livePackConsent';
 import { __resetAppFlagsForTest, __setAppFlagsForTest, isFlagOn } from '@/lib/appFlags';
 
@@ -63,6 +65,16 @@ describe('useLivePackPrefetch', () => {
     expect(prefetchListFrom([weekly], new Date(2026, 11, 15, 0, 5)).map((e) => e.date)).toEqual(['2026-12-21']);
   });
 
+  it('past midnight, a repeating rehearsal still on is tonight’s: it goes on being asked about', () => {
+    const late = { eventId: 'r-1', band_id: 'b-1', setlistId: 's-1', date: '2026-12-07', time: '22:00', endTime: '01:00', eventType: 'rehearsal', status: 'REHEARSAL', is_recurring: true, recurrence_rule: { frequency: 'weekly' } };
+    const at = (h: number, m: number) => {
+      const now = new Date(2026, 11, 15, h, m);
+      return prefetchListFrom([late], now).map((e) => [e.date, isTonight({ event_date: e.date, start_time: late.time, end_time: late.endTime }, now)]);
+    };
+    expect(at(0, 40)).toEqual([['2026-12-14', true]]);
+    expect(at(1, 5)).toEqual([['2026-12-21', false]]);
+  });
+
   it('switched off: the silent push still reaches the store (it tidies a pack already here)', () => {
     __setAppFlagsForTest({ live_pack: false });
     renderHook(() => useLivePackPrefetch([], 'u-1', ['b-1']));
@@ -98,5 +110,29 @@ describe('useLivePackPrefetch', () => {
     h.profileAuto = true;
     renderHook(() => useLivePackPrefetch([], 'u-2', null));
     await waitFor(() => expect(readChoice('u-2').auto).toBe(true));
+  });
+
+  it('in front all evening: tonight is looked at now and then, never in the background nor switched off', async () => {
+    const show = (v: string) => {
+      Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const minute = async () => {
+      night.asks = 0;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+      return night.asks;
+    };
+    try {
+      renderHook(() => useLivePackPrefetch([], 'u-1', ['b-1']));
+      expect(await minute()).toBe(4);
+      show('hidden');
+      expect(await minute()).toBe(0);
+      show('visible');
+      expect(await minute()).toBe(4);
+      act(() => __setAppFlagsForTest({ live_pack: false }));
+      expect(await minute()).toBe(0);
+    } finally {
+      Reflect.deleteProperty(document, 'visibilityState');
+    }
   });
 });

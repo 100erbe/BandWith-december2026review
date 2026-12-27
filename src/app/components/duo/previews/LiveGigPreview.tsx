@@ -1,6 +1,6 @@
 import React from 'react';
+import { MetaLine } from '@/app/components/ui/MetaLine';
 import { Calendar, MapPin, Users } from '@/app/components/icons';
-import { Tag } from '@/app/components/bw/Screen';
 import { useT } from '@/lib/i18n';
 
 /**
@@ -23,7 +23,8 @@ export interface LiveGigPreviewProps {
   timeLabel?: string | null;
   venue?: string | null;
   city?: string | null;
-  lineupCount: number;
+  /** Left out: a gig with no lineup (a personal one). */
+  lineupCount?: number;
   /** Names of the selected musicians. */
   lineupNames?: string[];
   /** Formatted total fee; omit for members or when nothing is set. */
@@ -33,6 +34,8 @@ export interface LiveGigPreviewProps {
   accentFg: string;
   /** Laptop pose Display: no label, tighter card, one-line rows, so it fits the upper half. */
   compact?: boolean;
+  /** In a card that has the label already (New gig on a tablet): only what is previewed. */
+  bare?: boolean;
 }
 
 export const LiveGigPreview: React.FC<LiveGigPreviewProps> = ({
@@ -50,6 +53,7 @@ export const LiveGigPreview: React.FC<LiveGigPreviewProps> = ({
   accent,
   accentFg,
   compact = false,
+  bare = false,
 }) => {
   const t = useT();
   // `settingLabel` is the raw setting value; translate it for display only.
@@ -57,38 +61,37 @@ export const LiveGigPreview: React.FC<LiveGigPreviewProps> = ({
     settingLabel === 'indoor' ? t('indoor') : settingLabel === 'outdoor' ? t('outdoor') : settingLabel;
   const place = [venue?.trim(), city?.trim()].filter(Boolean).join(', ');
   return (
-    <div className={compact ? 'flex flex-col px-4 pb-3' : 'flex flex-col gap-3 px-4 pt-4 pb-6'} aria-live="polite">
-      {!compact && <p className="bw-label-sm text-muted-foreground">{t('Live preview')}</p>}
+    <div className={bare ? 'flex flex-col gap-3' : compact ? 'flex flex-col px-4 pb-3' : 'flex flex-col gap-3 px-4 pt-4 pb-6'} aria-live="polite">
+      {!compact && !bare && <p className="bw-label-sm text-muted-foreground">{t('Live preview')}</p>}
       <section
         className={compact ? 'rounded-[20px] p-4 flex flex-col gap-1.5' : 'rounded-[24px] p-5 flex flex-col gap-3'}
         style={{ backgroundColor: accent, color: accentFg }}
         aria-label={t('{kind} preview', { kind: kindLabel })}
       >
-        <div className="flex items-center gap-2 flex-wrap">
-          <Tag variant="solid">{kindLabel}</Tag>
-          {typeLabel && <span className="bw-label-xs">{typeLabel}</span>}
-          {setting && <span className="bw-label-xs opacity-85">{setting}</span>}
-        </div>
-        <h2 className={compact ? 'bw-h1 line-clamp-2 [overflow-wrap:anywhere]' : 'bw-display-lg [overflow-wrap:anywhere]'}>{title}</h2>
+        <MetaLine className="bw-label-xs" text={[kindLabel, typeLabel !== kindLabel ? typeLabel : null, setting].filter(Boolean).join(' · ')} />
+        <h2 className={compact ? 'bw-h1 line-clamp-2 [overflow-wrap:anywhere]' : bare ? 'bw-display [overflow-wrap:anywhere]' : 'bw-display-lg [overflow-wrap:anywhere]'}>{title}</h2>
 
         <div className="flex items-start gap-2">
           <Calendar className="w-4 h-4 shrink-0 mt-[3px]" />
           <span className="bw-body-md">
             {dateLabel || t('Date TBD')}
-            {timeLabel ? ` · ${timeLabel}` : ''}
+            {/* The hours whole, on a line of their own: "9:30" and "PM" came apart. */}
+            {timeLabel && (compact ? <> · <span className="whitespace-nowrap">{timeLabel}</span></> : <span className="block whitespace-nowrap">{timeLabel}</span>)}
           </span>
         </div>
         <div className="flex items-start gap-2 min-w-0">
           <MapPin className="w-4 h-4 shrink-0 mt-[3px]" />
           <span className={compact ? 'bw-body-md truncate' : 'bw-body-md [overflow-wrap:anywhere]'}>{place || t('Venue TBD')}</span>
         </div>
-        <div className="flex items-start gap-2 min-w-0">
-          <Users className="w-4 h-4 shrink-0 mt-[3px]" />
-          <span className={compact ? 'bw-body-md truncate' : 'bw-body-md [overflow-wrap:anywhere]'}>
-            {lineupCount === 1 ? t('{count} musician', { count: lineupCount }) : t('{count} musicians', { count: lineupCount })}
-            {lineupNames.length > 0 && <span className="opacity-85"> · {lineupNames.join(', ')}</span>}
-          </span>
-        </div>
+        {lineupCount !== undefined && (
+          <div className="flex items-start gap-2 min-w-0">
+            <Users className="w-4 h-4 shrink-0 mt-[3px]" />
+            <span className={compact ? 'bw-body-md truncate' : 'bw-body-md [overflow-wrap:anywhere]'}>
+              {lineupCount === 1 ? t('{count} musician', { count: lineupCount }) : t('{count} musicians', { count: lineupCount })}
+              {lineupNames.length > 0 && <span className="opacity-85"> · {lineupNames.join(', ')}</span>}
+            </span>
+          </div>
+        )}
 
         {fee && (
           <div

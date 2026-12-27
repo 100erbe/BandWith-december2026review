@@ -10,18 +10,19 @@ import { describe, expect, it as test } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { existsSync, readFileSync, readdirSync } from 'fs';
 import path from 'path';
-import { PAGES, englishPage } from '../tools/pages';
+import { PAGES, SITE_ROOT, englishPage } from '../tools/pages';
 import { finalizePage, pagePath } from '../tools/i18n';
 import { LANGS, SITE_ORIGIN, pathIn, type Lang } from '../src/i18n/langs';
-import { INDEXED, NOT_FOUND, FAQ_SCHEMA, OFFER_AVAILABILITY, SAME_AS, APP_SAME_AS, PLANS_START, GUIDES_PUBLISHED, PUBLISHED, SITEMAPS, robotsTxt, seoFiles, sitemapXml, llmsTxt, llmsFullTxt, hostingConfig, AI_CRAWLERS } from '../tools/seo';
+import { HUBS, ROUND_PUBLISHED, V2_PUBLISHED, pageDate, pageSources, INDEXED, NOT_FOUND, FAQ_SCHEMA, OFFER_AVAILABILITY, SAME_AS, APP_SAME_AS, PLANS_START, GUIDES_PUBLISHED, PUBLISHED, SITEMAPS, robotsTxt, seoFiles, sitemapXml, llmsTxt, llmsFullTxt, hostingConfig, AI_CRAWLERS } from '../tools/seo';
 import { ANSWERS, DEFINITION, HOME_ANSWERS } from '../src/content/answers';
 import { FIGURES, PLAN_ANSWERS } from '../src/content/pricing';
 import { CHANNELS } from '../src/content/features';
-import { academyArticle, ACADEMY_GUIDE, PLAY_URL } from '../src/content/site';
+import { academyArticle, ACADEMY_GUIDE, APP_URL, PLAY_URL } from '../src/content/site';
 import { BY_ID } from '../../academy/content';
 import { SAME } from '../src/i18n/same';
-import { operatingSystems } from '../src/content/store';
-import { STORE_SWITCHES_GUESS } from '../../src/lib/storeBanner';
+import { cardWords } from '../tools/card-words.mjs';
+import { IOS_LIVE, operatingSystems } from '../src/content/store';
+import { APP_STORE_URL, STORE_SWITCHES_GUESS } from '../../src/lib/storeBanner';
 
 const SITE = path.resolve(__dirname, '..');
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
@@ -96,6 +97,22 @@ describe('sitemap.xml', () => {
     }
   });
 
+  test('a page carries the day it last changed: its own sources, never the menu; not before it went online; the schema says the same day', () => {
+    const real = new JSDOM(sitemapXml(), { contentType: 'text/xml' }).window.document;
+    for (const rel of INDEXED) {
+      const src = pageSources(rel);
+      expect(src.length, rel).toBeGreaterThan(rel === 'get/index.html' ? 0 : 1);
+      for (const f of src) expect(existsSync(path.join(SITE_ROOT, f)), f).toBe(true);
+      expect(src.join()).not.toMatch(/partials|i18n/);
+      const day = pageDate(rel), shown = [...real.getElementsByTagName('url')].filter((u) => LANGS.some((l) => loc(u) === `${SITE_ORIGIN}${pathIn(pagePath(rel), l)}`)).map((u) => u.getElementsByTagName('lastmod')[0].textContent);
+      expect(shown, rel).toEqual([day, day, day]);
+      expect(day >= (PUBLISHED[rel] ?? ''), rel).toBe(true);
+      // Written after the last time the site went online: it comes out with 2.0, and says so.
+      expect(day > ROUND_PUBLISHED && day < V2_PUBLISHED, `${rel} ${day}`).toBe(false);
+      for (const b of BUILT.filter((x) => x.rel === rel)) for (const a of ofType(graph(b.doc), 'Article')) expect(a.dateModified, b.url).toBe(day);
+    }
+  });
+
   test('leaves the 404 page out', () => {
     expect(xml).not.toContain('404');
     expect(INDEXED).not.toContain(NOT_FOUND);
@@ -130,13 +147,13 @@ describe('titles and descriptions for search results', () => {
 
   test('the home: "Band with a plan" as its headline, "Run the band. Play the show." as its share title, neither as its <title>', () => {
     const home = indexed.find((b) => b.url === `${SITE_ORIGIN}/`)!;
-    expect(title(home)).toBe('BandWith – Band Management App for Gigs, Rehearsals & Setlists');
+    expect(title(home)).toBe('BandWith – Band Manager App for Gigs, Rehearsals & Setlists');
     expect(home.doc.querySelector('h1')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Band with a plan');
     expect(home.doc.querySelector('meta[property="og:title"]')!.getAttribute('content')).toBe('BandWith · Run the band. Play the show.');
     const it = indexed.find((b) => b.url === `${SITE_ORIGIN}/it/`)!;
     const es = indexed.find((b) => b.url === `${SITE_ORIGIN}/es/`)!;
-    expect(title(it)).toBe('BandWith – L’app per gestire concerti, prove e scalette');
-    expect(title(es)).toBe('BandWith – App para organizar conciertos, ensayos y repertorios');
+    expect(title(it)).toBe('BandWith – Gestione band: concerti, prove e scalette');
+    expect(title(es)).toBe('BandWith – Gestión de bandas: conciertos, ensayos y setlists');
   });
 
   test('Rehearsals: titled and headed for people looking for a rehearsal schedule', () => {
@@ -148,6 +165,8 @@ describe('titles and descriptions for search results', () => {
     expect(h1('/es/features/rehearsals-polls/')).toBe('Encuentra el día perfecto para ensayar con la banda.');
   });
 });
+
+const CARD_WORDS: Record<string, string> = JSON.parse(readFileSync(path.join(SITE, 'tools/og-cards.json'), 'utf8'));
 
 describe('every built page', () => {
   for (const b of BUILT) {
@@ -169,6 +188,9 @@ describe('every built page', () => {
         const img = b.doc.querySelector('meta[property="og:image"]')?.getAttribute('content') ?? '';
         expect(img.startsWith(`${SITE_ORIGIN}/og/`), img).toBe(true);
         expect(existsSync(path.join(SITE, 'public', img.slice(SITE_ORIGIN.length))), img).toBe(true);
+        // The card says what the page says today (12-27: the feature pages' cards still read "The app" beside the arrow).
+        // Red? pnpm build:site && node site/tools/og-cards.mjs <page>
+        if (!/^g\//.test(b.rel)) expect(CARD_WORDS[path.basename(img).replace(/\.jpg.*$/, '')], img).toBe(cardWords(b.doc));
         expect(b.doc.querySelectorAll('meta[property="og:image"]')).toHaveLength(1);
         expect(b.doc.querySelector('meta[property="og:image:width"]')?.getAttribute('content')).toBe('1200');
         expect(b.doc.querySelector('meta[property="og:image:height"]')?.getAttribute('content')).toBe('630');
@@ -213,7 +235,7 @@ describe('every built page', () => {
 
       test('Guide links are the Academy’s static pages in this language, to articles that exist', () => {
         const hrefs = [...b.doc.querySelectorAll('a[href*="app.bandwith.fun/academy"]')].map((a) => a.getAttribute('href')!);
-        expect(hrefs.length).toBeGreaterThanOrEqual(2); // the menu (the same list on every screen) and the footer at least
+        expect(hrefs.length).toBeGreaterThanOrEqual(1); // the footer's (12-26: off the menu)
         const re = new RegExp(`^https://app\\.bandwith\\.fun/academy/${b.lang}/(?:a/([a-z0-9-]+)/)?$`);
         for (const h of hrefs) {
           const m = re.exec(h);
@@ -235,7 +257,6 @@ describe('every built page', () => {
       expect(offers.price).toBe('0');
       expect(app.aggregateRating).toBeUndefined();
       expect(app.review).toBeUndefined();
-      expect((app.featureList as string[]).length).toBe(CHANNELS.length);
     }
   });
 
@@ -266,7 +287,8 @@ describe('every built page', () => {
       expect(SAME_AS.map((u) => new URL(u).hostname.replace('www.', ''))).toEqual(['instagram.com', 'facebook.com', 'x.com', 'tiktok.com']);
       for (const u of SAME_AS) expect(u.toLowerCase(), u).toContain('bandwith');
       expect(ofType(graph(b.doc), 'Organization')[0].sameAs).toEqual(SAME_AS);
-      expect(APP_SAME_AS).toEqual([PLAY_URL]);
+      expect(APP_SAME_AS).toEqual([APP_STORE_URL, PLAY_URL]);
+      expect(app.downloadUrl).toEqual([APP_STORE_URL, PLAY_URL, APP_URL]);
       expect(app.sameAs).toEqual(APP_SAME_AS);
     }
   });
@@ -288,8 +310,8 @@ describe('every built page', () => {
   });
 
   test('the pages that answer a search say who wrote them and when; the comparison lists the apps of its table', () => {
-    const guides = BUILT.filter((x) => /^(band-management-app|compare|guides|stage-plot-maker|setlist-maker|templates)\//.test(x.rel));
-    expect(guides).toHaveLength(13 * LANGS.length);
+    const guides = BUILT.filter((x) => !HUBS.includes(x.rel) && /^(band-management-app|compare|guides|stage-plot-maker|setlist-maker|templates|sheet-music-app|whats-new)\//.test(x.rel));
+    expect(guides).toHaveLength(16 * LANGS.length);
     for (const b of guides) {
       const g = graph(b.doc);
       const [art] = ofType(g, 'Article') as Node[];
@@ -300,7 +322,7 @@ describe('every built page', () => {
       expect(ofType(g, 'WebPage')[0].mainEntity).toEqual({ '@id': art['@id'] });
       expect(art.datePublished).toBe(PUBLISHED[b.rel] ?? GUIDES_PUBLISHED);
       expect(String(art.dateModified)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(String(art.dateModified) >= GUIDES_PUBLISHED, `${art.dateModified}`).toBe(true);
+      expect(String(art.dateModified) >= String(art.datePublished), `${b.url}: ${art.dateModified}`).toBe(true);
       const lists = ofType(g, 'ItemList') as (Node & { itemListElement: { name: string; url: string }[] })[];
       if (b.rel !== 'compare/index.html') { expect(lists).toHaveLength(0); continue; }
       const names = [...b.doc.querySelectorAll('#table tbody tr th')].map((th) => th.querySelector('a')!.textContent!.trim());
@@ -312,14 +334,33 @@ describe('every built page', () => {
     for (const b of BUILT.filter((x) => !guides.includes(x))) expect(ofType(graph(b.doc), 'Article'), b.url).toHaveLength(0);
   });
 
-  test('the Get page: no waitlist or counter; the Apple door says "on its way" until the store switch turns it to the App Store', () => {
+  test('Free tools and Guides: a list of the pages they lead to, in their order, each a page of the site in that language', () => {
+    const hubs = BUILT.filter((x) => HUBS.includes(x.rel));
+    expect(hubs).toHaveLength(2 * LANGS.length);
+    for (const b of hubs) {
+      const g = graph(b.doc), [list] = ofType(g, 'ItemList') as (Node & { itemListElement: { name: string; url: string }[] })[];
+      expect(ofType(g, 'CollectionPage')[0].mainEntity).toEqual({ '@id': list['@id'] });
+      const shown = [...b.doc.querySelectorAll('[data-hub] a')];
+      expect(list.itemListElement.map((x) => x.name)).toEqual(shown.map((a) => a.querySelector('b')!.textContent));
+      for (const x of list.itemListElement) expect(BUILT.map((y) => y.url), x.url).toContain(x.url.replace(/#.*/, ''));
+    }
+  });
+
+  test('nothing in the schema that the pages no longer show: no film anywhere, and the app\'s pictures are the ones on the home', () => {
+    for (const b of BUILT) {
+      expect(JSON.stringify(graph(b.doc)), b.url).not.toMatch(/VideoObject|youtu|\.mp4/);
+      const home = BUILT.find((x) => x.rel === 'index.html' && x.lang === b.lang)!;
+      const shown = [...home.doc.querySelectorAll('img')].map((i) => SITE_ORIGIN + i.getAttribute('src'));
+      for (const app of ofType(graph(b.doc), 'SoftwareApplication') as (Node & { screenshot?: string[] })[]) for (const s of app.screenshot ?? []) expect(shown, `${b.url} ${s}`).toContain(s);
+    }
+  });
+
+  test('the Get page: no waitlist or counter; the Apple door opens the App Store', () => {
     for (const b of BUILT.filter((x) => x.rel === 'get/index.html')) {
       expect(b.doc.querySelector('#waitlist, #why, [data-cap-block], form'), b.url).toBeNull();
-      const ios = (k: string) => b.doc.querySelector(`#ios [data-ios="${k}"]`);
-      expect(ios('soon')?.hasAttribute('hidden'), b.url).toBe(false);
-      expect(ios('live')?.hasAttribute('hidden'), b.url).toBe(true);
-      expect(ios('live')?.querySelector('a')?.getAttribute('href')).toBe('https://apps.apple.com/app/id6833975020');
-      expect(ios('soon')?.querySelector('a')?.getAttribute('href')).toBe('https://app.bandwith.fun/?start=signup&src=site-get-ios');
+      const links = [...b.doc.querySelectorAll('#ios a[href]')].filter((a) => !a.closest('[hidden]')).map((a) => a.getAttribute('href'));
+      expect(links, b.url).toEqual(['https://apps.apple.com/app/id6833975020']);
+      expect(b.doc.querySelector('#ios [hidden]'), b.url).toBeNull();
       // The doors themselves are always there.
       expect(b.doc.querySelector('[data-doors]')?.closest('[hidden]')).toBeNull();
     }
@@ -404,6 +445,22 @@ describe('llms.txt', () => {
     expect(txt).toContain(`${SITE_ORIGIN}/it/`);
     expect(txt).toContain(`${SITE_ORIGIN}/es/`);
   });
+  test('says near the top where to get the app: both stores and the web app, in the short file and in the full one', () => {
+    for (const t of [txt, llmsFullTxt([])]) {
+      const top = t.split('\n').slice(0, 6).join('\n');
+      for (const url of [APP_STORE_URL, PLAY_URL]) expect(top).toContain(`(${url})`);
+      expect(top).toContain(APP_URL);
+    }
+  });
+  test('what is not in the app yet comes last, under a heading that says so', () => {
+    const [before, after] = txt.split("## What's next (not in the app yet)");
+    for (const p of ['/community/', '/agencies/']) {
+      expect(before).not.toContain(`(${SITE_ORIGIN}${p})`);
+      expect(after).toContain(`(${SITE_ORIGIN}${p})`);
+    }
+    expect(after).not.toContain('## ');
+    for (const p of ['/free-tools/', '/guides/', '/app/']) expect(before).toContain(`(${SITE_ORIGIN}${p})`);
+  });
   test('the full text holds every page title and every answer', () => {
     const full = llmsFullTxt(INDEXED.map((rel) => ({ rel, html: finalizePage(englishPage(rel), rel, 'en') })));
     // The h1 as a heading (its lines may be joined by a space in the text).
@@ -411,9 +468,9 @@ describe('llms.txt', () => {
     for (const b of BUILT.filter((x) => x.lang === 'en')) {
       expect(squeezed, b.rel).toContain(`#${b.doc.querySelector('h1')!.textContent!.replace(/\s+/g, '')}`);
     }
-    for (const { q, a } of [...HOME_ANSWERS, ...Object.values(ANSWERS).flat()]) {
+    for (const { q, a, aLive } of [...HOME_ANSWERS, ...Object.values(ANSWERS).flat()]) {
       expect(full, q).toContain(q);
-      expect(full, q).toContain(a);
+      expect(full, q).toContain((IOS_LIVE && aLive) || a);
     }
     expect(full).toContain(DEFINITION);
     expect(full).not.toMatch(/undefined|\[object Object\]|<[a-z]/);
@@ -423,10 +480,10 @@ describe('llms.txt', () => {
     expect(full).not.toMatch(/Tonight’s show is full|Sold out tonight|Every open spot is taken|Your spot is kept|kept for band invites are taken too|Your door is still open/);
     expect(full).not.toMatch(/click needs the internet|isn’t sent over Bluetooth|Ask the lineup now|Open the gig once while online/);
     // The Get page itself is still there, with its doors and its questions.
-    expect(full).toContain('Pick the door that fits your phone.');
+    expect(full).toContain('BandWith is free on iPhone, iPad, Android phones and tablets');
     expect(full).toContain('### How do updates arrive?');
-    expect(full).toContain('BandWith is on its way to the App Store.');
-    expect(full).not.toContain('Install BandWith from the App Store, then sign up in the app.');
+    expect(full).toContain('install BandWith from the App Store, then sign up in the app.');
+    expect(full).not.toMatch(/on its way to the App Store|Start in Safari|Apple soon/);
     // What the release added.
     for (const words of ['Moving highlight', 'taps Play', 'next 7 days', 'with My part', 'Possible gig – keep the date free', 'Send crash reports', 'Delete this date']) {
       expect(full, words).toContain(words);
@@ -439,7 +496,7 @@ describe('llms.txt', () => {
   });
   test('a numbered step keeps its words whole', () => {
     const rel = 'pricing/index.html';
-    expect(llmsFullTxt([{ rel, html: finalizePage(englishPage(rel), rel, 'en') }])).toContain('- **At the launch**: 3 months of Pro, free, until March 31, 2027.');
+    expect(llmsFullTxt([{ rel, html: finalizePage(englishPage(rel), rel, 'en') }])).toContain('- **From January 1, 2027**: 3 months of Pro, free, until March 31, 2027.');
   }, 60_000);
   test('no plan prices or payment providers', () => {
     expect(txt + llmsFullTxt([])).not.toMatch(/Paddle|Stripe|Maestro|€\s?\d/);

@@ -179,6 +179,11 @@ Everything comes from `tools/seo.ts` at build time, so it can't drift from the p
   cache for `/assets`).
 - **Share cards**: `public/og/<page>-<lang>.jpg`, committed. After changing a
   title or a hero screen: `pnpm build:site && node site/tools/og-cards.mjs`.
+  The tool also writes the words each card shows (`tools/og-cards.json`): the
+  tests fail when a page's first screen says something else than its card.
+- Every picture for a release, in one go: `site/tools/retake-all.sh <commit> --academy new:<branch on GitHub>`
+  (Academy, site, the pieces cut from them, share cards, checks). It stops at the first thing broken and says how to
+  go on. When a screen was redrawn, `site/tools/aim.mjs` names the pieces to aim again in `src/content/regions.json`.
 - **404**: `404.html`, noindex, no language copies, never in the sitemap.
 - `test/seo.test.ts` checks all of it on the built pages.
 - **On a live or preview URL**: `node scripts/site-seo-check.mjs [base]`
@@ -192,7 +197,9 @@ Everything comes from `tools/seo.ts` at build time, so it can't drift from the p
 
 `scripts/deploy-site.sh` builds a clean checkout and deploys `site/dist` to
 the Vercel project `bandwith-site`: a preview by default, `--prod` for
-https://bandwith.fun (manual release only).
+https://bandwith.fun (manual release only). Before `V2.day` (`src/content/release.ts`)
+it refuses both, so the 2.0 pages can't go online ahead of
+the app; `--before-v2` goes past that on purpose.
 
 ## Beta capacity and forms
 
@@ -225,9 +232,9 @@ https://bandwith.fun (manual release only).
   `capacity.ts` shows the ones the state needs. While the beta is open they
   are out of the page for readers, crawlers and `llms-full.txt` (which also
   skips them by name, `SKIP` in `tools/seo.ts`).
-- The Get page orders its doors for the device: the device's own beta first
-  (TestFlight on iPhone and iPad, Google Play on Android, the web app on a
-  computer), with its install guide in the door, then the web app, then the
+- The Get page orders its doors for the device: the device's own first
+  (the App Store on iPhone and iPad, Google Play on Android, the web app on a
+  computer), then the web app, then the
   other. `src/core/device.ts`, run inline right after the doors
   (`<!--@door-order-->`), before the first paint; the same script marks the
   guess in the device picker, shows the web door's words for a phone

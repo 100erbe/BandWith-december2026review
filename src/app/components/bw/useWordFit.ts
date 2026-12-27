@@ -1,5 +1,9 @@
 import React from 'react';
 import { onFontsChanged } from '@/lib/fontsChanged';
+import { watchSize } from '@/lib/watchSize';
+import { tryStyles } from '@/lib/tryStyles';
+import { useLargeText } from '@/lib/textScale';
+import { ownSizeFirst } from '@/lib/wholeWords';
 
 /** Smaller sizes (px) a screen title steps down to, after its class size. */
 export const WORD_FIT_STEPS = {
@@ -8,6 +12,10 @@ export const WORD_FIT_STEPS = {
   h1: [26, 22],
   /** Hub shell title (36 px `bw-display`). */
   hub: [30, 26, 22],
+  /** A sheet's or a form's title (32 px `bw-h1`). */
+  sheet: [28, 25, 22, 19, 17],
+  /** A page's title beside its Back (24 px `bw-h2`). */
+  bar: [21, 18, 16],
 } as const;
 
 /**
@@ -36,8 +44,14 @@ function textOverflows(el: HTMLElement): boolean {
  * word runs out of the box — `undefined` while the class size fits, so the
  * stylesheet keeps the say (Duo and fold sizes). If no step fits, the last
  * one is returned and the word wraps as before; nothing is hidden.
+ * `as`: the custom property that holds the size, for words whose rule divides it by the phone's enlargement
+ * (BigDate): what is measured is then what is seen, at any text size.
  */
-export function useWordFit(ref: React.RefObject<HTMLElement | null>, steps: readonly number[] | undefined) {
+export function useWordFit(ref: React.RefObject<HTMLElement | null>, asked: readonly number[] | undefined, as?: `--${string}`) {
+  // With the phone's larger text lib/wholeWords.ts finds the size, step by step of a quarter of a px: these steps took a
+  // title under its size at the normal text (44 to 27). With `as` they are the sizes as seen.
+  const large = useLargeText();
+  const steps = large && !as ? undefined : asked;
   const [size, setSize] = React.useState<number | undefined>(undefined);
   const key = steps?.join(',') ?? '';
 
@@ -56,42 +70,39 @@ export function useWordFit(ref: React.RefObject<HTMLElement | null>, steps: read
       if (width === 0 || (!force && width === lastWidth && text === lastText)) return;
       lastWidth = width;
       lastText = text;
-      const saved = { fontSize: el.style.fontSize, overflowWrap: el.style.overflowWrap, wordBreak: el.style.wordBreak };
-      // A word too wide for the line now runs out of the box (scrollWidth)
-      // instead of wrapping inside itself.
-      el.style.overflowWrap = 'normal';
-      el.style.wordBreak = 'normal';
       let chosen: number | undefined = steps[steps.length - 1];
-      for (const step of [undefined, ...steps]) {
-        el.style.fontSize = step === undefined ? '' : `${step}px`;
-        if (!textOverflows(el)) {
-          chosen = step;
-          break;
+      ownSizeFirst(el);
+      tryStyles(el, () => {
+        // A word too wide for the line now runs out of the box (scrollWidth)
+        // instead of wrapping inside itself.
+        el.style.overflowWrap = 'normal';
+        el.style.wordBreak = 'normal';
+        // First the class size; with `as`, the first of the steps.
+        for (const step of as ? steps : [undefined, ...steps]) {
+          if (as) el.style.setProperty(as, `${step}px`);
+          else el.style.fontSize = step === undefined ? '' : `${step}px`;
+          if (!textOverflows(el)) {
+            chosen = step;
+            break;
+          }
         }
-      }
-      Object.assign(el.style, saved);
+      });
       setSize(chosen);
     };
 
-    fit(true);
-    // Test doubles of ResizeObserver are not always constructable.
-    let ro: ResizeObserver | undefined;
-    try {
-      ro = new ResizeObserver(() => fit());
-      ro.observe(el);
-    } catch {
-      /* no layout to follow */
-    }
+    // No transition while it takes its size (index.css).
+    el.setAttribute('data-word-fit', '');
+    const stop = watchSize(el, () => fit());
     // A title that changes in place (band renamed, language switched).
     const mo = new MutationObserver(() => fit());
     mo.observe(el, { childList: true, characterData: true, subtree: true });
     const stopFonts = onFontsChanged(() => fit(true));
     return () => {
       stopFonts();
-      ro?.disconnect();
+      stop();
       mo.disconnect();
     };
-  }, [ref, key]);
+  }, [ref, key, as]);
 
   return size;
 }

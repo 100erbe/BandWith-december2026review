@@ -11,11 +11,12 @@
  * Admins only: the balance comes from quote_links (RLS, 099).
  */
 import { getLocale, intlLocale, loadLocale, translate, type Locale } from '@/lib/i18n';
+import { dayIn } from '@/lib/dayName';
 import { currencySymbol } from '@/lib/currency';
 import { formatMoneyExact, roundCents } from '@/lib/services/quoteMath';
 import { invoiceNumber, readClientInvoice, type InvoiceKind } from '@/lib/invoice';
 import type { ClientBalance, ClientInvoice } from '@/quote/types';
-import { helveticaFontObject, textWidth, toWinAnsi, wrapText } from './contracts';
+import { helveticaFontObject, pdfString, textOp, textWidth, toWinAnsi, wrapText } from './contracts';
 
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
@@ -34,6 +35,8 @@ export interface InvoicePdfInput {
   venue?: string | null;
   /** Receipt: when the band recorded the money (ISO or YYYY-MM-DD). */
   paidOn?: string | null;
+  /** Receipt: the total, what came in and the rest, as the gig has them now (receiptMoney); none: the balance, paid. */
+  money?: { total: number; paid: number; due: number | null } | null;
   lang?: Locale;
   /** Generation date (tests pass a fixed one). */
   now?: Date;
@@ -41,7 +44,6 @@ export interface InvoicePdfInput {
   bandWith?: boolean;
 }
 
-const pdfString = (winAnsi: string) => `(${winAnsi.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')})`;
 const n = (v: number) => (Math.round(v * 100) / 100).toString();
 /** WinAnsi, with the thin and non-breaking spaces some locales put in numbers as plain ones, and the typographic minus as a hyphen. */
 const w = (s: string) => toWinAnsi(s.replace(/[   ]/g, ' ').replace(/−/g, '-'));
@@ -55,7 +57,7 @@ export const buildInvoicePdfBytes = (input: InvoicePdfInput): Uint8Array => {
   const date = (v?: string | null) => {
     if (!v) return '';
     const [y, m, d] = v.slice(0, 10).split('-').map(Number);
-    return new Date(y, (m || 1) - 1, d || 1).toLocaleDateString(tag, { day: 'numeric', month: 'short', year: 'numeric' });
+    return dayIn(tag, new Date(y, (m || 1) - 1, d || 1), { day: 'numeric', month: 'short', year: 'numeric' });
   };
   const b = input.balance;
   const receipt = input.kind === 'receipt';
@@ -63,13 +65,13 @@ export const buildInvoicePdfBytes = (input: InvoicePdfInput): Uint8Array => {
   const number = invoiceNumber(input.kind, inv, lang);
   const sym = currencySymbol(b.currency);
   const money = (v: number) => formatMoneyExact(v, sym, tag);
-  const total = roundCents(Math.max(0, Number(b.total) || 0));
-  const due = roundCents(Math.max(0, Number(b.amount) || 0));
+  const sentTotal = roundCents(Math.max(0, Number(b.total) || 0));
+  const { total, paid, due } = receipt ? input.money ?? { total: sentTotal, paid: sentTotal, due: 0 } : { total: sentTotal, paid: 0, due: roundCents(Math.max(0, Number(b.amount) || 0)) };
 
   const ops: string[] = [];
   let y = PAGE_H - MARGIN;
   const textAt = (s: string, x: number, at: number, size: number, bold = false, gray = 0) => {
-    if (s) ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${gray} g ${n(x)} ${n(at)} Td ${pdfString(s)} Tj ET`);
+    if (s) ops.push(textOp(s, x, at, size, bold, gray));
   };
   const text = (s: string, x: number, size: number, bold = false, gray = 0) => textAt(s, x, y, size, bold, gray);
   const right = (s: string, size: number, bold = false, gray = 0) => text(s, PAGE_W - MARGIN - textWidth(s, size, bold), size, bold, gray);
@@ -86,8 +88,12 @@ export const buildInvoicePdfBytes = (input: InvoicePdfInput): Uint8Array => {
   // Header: band + what this paper is.
   const kind = w(receipt ? tr('RECEIPT') : tr('INVOICE'));
   const kindW = textWidth(kind, 10, true);
-  text(fit(w((input.bandName || '').toUpperCase()), 10, CONTENT_W - kindW - 16, true), MARGIN, 10, true, 0.35);
   text(kind, PAGE_W - MARGIN - kindW, 10, true, 0.35);
+  // Who asks for the money, who pays it and for what: whole, on more lines when long.
+  wrapText(w((input.bandName || '').toUpperCase()), 10, CONTENT_W - kindW - 16, true).forEach((line, i) => {
+    if (i) y -= 13;
+    text(line, MARGIN, 10, true, 0.35);
+  });
   y -= 36;
   const title = number
     ? receipt ? tr('Receipt {number}', { number }) : tr('Invoice {number}', { number })
@@ -121,8 +127,10 @@ export const buildInvoicePdfBytes = (input: InvoicePdfInput): Uint8Array => {
   const payer = inv.payer;
   for (const [line, bold] of [[payer?.name, true], [payer?.company, false], [payer?.email, false]] as [string | undefined, boolean][]) {
     if (!line) continue;
-    text(fit(w(line), 10.5, HALF - 16, bold), MARGIN, 10.5, bold, bold ? 0 : 0.3);
-    y -= 14;
+    for (const part of wrapText(w(line), 10.5, HALF - 16, bold)) {
+      text(part, MARGIN, 10.5, bold, bold ? 0 : 0.3);
+      y -= 14;
+    }
   }
   const leftEnd = y;
   y = top;
@@ -130,8 +138,10 @@ export const buildInvoicePdfBytes = (input: InvoicePdfInput): Uint8Array => {
   y -= 16;
   for (const [line, bold] of [[input.eventTitle, true], [date(input.eventDate), false], [input.venue, false]] as [string | null | undefined, boolean][]) {
     if (!line) continue;
-    text(fit(w(line), 10.5, HALF, bold), MARGIN + HALF, 10.5, bold, bold ? 0 : 0.3);
-    y -= 14;
+    for (const part of wrapText(w(line), 10.5, HALF, bold)) {
+      text(part, MARGIN + HALF, 10.5, bold, bold ? 0 : 0.3);
+      y -= 14;
+    }
   }
   y = Math.min(y, leftEnd) - 14;
   rule();
@@ -145,17 +155,19 @@ export const buildInvoicePdfBytes = (input: InvoicePdfInput): Uint8Array => {
   };
   row(tr('Agreed total'), money(total));
   if (receipt) {
-    row(tr('Paid'), `-${money(total)}`);
+    row(tr('Paid'), `-${money(paid)}`);
   } else {
     for (const r of Array.isArray(b.received) ? b.received : []) {
       const amount = roundCents(Math.max(0, Number(r?.amount) || 0));
       if (amount > 0) row(String(r?.label ?? ''), `-${money(amount)}`);
     }
   }
-  y -= 2;
-  rule(0.6);
-  y -= 22;
-  row(tr('Balance due'), money(receipt ? 0 : due), true, 14);
+  if (due !== null) {
+    y -= 2;
+    rule(0.6);
+    y -= 22;
+    row(tr('Balance due'), money(due), true, 14);
+  }
   y -= 10;
 
   // How to pay (the invoice only): the ways the band picked.
@@ -169,8 +181,12 @@ export const buildInvoicePdfBytes = (input: InvoicePdfInput): Uint8Array => {
       const pair = (label: string, value: string) => {
         if (!room(14)) return;
         text(fit(w(label), 9.5, 150, false), MARGIN, 9.5, false, 0.35);
-        text(fit(w(value), 9.5, CONTENT_W - 160, true), MARGIN + 160, 9.5, true);
-        y -= 15;
+        // To be copied as it is: an account's name or a link cut short pays nobody.
+        for (const [i, line] of wrapText(w(value), 9.5, CONTENT_W - 160, true).entries()) {
+          if (i && !room(14)) break;
+          text(line, MARGIN + 160, 9.5, true);
+          y -= 15;
+        }
       };
       for (const r of bank) pair(r.label, r.value);
       if (bank.length && b.reference) pair(tr('Reference'), b.reference);
@@ -214,7 +230,7 @@ export const buildInvoicePdfBytes = (input: InvoicePdfInput): Uint8Array => {
   }
 
   // Footer.
-  const generated = now.toLocaleDateString(tag, { day: 'numeric', month: 'short', year: 'numeric' });
+  const generated = dayIn(tag, now, { day: 'numeric', month: 'short', year: 'numeric' });
   const left = w(input.bandWith === false ? tr('Generated on {date}', { date: generated }) : tr('Generated with BandWith · {date}', { date: generated }));
   ops.push(`BT /F1 8 Tf 0.5 g ${n(MARGIN)} ${n(MARGIN - 20)} Td ${pdfString(left)} Tj ET`);
 

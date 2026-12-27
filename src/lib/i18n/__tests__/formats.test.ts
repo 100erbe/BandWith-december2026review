@@ -6,6 +6,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { setLocalePref, intlLocale, dateName, localDecimal, clockTime } from '../index';
 import { money, moneyShort } from '../../currency';
 import { formatQuoteMoney } from '../../services/quoteMath';
+import { formatDisplayDate } from '@/app/components/ui/DatePicker';
 import { formatContractDate } from '../../services/contracts';
 
 const MAR_20 = new Date(2027, 2, 20); // a Saturday
@@ -37,6 +38,15 @@ describe('other languages', () => {
     expect(dateName(MAR_20, { weekday: 'short' })).toBe('Sa');
     setLocalePref('it');
     expect(dateName(MAR_20, { month: 'short' })).toBe('mar');
+  });
+
+  it.each(['de', 'es', 'fr', 'it', 'pt'] as const)('a day in a field and in a document ends without a dot: %s', (lang) => {
+    setLocalePref(lang);
+    for (let m = 1; m <= 12; m++) {
+      const day = `${new Date().getFullYear()}-${String(m).padStart(2, '0')}-05`;
+      expect(formatDisplayDate(day, true)).not.toMatch(/\.$/);
+      expect(formatDisplayDate(day, true)).toBe(dateName(new Date(`${day}T12:00:00`), { weekday: 'short', month: 'short', day: 'numeric' }));
+    }
   });
 
   it('use their own separators for amounts', () => {
@@ -84,5 +94,25 @@ describe('example names in placeholders', () => {
       expect(d['e.g. Miller / Red Bull'], l).toBeTruthy();
       if (l !== 'it') expect(d['e.g. Miller / Red Bull'], l).not.toContain('Rossi');
     }
+  });
+});
+
+/** The same six are in 341's check for the server (supabase/checks/341_notice_next_night.sql). */
+describe('one way to write a day, in the app, the bell and the push', () => {
+  const SEP_1 = new Date(2026, 8, 1);
+  const DAY = { weekday: 'short', month: 'short', day: 'numeric' } as const;
+  it.each([
+    ['en', 'Tue, Sep 1'], ['it', 'mar 1 set'], ['es', 'mar, 1 sept'], ['fr', 'mar. 1 sept'], ['de', 'Di., 1. Sept'], ['pt', 'ter., 1 de set'],
+  ] as const)('%s: %s', (lang, said) => {
+    setLocalePref(lang);
+    expect(dateName(SEP_1, DAY)).toBe(said);
+    // To someone else, in their language.
+    setLocalePref('en');
+    expect(dateName(SEP_1, DAY, lang)).toBe(said);
+  });
+
+  it('keeps the dot that isn\'t an abbreviation\'s: "Di., 1."', () => {
+    setLocalePref('de');
+    expect(dateName(SEP_1, { weekday: 'short', day: 'numeric' })).toBe('Di., 1.');
   });
 });

@@ -7,9 +7,10 @@ import { render, cleanup, screen, fireEvent, waitFor, act } from '@testing-libra
 // must keep B (name, songs, save target), never show A's songs under B.
 // Made-up band and setlists (New York).
 
-vi.mock('@/lib/BandContext', () => ({
-  useBand: () => ({ selectedBand: { id: 'band-1', name: 'Hudson Line' }, isAdmin: true }),
-}));
+vi.mock('@/lib/BandContext', () => {
+  const useBand = () => ({ selectedBand: { id: 'band-1', name: 'Hudson Line' }, isAdmin: true });
+  return { useBand, useOptionalBand: useBand };
+});
 vi.mock('@/lib/supabase', () => ({ supabase: {}, isDemoMode: false }));
 vi.mock('@/lib/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' } }) }));
 vi.mock('@/lib/haptics', () => ({
@@ -34,7 +35,7 @@ vi.mock('@/lib/services/songs', () => ({
   getSongs: vi.fn(async () => ({ data: songs, error: null })),
   getSetlists: vi.fn(async () => ({
     data: [
-      { id: 'sl-a', band_id: 'band-1', name: 'Rooftop Session', song_count: 1 },
+      { id: 'sl-a', band_id: 'band-1', name: 'Rooftop Session', song_count: 1, total_duration_seconds: 200, rows: [{ id: 'row-sl-a', setlist_id: 'sl-a', song_id: 'song-a', position: 1, set_number: 1 }] },
       { id: 'sl-b', band_id: 'band-1', name: 'Brooklyn Wedding', song_count: 1 },
     ],
     error: null,
@@ -52,6 +53,7 @@ globalThis.ResizeObserver = class {
 } as unknown as typeof ResizeObserver;
 
 import { SetlistManagerView } from '../SetlistManagerView';
+import { SONG_SAVED } from '@/lib/songEdit';
 import { setOfflineQueueUser } from '@/lib/offline/syncQueue';
 // The signed-in account, as the app sets it (saves look at its offline queue first, 317).
 setOfflineQueueUser('me');
@@ -64,7 +66,7 @@ afterEach(() => {
 describe('SetlistManagerView: a slow load never lands on another setlist', () => {
   it('A answered after B: the editor shows B and Save writes B', async () => {
     render(<SetlistManagerView onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^setlists/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /^setlists/i }));
     fireEvent.click(await screen.findByText('Rooftop Session'));
     fireEvent.click(await screen.findByText('Brooklyn Wedding'));
     await waitFor(() => expect(pending.size).toBe(2));
@@ -77,9 +79,25 @@ describe('SetlistManagerView: a slow load never lands on another setlist', () =>
     expect(name.value).toBe('Brooklyn Wedding');
     expect(screen.queryByRole('button', { name: /remove empire state of mind/i })).toBeNull();
 
+    // Save is on once something changed.
+    fireEvent.change(name, { target: { value: 'Brooklyn Wedding (late)' } });
     fireEvent.click(screen.getByRole('button', { name: /save setlist/i }));
     await waitFor(() => expect(svc.replaceSetlistSongs).toHaveBeenCalled());
-    expect(svc.replaceSetlistSongs).toHaveBeenCalledWith('sl-b', [{ id: 'row-sl-b', song_id: 'song-b', set_number: 1 }], expect.objectContaining({ name: 'Brooklyn Wedding' }));
+    expect(svc.replaceSetlistSongs).toHaveBeenCalledWith('sl-b', [{ id: 'row-sl-b', song_id: 'song-b', set_number: 1 }], expect.objectContaining({ name: 'Brooklyn Wedding (late)' }));
+
+    // Its page can't be read: it still has the name just given.
+    await waitFor(() => expect(pending.get('sl-b')?.length).toBe(2));
+    await act(async () => answer('sl-b', 1, { data: null, error: { message: 'offline' } } as never));
+    expect(await screen.findByRole('heading', { name: 'Brooklyn Wedding (late)' })).toBeInTheDocument();
+  });
+
+  it('a song’s length changed since: the list says the setlist as it lasts now', async () => {
+    render(<SetlistManagerView onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('tab', { name: /^setlists/i }));
+    const row = (await screen.findByText('Rooftop Session')).closest('button')!;
+    expect(row).toHaveTextContent('1 song · 3 min');
+    act(() => void window.dispatchEvent(new CustomEvent(SONG_SAVED, { detail: { id: 'song-a', patch: { duration_seconds: 600 } } })));
+    await waitFor(() => expect(row).toHaveTextContent('1 song · 10 min'));
   });
 
   // Round 2 (Codex B5): A, then B, then A again. The first A answer arrives
@@ -87,7 +105,7 @@ describe('SetlistManagerView: a slow load never lands on another setlist', () =>
   it('A, B, A again: the first A answer, arriving last, never replaces the edits', async () => {
     svc.replaceSetlistSongs.mockClear();
     render(<SetlistManagerView onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^setlists/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /^setlists/i }));
     fireEvent.click(await screen.findByText('Rooftop Session'));
     fireEvent.click(await screen.findByText('Brooklyn Wedding'));
     fireEvent.click((await screen.findAllByText('Rooftop Session'))[0]);

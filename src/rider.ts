@@ -6,11 +6,15 @@
 // does not.
 
 import { asStageData, channelLabel, channelNumbers, mixBadge, mixBadgeSide, type PlotItem, type StageData, type StagePlot } from './lib/stagePlot';
+import { placePlotText, type PlotMarkBox, type PlotTextPlaces, type Rect } from './lib/plotText';
 import { stageSizeIn, unitsFromLocale, type StageUnits } from './lib/stageUnits';
 import { detailOf, inputListCsv } from './lib/inputDetails';
 import { contactLine, monitorsLine, powerLine, powerText, riserText, scheduleCells, versionLabel, type ShowTimes } from './lib/showSchedule';
+import { dayIn } from './lib/dayName';
 import { RIDER_STRINGS, fill, pickRiderLang, type RiderStrings } from './rider/strings';
+import './styles/geist-mono.css';
 import { iconNode } from './app/components/icons/glyphs';
+import { pageLargeText } from './lib/pageLargeText';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
@@ -31,6 +35,8 @@ interface View {
   /** The band's stage units (migration 209); absent on a database before it. */
   stage_units?: string | null;
   stage: Record<string, unknown> | null;
+  /** 344: the band cancelled the gig; absent on a database before it. */
+  called_off?: boolean;
 }
 
 /** The venue's answer to the rider (migration 210, plan R8). */
@@ -135,7 +141,7 @@ const longDate = (v?: string | null) => {
   return new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(y, m - 1, d));
 };
 
-// Local development only: /rider.html?t=demo&state=ok|changes|changed|closed shows the page without a database.
+// Local development only: /rider.html?t=demo&state=ok|changes|changed|closed|called_off shows the page without a database.
 const demo = import.meta.env.DEV && token === 'demo';
 
 async function rpc<T>(fn: string, body: Record<string, unknown>): Promise<T> {
@@ -156,7 +162,7 @@ async function rpc<T>(fn: string, body: Record<string, unknown>): Promise<T> {
 }
 
 function simpleCard(kicker: string, title: string, body: string) {
-  return h('section', { class: 'card lime' }, h('div', { class: 'kicker' }, kicker), h('h2', { style: 'margin-top:12px' }, title), body ? h('p', {}, body) : null);
+  return h('section', { class: 'card ink' }, h('div', { class: 'kicker' }, kicker), title ? h('h1', {}, title) : null, body ? h('p', {}, body) : null);
 }
 
 function headerCard(v: View, st: StageData) {
@@ -181,7 +187,7 @@ function headerCard(v: View, st: StageData) {
           h('div', { class: 'mute' }, [info?.contactRole, info?.contactPhone].filter(Boolean).join(' · ')),
         ),
         info?.contactPhone
-          ? h('a', { class: 'call', href: telHref(info.contactPhone), 'aria-label': fill(S.call, { name: who }) }, iconNode('phone', { className: 'arrow', size: 18 }), fill(S.call, { name: '' }).trim() || null)
+          ? h('a', { class: 'call', href: telHref(info.contactPhone), 'aria-label': fill(S.call, { name: who }) }, iconNode('phone'), fill(S.call, { name: '' }).trim() || null)
           : null,
       )
     : null;
@@ -196,9 +202,82 @@ function headerCard(v: View, st: StageData) {
   );
 }
 
+/** Puts the words of each plot on the page where there is room (again: another width, another font, paper). */
+let plots: ((paperWidth?: number) => void)[] = [];
+// Paper is wider than the phone it is printed from: the letter's width, less its margins and the card's own room.
+window.addEventListener('beforeprint', () => plots.forEach((place) => place(670)));
+window.addEventListener('afterprint', () => plots.forEach((place) => place()));
+
+const RULER = '0000000000';
+/** As in the app's plot: a channel or a mix takes a free corner of its mark; the names of a kind that don't all fit are read under it. */
+function placeWords(box: HTMLElement, under: HTMLElement, marks: Map<HTMLElement, { it: PlotItem; badge?: HTMLElement | null; caption?: HTMLElement | null; name: string }>, ratio: number) {
+  const capRuler = h('span', { class: 'cap ruler', 'aria-hidden': 'true' }, RULER);
+  const badgeRuler = h('span', { class: 'chs ruler', 'aria-hidden': 'true' }, RULER);
+  box.append(capRuler, badgeRuler);
+  const place = (paperWidth?: number) => {
+    const stage = paperWidth ? { width: paperWidth, height: paperWidth / ratio } : { width: box.clientWidth, height: box.clientHeight };
+    if (!stage.width || !capRuler.offsetWidth) return;
+    const at = new Map<HTMLElement, Rect>();
+    const drawn: PlotMarkBox[] = [];
+    for (const [el, m] of marks) {
+      let rect: Rect;
+      if (m.it.kind === 'riser') {
+        const share = (v: string) => parseFloat(v) / 100;
+        rect = { left: share(el.style.left) * stage.width, top: share(el.style.top) * stage.height, width: share(el.style.width) * stage.width, height: share(el.style.height) * stage.height };
+      } else {
+        // On paper the circles are the wide page's.
+        const [width, height] = paperWidth && m.it.kind === 'player' ? [40, 40] : [el.offsetWidth, el.offsetHeight];
+        rect = { left: m.it.x * stage.width - width / 2, top: m.it.y * stage.height - height / 2, width, height };
+      }
+      at.set(el, rect);
+      drawn.push({
+        id: m.it.id,
+        kind: m.it.kind,
+        box: rect,
+        badge: m.badge?.textContent || undefined,
+        side: m.it.kind === 'wedge' || m.it.kind === 'iem' ? mixBadgeSide(m.it) : undefined,
+        caption: m.caption?.textContent || undefined,
+      });
+    }
+    const words: PlotTextPlaces = placePlotText(
+      drawn,
+      stage,
+      { width: capRuler.offsetWidth / RULER.length, height: capRuler.offsetHeight },
+      // Its own padding and border are counted apart.
+      { width: (badgeRuler.offsetWidth - 10) / RULER.length, height: badgeRuler.offsetHeight - 2 },
+    );
+    const left: string[] = [];
+    for (const [el, m] of marks) {
+      const from = at.get(el)!;
+      const edge = parseFloat(getComputedStyle(el).borderLeftWidth) || 0;
+      const put = (word: HTMLElement | null | undefined, r: Rect | null | undefined) => {
+        if (!word) return;
+        word.hidden = r === null;
+        if (r) word.style.cssText = `left:${r.left - from.left - edge}px;top:${r.top - from.top - edge}px;right:auto;bottom:auto;margin:0;transform:none`;
+      };
+      const away = words.badges[m.it.id] === null;
+      put(m.badge, words.badges[m.it.id]);
+      put(m.caption, words.captions[m.it.id]);
+      const unread = words.captions[m.it.id] === null;
+      if (unread || away) left.push([m.name, unread && m.caption?.textContent, away && m.badge?.textContent].filter(Boolean).join(' '));
+    }
+    box.classList.add('placed');
+    under.hidden = !left.length;
+    under.replaceChildren(...[...new Set(left)].map((x) => h('span', {}, x)));
+  };
+  plots.push(place);
+  if (typeof ResizeObserver === 'undefined') {
+    requestAnimationFrame(() => place());
+    return;
+  }
+  const watch = new ResizeObserver(() => place());
+  watch.observe(box);
+  watch.observe(capRuler);
+}
+
 function plotEl(plot: StagePlot, st: StageData) {
   const ratio = plot.widthM && plot.depthM ? Math.min(2.1, Math.max(1.3, plot.widthM / plot.depthM)) : 1.6;
-  const box = h('div', { class: 'stage', role: 'img', 'aria-label': `${S.stagePlot}: ${plot.name}`, style: `aspect-ratio:${ratio}` });
+  const box = h('div', { class: 'stage', 'data-drawn': '', role: 'img', 'aria-label': `${S.stagePlot}: ${plot.name}`, style: `aspect-ratio:${ratio}` });
   const chs = (it: PlotItem) => {
     const n = channelNumbers(it.id, st.inputs);
     return n ? h('span', { class: 'chs' }, n) : null;
@@ -211,43 +290,40 @@ function plotEl(plot: StagePlot, st: StageData) {
   };
   // Risers first: they sit under the musicians on them (plan R5, as in the app and the PDF).
   const items = [...plot.items].sort((a, b) => Number(b.kind === 'riser') - Number(a.kind === 'riser'));
+  const marks: Parameters<typeof placeWords>[2] = new Map();
+  /** A mark with its number and its words, each kept to be given a place. */
+  const mark = (it: PlotItem, name: string, attrs: Record<string, string>, inside: Child, badge: HTMLElement | null, words = '') => {
+    const caption = words ? h('span', { class: 'cap' }, words) : null;
+    const el = h('div', { ...attrs, style: `left:${it.x * 100}%;top:${it.y * 100}%` }, inside, badge, caption);
+    marks.set(el, { it, name, badge, caption });
+    return el;
+  };
   for (const it of items) {
-    const pos = `left:${it.x * 100}%;top:${it.y * 100}%`;
     if (it.kind === 'riser') {
       // To scale when both sizes are known, never past the stage's edges.
       const w = plot.widthM && it.widthM ? Math.min(1, it.widthM / plot.widthM) : 0.3;
       const d = plot.depthM && it.depthM ? Math.min(1, it.depthM / plot.depthM) : 0.3;
       const left = Math.min(1 - w, Math.max(0, it.x - w / 2));
       const top = Math.min(1 - d, Math.max(0, it.y - d / 2));
-      box.append(
-        h(
-          'div',
-          { class: 'riser', style: `left:${left * 100}%;top:${top * 100}%;width:${w * 100}%;height:${d * 100}%` },
-          h('span', {}, riserText(it, units, tr)),
-        ),
-      );
+      const caption = h('span', {}, riserText(it, units, tr));
+      const el = h('div', { class: 'riser', style: `left:${left * 100}%;top:${top * 100}%;width:${w * 100}%;height:${d * 100}%` }, caption);
+      marks.set(el, { it, name: '', caption });
+      box.append(el);
     } else if (it.kind === 'player') {
-      box.append(
-        h('div', { class: 'mark', style: pos }, h('div', { class: `p${it.lead ? ' lead' : ''}` }, it.code ?? ''), chs(it), it.label ? h('span', { class: 'cap' }, it.label) : null),
-      );
+      box.append(mark(it, it.code ?? '', { class: 'mark' }, h('div', { class: `p${it.lead ? ' lead' : ''}` }, it.code ?? ''), chs(it), it.label));
     } else if (it.kind === 'power') {
-      box.append(h('div', { class: 'mark pw', style: pos, title: S.powerDrop }, icon(BOLT, 11, '#fff'), h('span', { class: 'cap' }, powerText(it))));
+      box.append(mark(it, S.powerDrop, { class: 'mark pw', title: S.powerDrop }, icon(BOLT, 11, '#fff'), null, powerText(it)));
     } else if (it.kind === 'stand') {
-      box.append(h('div', { class: 'mark stand', style: pos, title: S.micStand }, icon(STAND, 16, 'none'), it.label ? h('span', { class: 'cap' }, it.label) : null));
+      box.append(mark(it, S.micStand, { class: 'mark stand', title: S.micStand }, icon(STAND, 16, 'none'), null, it.label));
     } else if (it.kind === 'iem') {
-      box.append(h('div', { class: 'mark iem', style: pos, title: S.iemPack }, 'IEM', mix(it), it.label ? h('span', { class: 'cap' }, it.label) : null));
+      box.append(mark(it, 'IEM', { class: 'mark iem', title: S.iemPack }, 'IEM', mix(it), it.label));
     } else {
-      box.append(
-        h(
-          'div',
-          { class: `mark ${it.kind === 'wedge' ? 'w' : it.kind === 'speaker' ? 'sp' : 'di'}`, style: pos, 'aria-hidden': it.kind === 'di' ? 'false' : 'true' },
-          it.kind === 'di' ? 'DI' : '',
-          it.kind === 'di' ? chs(it) : null,
-          it.kind === 'wedge' ? mix(it) : null,
-        ),
-      );
+      const di = it.kind === 'di';
+      box.append(mark(it, di ? 'DI' : '', { class: `mark ${it.kind === 'wedge' ? 'w' : it.kind === 'speaker' ? 'sp' : 'di'}`, 'aria-hidden': di ? 'false' : 'true' }, di ? 'DI' : '', di ? chs(it) : it.kind === 'wedge' ? mix(it) : null));
     }
   }
+  const under = h('p', { class: 'under', hidden: '' });
+  placeWords(box, under, marks, ratio);
   // The reader's convention: feet for a US venue, meters elsewhere.
   const size = stageSizeIn(plot, units);
   const monitors = monitorsLine(plot.items, tr);
@@ -266,11 +342,13 @@ function plotEl(plot: StagePlot, st: StageData) {
       h('span', {}, [S.audience, size ? fill(S.stage, { size }) : ''].filter(Boolean).join(' · ')),
       h('abbr', { title: S.stageLeft }, S.sl),
     ),
+    under,
     summary.length ? h('dl', { class: 'sum' }, ...summary.flatMap(([k, x]) => [h('dt', {}, k), h('dd', {}, x)])) : null,
   );
 }
 
 function stageCards(st: StageData): HTMLElement[] {
+  plots = [];
   const out: HTMLElement[] = [];
   if (st.plots.length) {
     out.push(h('section', { class: 'card' }, h('h2', {}, S.stagePlot), ...st.plots.map((p) => plotEl(p, st))));
@@ -334,7 +412,7 @@ function stageCards(st: StageData): HTMLElement[] {
     const list = (title: string, items: string[], ink: boolean) =>
       h('section', { class: `card${ink ? ' ink' : ''}` }, h('div', { class: 'kicker mute' }, title), h('ul', { class: 'check' }, ...items.map((x) => h('li', {}, x))));
     out.push(
-      h('div', { class: 'head', style: 'padding:12px 8px 0' }, h('h2', {}, S.whoBrings), st.venueAgreed ? h('span', { class: 'tag' }, S.venueAgreed) : null),
+      h('div', { class: 'head', style: 'padding:12px 8px 0' }, h('h2', {}, S.whoBrings), st.venueAgreed ? h('span', { class: 'said-so' }, iconNode('check'), S.venueAgreed) : null),
       h('div', { class: 'cols' }, list(S.bandBrings, st.bandBrings, true), list(S.venueProvides, st.venueProvides, false)),
     );
   }
@@ -346,7 +424,10 @@ const readsAs = (v: View) => JSON.stringify([v.version, v.notes, v.stage && { ..
 /** A name or role as the database stores it. */
 const oneLine = (s: string) => s.replace(/\s+/g, ' ');
 
-const shortDay = (iso: string) => new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(new Date(iso));
+const shortDay = (iso: string) => dayIn(lang, new Date(iso), { day: 'numeric', month: 'short' });
+
+/** While the page asks the venue, its answer is the main action and the PDF an outlined one; then the PDF is. */
+let oneMain = () => {};
 
 /**
  * The venue's answer (plan R8): "Looks good" / "Needs changes" with a name, a
@@ -355,10 +436,12 @@ const shortDay = (iso: string) => new Intl.DateTimeFormat(lang, { day: 'numeric'
  */
 function answerCard(v: View): HTMLElement | null {
   const state = answerState;
-  if (!state || (!state.open && !state.answer)) return null;
+  // Called off (344): nothing to answer any more; an answer given stays.
+  const open = !!state?.open && !v.called_off;
+  if (!state || (!open && !state.answer)) return null;
   const card = h('section', {});
   const given = state.answer;
-  let editing = !given || (!!kept && state.open);
+  let editing = !given || (!!kept && open);
   let choice: Answer['answer'] | null = kept?.choice ?? null;
   let busy = false;
   /** The last send got no reply: it may have landed, and the rider may have moved on. */
@@ -371,16 +454,17 @@ function answerCard(v: View): HTMLElement | null {
     if (given && !editing) {
       card.className = 'card answer noprint';
       card.append(
-        h('div', { class: 'head' }, h('div', { class: 'kicker mute' }, S.answerKicker), h('span', { class: `tag${given.answer === 'ok' ? '' : ' warn'}` }, given.answer === 'ok' ? S.looksGood : S.needsChanges)),
+        h('div', { class: 'kicker mute' }, S.answerKicker),
+        h('div', { class: 'said-so' }, iconNode(given.answer === 'ok' ? 'check' : 'pencil'), given.answer === 'ok' ? S.looksGood : S.needsChanges),
         h('p', { class: 'who' }, fill(S.answeredBy, { name: given.name, role: given.role, date: shortDay(given.at) })),
         ...[given.note ? h('p', { class: 'pre quote' }, given.note) : null, h('p', { class: 'mute small' }, fill(S.sentToBand, { band: v.band_name }))].filter((x) => !!x),
       );
-      if (state.open && !preview) {
+      if (open && !preview) {
         card.append(
           h(
             'div',
             { class: 'stack' },
-            h('button', { class: 'btn light', type: 'button', onclick: () => { editing = true; draw(); } }, S.changeAnswer, iconNode('arrowRight', { className: 'arrow' })),
+            h('button', { class: 'btn light', type: 'button', onclick: () => { editing = true; redraw(); } }, iconNode('pencil', { size: 20 }), S.changeAnswer),
             h('p', { class: 'note' }, S.changeUntil),
           ),
         );
@@ -388,25 +472,26 @@ function answerCard(v: View): HTMLElement | null {
       return;
     }
 
-    card.className = 'card lime answer noprint';
+    card.className = 'card answer noprint';
     const pick = (a: Answer['answer'], label: string) =>
       h(
         'button',
         {
-          class: `btn${(choice ?? 'ok') === a ? '' : ' light'}`,
+          // Two answers to choose from: the first is the way on until one is picked, then the picked one is black and Send is lime.
+          class: `btn ${choice ? (choice === a ? '' : 'light') : a === 'ok' && !preview ? 'lime' : 'light'}`,
           type: 'button',
           'aria-pressed': String(choice === a),
           ...(preview ? { disabled: '' } : {}),
           // Not while an answer is being sent: what was pressed is what goes.
-          onclick: () => { if (!busy) { choice = a; draw(); } },
+          onclick: () => { if (!busy) { choice = a; redraw(); } },
         },
+        iconNode(a === 'ok' ? 'check' : 'pencil', { size: 20 }),
         label,
-        iconNode(a === 'ok' ? 'check' : 'pencil', { className: 'arrow' }),
       );
     const changed = staleNotice ? staleNotice : state.answered_version ? fill(S.riderChanged, { version: String(state.answered_version) }) : '';
     card.append(
       h('div', { class: 'kicker' }, S.answerKicker),
-      h('h2', { style: 'margin-top:12px' }, S.answerTitle),
+      h('h2', {}, S.answerTitle),
       h('p', {}, fill(S.answerLead, { band: v.band_name })),
       changed ? h('p', { class: 'small' }, changed) : '',
       h('div', { class: 'stack' }, pick('ok', S.looksGood), pick('changes', S.needsChanges)),
@@ -414,7 +499,7 @@ function answerCard(v: View): HTMLElement | null {
     );
     if (!choice) return;
 
-    const alert = h('p', { class: 'small', role: 'alert' });
+    const alert = h('p', { class: 'err', role: 'alert' });
     const input = (key: 'name' | 'role', label: string, extra: Record<string, string>) => {
       const el = h('input', { class: 'text', type: 'text', maxlength: '80', value: draft[key], ...extra });
       el.addEventListener('input', () => { draft[key] = el.value; });
@@ -423,7 +508,7 @@ function answerCard(v: View): HTMLElement | null {
     const note = h('textarea', { maxlength: '1000', rows: '3' });
     note.value = draft.note;
     note.addEventListener('input', () => { draft.note = note.value; });
-    const send = h('button', { class: 'btn', type: 'submit', ...(busy ? { disabled: '' } : {}) }, busy ? S.sending : S.send, iconNode('arrowRight', { className: 'arrow' }));
+    const send = h('button', { class: 'btn lime', type: 'submit', ...(busy ? { disabled: '' } : {}) }, iconNode('send', { size: 20 }), busy ? S.sending : S.send);
     const submit = async (e: Event) => {
       e.preventDefault();
       if (busy || !choice) return;
@@ -503,10 +588,14 @@ function answerCard(v: View): HTMLElement | null {
           'div',
           { class: 'stack' },
           send,
-          h('button', { class: 'btn light', type: 'button', onclick: () => { if (!busy) { choice = null; editing = !given; draw(); } } }, S.cancel, iconNode('x', { className: 'arrow' })),
+          h('button', { class: 'btn light', type: 'button', onclick: () => { if (!busy) { choice = null; editing = !given; redraw(); } } }, iconNode('x', { size: 20 }), S.cancel),
         ),
       ),
     );
+  };
+  const redraw = () => {
+    draw();
+    oneMain();
   };
   draw();
   return card;
@@ -517,7 +606,7 @@ function render(v: View | null, offline = false) {
   if (offline) {
     const card = simpleCard('BandWith', S.offlineTitle, S.offlineBody);
     card.append(
-      h('div', { class: 'stack' }, h('button', { class: 'btn light', type: 'button', onclick: () => void load() }, S.retry, iconNode('rotateCw', { className: 'arrow' }))),
+      h('div', { class: 'stack' }, h('button', { class: 'btn lime', type: 'button', onclick: () => void load() }, iconNode('rotateCw', { size: 20 }), S.retry)),
     );
     app.append(card);
     return;
@@ -528,6 +617,9 @@ function render(v: View | null, offline = false) {
   }
   if (v.stage_units === 'metric' || v.stage_units === 'imperial') units = v.stage_units;
   const st = asStageData(v.stage as any);
+  if (v.called_off) {
+    app.append(h('section', { class: 'card', role: 'status', 'data-testid': 'called-off' }, h('h2', {}, S.offTitle), h('p', {}, fill(S.offBody, { band: v.band_name }))));
+  }
   app.append(headerCard(v, st));
   const cards = stageCards(st);
   if (cards.length) app.append(...cards);
@@ -536,18 +628,23 @@ function render(v: View | null, offline = false) {
   const answer = answerCard(v);
   if (answer) app.append(answer);
   const status = h('p', { class: 'note', role: 'status' });
-  const button = (label: string, onclick: () => void, lime = false) =>
-    h('button', { class: `btn ${lime ? 'lime' : 'light'}`, type: 'button', onclick }, label, iconNode('arrowDown', { className: 'arrow' }));
+  const button = (label: string, onclick: () => void) =>
+    h('button', { class: 'btn light', type: 'button', onclick }, iconNode('download', { size: 20 }), label);
+  const pdf = button(S.downloadPdf, () => void downloadPdf(v, st, status));
   app.append(
     h(
       'div',
       { class: 'stack noprint' },
-      button(S.downloadPdf, () => void downloadPdf(v, st, status), true),
+      pdf,
       st.inputs.length ? button(S.downloadCsv, () => downloadCsv(v, st)) : null,
       button(S.print, () => window.print()),
       status,
     ),
   );
+  oneMain = () => {
+    pdf.className = `btn ${app.querySelector('.answer .btn.lime') ? 'light' : 'lime'}`;
+  };
+  oneMain();
 }
 
 const fileBase = (v: View) => (v.event_title || v.title).trim().replace(/[^\w\- ]+/g, '').replace(/\s+/g, '_').slice(0, 60) || 'Rider';
@@ -609,7 +706,7 @@ async function load() {
     render(null);
     return;
   }
-  app.replaceChildren(simpleCard('BandWith', S.loading, ''));
+  app.replaceChildren(simpleCard('BandWith', '', S.loading));
   let view: View | null = null;
   let offline = false;
   // The venue's answer comes on its own call: a database before migration 210 just shows no answer card.
@@ -632,4 +729,5 @@ async function load() {
   render(view, offline);
 }
 
+pageLargeText();
 void load();

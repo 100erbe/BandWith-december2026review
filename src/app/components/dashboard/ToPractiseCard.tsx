@@ -1,11 +1,12 @@
 import React from 'react';
 import { Check, EyeOff } from '@/app/components/icons';
 import { haptic } from '@/lib/haptics';
-import { useT, intlLocale } from '@/lib/i18n';
+import { dateName, useT } from '@/lib/i18n';
 import { parseLocalDate } from '@/lib/dates';
 import { cn } from '@/app/components/ui/utils';
 import { myNoteState, type RehearsalNote } from '@/lib/rehearsalNotes';
 import type { PractiseGroup } from '@/lib/toPractise';
+import { NoteText } from '@/app/components/ui/Accidentals';
 import { noteHeadline } from './RehearsalNotes';
 
 /** Songs shown on Home; the rest are counted. */
@@ -13,7 +14,7 @@ const MAX_SONGS = 4;
 
 export const shortDay = (date: string) => {
   const d = parseLocalDate(date);
-  return isNaN(d.getTime()) ? '' : d.toLocaleDateString(intlLocale(), { day: 'numeric', month: 'short' });
+  return isNaN(d.getTime()) ? '' : dateName(d, { day: 'numeric', month: 'short' });
 };
 
 /** One note: what, from which rehearsal, and Practised (when it's mine to tick). */
@@ -33,9 +34,10 @@ export const PractiseNoteRow: React.FC<{
   return (
     <li className="flex items-center gap-3 min-h-11 py-1" aria-label={headline}>
       <span className="flex flex-col min-w-0 flex-1">
-        <span className="bw-body-md min-w-0 break-words">{headline}</span>
+        <span className="bw-body-md min-w-0 break-words"><NoteText text={headline} /></span>
         <span className="bw-body-sm text-muted-foreground">
-          {[note.body && note.preset ? note.body : null, author, shortDay(note.date)].filter(Boolean).join(' · ')}
+          {note.body && note.preset && <><NoteText text={note.body} />{' · '}</>}
+          {[author, shortDay(note.date)].filter(Boolean).join(' · ')}
         </span>
       </span>
       {mine && onPractised && (

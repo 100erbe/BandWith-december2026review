@@ -216,11 +216,15 @@ describe('Context line', () => {
 });
 
 describe('Empty state', () => {
-  it("offers the screen's primary action", () => {
-    const onAdd = vi.fn();
-    render(<EmptyState title="No songs yet" description="Add the songs you play." action={{ label: 'Add song', onClick: onAdd }} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add song' }));
-    expect(onAdd).toHaveBeenCalled();
+  it('says what goes here; the ways on are quiet, the main button is the page’s', () => {
+    const onImport = vi.fn();
+    render(<EmptyState title="No songs yet" actions={[{ label: 'Import a list', onClick: onImport }]}>Add the songs you play.</EmptyState>);
+    expect(screen.getByRole('heading', { name: 'No songs yet' })).toBeTruthy();
+    expect(screen.getByText('Add the songs you play.')).toBeTruthy();
+    const way = screen.getByRole('button', { name: 'Import a list' });
+    expect(way.getAttribute('data-variant')).toBe('outline');
+    fireEvent.click(way);
+    expect(onImport).toHaveBeenCalled();
   });
 
   it('skeleton rows are one busy status with the rows hidden from readers', () => {
@@ -228,5 +232,16 @@ describe('Empty state', () => {
     const status = screen.getByRole('status', { name: 'Loading songs' });
     expect(status.getAttribute('aria-busy')).toBe('true');
     expect(status.children).toHaveLength(3);
+  });
+
+  it('skeleton rows take the shape of the real ones: one card, a card each, or none', () => {
+    const { rerender } = render(<SkeletonRows count={2} />);
+    const status = () => screen.getByRole('status');
+    expect(status().className).toContain('bg-card');
+    rerender(<SkeletonRows count={2} look="cards" lead="circle" />);
+    expect(status().className).not.toContain('bg-card');
+    expect([...status().children].every((r) => r.className.includes('bg-card') && r.firstElementChild!.className.includes('w-11'))).toBe(true);
+    rerender(<SkeletonRows count={2} look="plain" />);
+    expect(status().outerHTML).not.toContain('bg-card');
   });
 });

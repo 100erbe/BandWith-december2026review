@@ -1,5 +1,6 @@
 import { chatsGone } from '@/lib/chatsGone';
 import { supabase, getSafeUser } from '../supabase';
+import { onDeviceAccountLeaves } from '../deviceAccount';
 import type {
   Quote as AppQuote,
   QuoteCustomItem,
@@ -10,14 +11,22 @@ import { normalizedQuoteOption, quoteMusicianFee, roundCents, roundPercent, tota
 import { saveEventLineup, type LineupRow } from './eventMemberMoney';
 import type { Event } from './events';
 import { notifyEventMembersCreated } from './notifications';
+import { acceptedPlaceBehind, giveGigAcceptedPlace } from './acceptedQuote';
+import { inviteFees, sendOrKeepInvites } from '@/lib/eventInvites';
+import { lineupNotice } from '@/lib/offline/lineupNotice';
+import { isNoAnswer, isOfflineError } from '@/lib/offline/networkErrors';
 import { personName } from '@/lib/personName';
+import { newUuid } from '@/lib/uuid';
 import { t } from '@/lib/i18n';
 import { acceptedQuoteTotals, pipelineCount, pipelineIn, quotePipeline, type PipelineTotal } from '@/lib/quotePipeline';
 import { bandCurrencyIfActive } from '@/lib/currency';
+import { tellPriceSaved } from '@/lib/paidAmount';
+import { nextAcceptedAs, termsChanged, type AcceptedAs } from '@/lib/acceptedAs';
 import type { CustomService } from './pricing';
 import { onBandPricingSaved } from './pricingEvents';
 import { LINEUP_BY_HAND, clearLineupOwed, clearQuoteHoldFailed, lineupOwed, markQuoteHoldFailed, quotesOwingLineup } from '@/lib/quoteHoldFailed';
 import { holdSavedQuote, sweepHoldsBriefly } from '@/lib/quoteSaveSteps';
+import { quoteChanged } from '@/lib/quoteChanged';
 
 // Types
 export type QuoteStatus = 'draft' | 'sent' | 'viewed' | 'accepted' | 'declined' | 'expired' | 'negotiating' | 'archived';
@@ -37,7 +46,7 @@ export interface Quote {
   
   // Event Info
   event_name?: string;
-  event_type?: string;
+  event_type?: string | null;
   event_date?: string;
   event_time_start?: string;
   event_time_end?: string;
@@ -47,7 +56,7 @@ export interface Quote {
   venue_name?: string | null;
   venue_address?: string;
   venue_city?: string;
-  venue_country?: string;
+  venue_country?: string | null;
   indoor_outdoor?: 'indoor' | 'outdoor';
   
   // Performance
@@ -173,6 +182,7 @@ type ServiceNames = readonly Pick<CustomService, 'id' | 'name' | 'description'>[
  */
 const bandServicesCache = new Map<string, Promise<ServiceNames | null>>();
 export const clearQuoteLineNamesCache = (): void => bandServicesCache.clear();
+onDeviceAccountLeaves(clearQuoteLineNamesCache);
 // Review 12-20 (3) L4: a saved price list is read again (a service renamed meanwhile).
 onBandPricingSaved((bandId) => { bandServicesCache.delete(bandId); });
 const bandServiceNames = (bandId: string): Promise<ServiceNames | null> => {
@@ -401,12 +411,24 @@ export const createQuote = async (
   }
 };
 
+/** The quote is no longer the one the edit started from: nothing was written. */
+const quoteMoved = () => Object.assign(new Error('Quote changed since it was opened'), { hint: 'BW_QUOTE_MOVED' });
+export const isQuoteMovedError = (e: unknown): boolean => (e as { hint?: string } | null)?.hint === 'BW_QUOTE_MOVED';
+
 export const updateQuote = async (
   quoteId: string,
-  updates: Partial<Quote>
+  updates: Partial<Quote>,
+  /** Only while the quote is still this version (`updated_at`): another one is refused (isQuoteMovedError). */
+  onlyIf?: string | null,
 ): Promise<{ data: Quote | null; error: Error | null }> => {
   try {
-    const run = (u: Partial<Quote>) => supabase.from('quotes').update(u).eq('id', quoteId).select().single();
+    const run = async (u: Partial<Quote>) => {
+      if (!onlyIf) return supabase.from('quotes').update(u).eq('id', quoteId).select().single();
+      const r = await supabase.from('quotes').update(u).eq('id', quoteId).eq('updated_at', onlyIf).select();
+      if (r.error) return { data: null, error: r.error };
+      if (!r.data?.length) throw quoteMoved();
+      return { data: r.data[0], error: null };
+    };
     let { data, error } = await run(updates);
     // A database before 183 has no edit_base_at: the same edit without it.
     // Round 6: and with the totals the app worked out (that database has no
@@ -578,15 +600,17 @@ const rpcError = (error: { message?: string; code?: string; hint?: string; detai
  * changed kept their removed musician's fee in its total while the lineup
  * was refused, and every retry was refused again. `lineup` null: only the
  * quote (updateQuote, as before). A database without the function: the two
- * calls of round 5.
+ * calls of round 5. `onlyIf`: updateQuote's; with a lineup it is checked under the quote's lock, in the
+ * same transaction (bw_quote_save_current, 342), or on a database before 342 read just before the call.
  */
 export const saveQuoteWithLineup = async (
   quoteId: string,
   updates: Partial<Quote>,
   lineup: ReturnType<typeof changedQuoteLineup>,
+  onlyIf?: string | null,
 ): Promise<{ data: Quote | null; lineup: QuoteLineupSaved | null; error: Error | null; lineupError?: Error | null }> => {
   if (!lineup) {
-    const r = await updateQuote(quoteId, updates);
+    const r = await updateQuote(quoteId, updates, onlyIf);
     return { data: r.data, lineup: null, error: r.error };
   }
   const rows = (list: Omit<QuoteMusician, 'id' | 'quote_id' | 'created_at'>[]) => list.map((m) => ({
@@ -597,18 +621,28 @@ export const saveQuoteWithLineup = async (
     is_external: !!m.is_external,
     is_available: m.is_available !== false,
   }));
-  const { data, error } = await supabase.rpc('bw_quote_save_with_lineup', {
+  const args = {
     p_quote_id: quoteId,
     p_updates: updates,
     p_musicians: rows(lineup.musicians),
     ...(Array.isArray(lineup.base) ? { p_base: rows(lineup.base) } : {}),
-  });
+  };
+  const checked = onlyIf ? await supabase.rpc('bw_quote_save_current', { ...args, p_read_at: onlyIf }) : null;
+  const before342 = !checked || isMissingRpc(checked.error);
+  if (onlyIf && before342) {
+    const { data: now, error: unread } = await supabase.from('quotes').select('updated_at').eq('id', quoteId).maybeSingle();
+    if (unread) return { data: null, lineup: null, error: rpcError(unread) };
+    if (now?.updated_at !== onlyIf) return { data: null, lineup: null, error: quoteMoved() };
+  }
+  const { data, error } = before342 ? await supabase.rpc('bw_quote_save_with_lineup', args) : checked;
   if (error && isMissingRpc(error)) {
     const q = await updateQuote(quoteId, updates);
     if (q.error || !q.data) return { data: null, lineup: null, error: q.error };
     const l = await saveQuoteLineup(quoteId, lineup.musicians, lineup.base);
     return { data: q.data, lineup: l.data, error: null, lineupError: l.error };
   }
+  // No quote to save on: gone, or no longer this person's to change. The editor reads it again and says which.
+  if (error && onlyIf && error.code === 'P0002') return { data: null, lineup: null, error: quoteMoved() };
   if (error) return { data: null, lineup: null, error: rpcError(error) };
   const r = (data || {}) as { quote?: Quote; lineup?: { musicians?: QuoteMusician[]; event_id?: string | null; synced?: boolean; confirmed?: boolean } };
   const l = r.lineup || {};
@@ -676,7 +710,13 @@ export const deleteQuote = async (quoteId: string): Promise<{ error: Error | nul
 /** Review (3) M2: a row a status action returns is named like every other quote row read. */
 const namedRow = async (row: Quote | null): Promise<Quote | null> => (row ? (await nameOldCustomLines([row]))[0] : row);
 
-export const sendQuote = async (quoteId: string): Promise<{ data: Quote | null; error: Error | null }> => {
+/**
+ * A draft that went out is Sent; only a draft. The screen's copy may be behind (two devices, a sheet that was not
+ * told, a request that arrives late), so a quote already sent, opened or answered is left alone: it comes back as it
+ * really is, with `sent` false, and the caller shows that.
+ * Only the status: the email to the client goes from the share sheet (QuoteShareModal → send-email edge function).
+ */
+export const sendQuote = async (quoteId: string): Promise<{ data: Quote | null; error: Error | null; sent?: boolean }> => {
   try {
     const { data, error } = await supabase
       .from('quotes')
@@ -685,15 +725,19 @@ export const sendQuote = async (quoteId: string): Promise<{ data: Quote | null; 
         sent_at: new Date().toISOString(),
       })
       .eq('id', quoteId)
+      // No status yet is a draft (dbQuoteToAppQuote).
+      .or('status.is.null,status.eq.draft')
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) throw error;
+    if (data) return { data: await namedRow(data), error: null, sent: true };
 
-    // Only the status: the email to the client goes from the share sheet
-    // (QuoteShareModal → send-email edge function).
-
-    return { data: await namedRow(data), error: null };
+    const now = await getQuote(quoteId);
+    if (now.error) throw now.error;
+    // Still a draft and not written: not this account's to change.
+    if (!now.data || (now.data.status || 'draft') === 'draft') throw new Error('Quote not found or you do not have permission to change it');
+    return { data: now.data, error: null, sent: false };
   } catch (error: any) {
     return { data: null, error };
   }
@@ -727,11 +771,11 @@ export const markQuoteViewed = async (quoteId: string): Promise<{ error: Error |
  */
 export const recordOutcomeOnClientLink = async (quoteId: string, outcome: 'accepted' | 'declined', reason?: string): Promise<Error | null> => {
   try {
-    const { error } = await supabase.rpc('bw_quote_link_set_outcome', {
+    const { error } = quoteChanged(await supabase.rpc('bw_quote_link_set_outcome', {
       p_quote_id: quoteId,
       p_outcome: outcome,
       p_reason: reason ?? null,
-    });
+    }));
     if (!error) return null;
     console.warn('[quotes] the client page was not updated:', error);
     return asError(error);
@@ -769,6 +813,10 @@ const asError = (e: unknown): Error =>
     ? (e as Error)
     : new Error(String((e as { message?: string } | null)?.message || e || 'not updated'));
 
+/** As 294 on a database before it: only an open quote takes the band's record; one answered since is left as it is (BWQ21). */
+const OPEN_FOR_ANSWER: QuoteStatus[] = ['sent', 'viewed', 'negotiating'];
+const answeredMeanwhile = () => Object.assign(new Error('This quote was answered meanwhile'), { code: 'BWQ21' });
+
 /**
  * The quote marked accepted, as before 294 (a database without bw_quote_mark_outcome).
  * 12-20 #142: its date on hold is confirmed through the shared step (168/261)
@@ -787,10 +835,12 @@ export const acceptQuote = async (
         response_type: 'accepted',
       })
       .eq('id', quoteId)
+      .in('status', OPEN_FOR_ANSWER)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) throw error;
+    if (!data) throw answeredMeanwhile();
 
     const pageError = await recordOutcomeOnClientLink(quoteId, 'accepted');
     // The tentative event created with the quote becomes a confirmed gig
@@ -798,7 +848,7 @@ export const acceptQuote = async (
     // with its own result, never taken for granted.
     let gig: { eventId: string; confirmed: boolean } | null = null;
     if (data?.converted_to_event_id) {
-      const { data: res, error: evErr } = await supabase.rpc('bw_quote_confirm_gig', { p_quote_id: quoteId });
+      const { data: res, error: evErr } = quoteChanged(await supabase.rpc('bw_quote_confirm_gig', { p_quote_id: quoteId }));
       if (evErr) console.warn('[quotes] accepted, but the event was not confirmed:', evErr);
       const r = (res || {}) as { event_id?: string | null; confirmed?: boolean };
       gig = { eventId: r.event_id || data.converted_to_event_id, confirmed: !evErr && r.confirmed === true };
@@ -824,10 +874,12 @@ export const declineQuote = async (
         rejection_reason: reason,
       })
       .eq('id', quoteId)
+      .in('status', OPEN_FOR_ANSWER)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) throw error;
+    if (!data) throw answeredMeanwhile();
     const pageError = await recordOutcomeOnClientLink(quoteId, 'declined', reason);
 
     return { data: await namedRow(data), error: null, pageError };
@@ -877,7 +929,7 @@ export const markQuoteOutcome = async (
   try {
     // Confirming adds nobody (261), and an accepted quote can't be saved again.
     const owed = outcome === 'accepted' && (await payOwedLineup(quoteId));
-    const { data, error } = await supabase.rpc('bw_quote_mark_outcome', { p_quote_id: quoteId, p_outcome: outcome, p_reason: reason ?? null });
+    const { data, error } = quoteChanged(await supabase.rpc('bw_quote_mark_outcome', { p_quote_id: quoteId, p_outcome: outcome, p_reason: reason ?? null }));
     if (error && rpcMissing(error)) {
       // A database before 294: the old writes, the gig's result read, no Undo.
       const old: { data: Quote | null; error: Error | null; gig?: { eventId: string; confirmed: boolean } | null; pageError?: Error | null } =
@@ -916,7 +968,7 @@ export const undoQuoteOutcome = async (
   undo: QuoteOutcomeUndo,
 ): Promise<{ data: { undone: boolean; quote: Quote | null; reason?: 'changed' | 'too_late' } | null; error: Error | null }> => {
   try {
-    const { data, error } = await supabase.rpc('bw_quote_outcome_undo', { p_quote_id: quoteId, p_undo: undo });
+    const { data, error } = quoteChanged(await supabase.rpc('bw_quote_outcome_undo', { p_quote_id: quoteId, p_undo: undo }));
     if (error) throw error;
     const r = (data || {}) as { undone?: boolean; quote?: Quote | null; reason?: string };
     return { data: { undone: r.undone === true, quote: await namedRow(r.quote ?? null), ...(r.undone !== true && r.reason === 'too_late' ? { reason: 'too_late' as const } : {}) }, error: null };
@@ -935,7 +987,7 @@ export type RevertRefusal = 'deposit_paid' | 'paid' | 'played' | 'not_confirmed'
  * confirmed gig any more. A database before 294: 264's step, no reason.
  */
 export const revertEventToQuote = async (ev: { eventId: string }): Promise<{ undone: boolean; reason?: RevertRefusal; quoteKept?: boolean }> => {
-  const { data, error } = await supabase.rpc('bw_event_revert_to_quote', { p_event_id: ev.eventId });
+  const { data, error } = quoteChanged(await supabase.rpc('bw_event_revert_to_quote', { p_event_id: ev.eventId }));
   if (error && rpcMissing(error)) {
     const undone = await unconfirmQuoteEvent(ev);
     return undone ? { undone } : { undone, reason: 'unknown' };
@@ -975,8 +1027,8 @@ export const duplicateQuote = async (quoteId: string): Promise<{ data: Quote | n
 
     // 12-20 #126: the copy is a new booking. It waits for its own date (no date
     // held for it yet: the band is asked once one is picked, holdQuoteDate) and
-    // never carries the option the original's client chose (245).
-    const { acceptedOptionId: _chosen, ...presentation } = (quoteData.presentation || {}) as Record<string, unknown>;
+    // never carries the option the original's client chose (245), nor what they had accepted.
+    const { acceptedOptionId: _chosen, acceptedAs: _was, ...presentation } = (quoteData.presentation || {}) as Record<string, unknown>;
     const name = String(quoteData.event_name || '').trim();
     const { data, error } = await createQuote(
       {
@@ -1089,6 +1141,7 @@ export const syncQuoteHoldEvent = async (
     // Round 4: confirmed by someone else since it was found: the gig is
     // theirs now; nothing more is changed or deleted.
     if (!Array.isArray(updated) || updated.length === 0) return { data: null, error: null, confirmed: true };
+    tellPriceSaved(eventId);
 
     if (Array.isArray(musicians)) {
       const { data: { user } } = await getSafeUser();
@@ -1272,6 +1325,8 @@ export interface QuoteGigResult {
   reason?: GigNotConfirmedReason;
   /** The gig was made (or confirmed, `created` false), but its lineup could not be saved. */
   lineupError?: boolean;
+  /** Made, with its lineup, but they were not told: the gig's page offers Try again. */
+  inviteError?: boolean;
 }
 
 export const convertQuoteToEvent = async (quoteId: string): Promise<{ data: QuoteGigResult | null; error: Error | null }> => {
@@ -1297,13 +1352,31 @@ export const convertQuoteToEvent = async (quoteId: string): Promise<{ data: Quot
       confirmedGig = st === 'confirmed' || st === 'completed';
     }
     let lineupError = false;
+    let inviteError = false;
     if (!eventId) {
       // The gig is the current user's (round 8, Claude): the quote's author
       // may have left, or be deleting their account.
       const { data: { user } } = await getSafeUser();
+      // 2.0: where the client accepted it, when the quote says another place now.
+      const at = await acceptedPlaceBehind(quoteId, quote);
+      // The quote's musicians and their fees become the gig's lineup.
+      const lineup = lineupFromQuoteMusicians(quote.musicians, user?.id);
+      const invited = user?.id ? lineup.filter((r) => r.user_id !== user.id) : [];
+      const { data: me } = invited.length > 0 ? await supabase.from('profiles').select('full_name').eq('id', user!.id).maybeSingle() : { data: null };
+      const actorName = personName({ full_name: (me as { full_name?: string } | null)?.full_name || user?.user_metadata?.full_name, email: user?.email }, 'Someone');
+      // Each musician's notification carries only their own fee.
+      const memberFees = Object.fromEntries(invited.map((r) => [r.user_id, r.fee ?? 0]));
+      const eventType = quote.event_type || 'gig';
+      // Kept on the device before the gig is made: closed in between, the lineup is saved and told at the next opening.
+      const newEventId = newUuid();
+      const notice = lineupNotice(newEventId, quote.event_name || quote.client_name || undefined);
+      if (user?.id && lineup.length > 0) {
+        await notice.keep({ lineup, ...(invited.length > 0 ? { invite: { bandId: quote.band_id, eventType, actorId: user.id, actorName, ids: invited.map((r) => r.user_id), memberFees } } : {}) });
+      }
       const { data: event, error: createError } = await supabase
         .from('events')
         .insert({
+          id: newEventId,
           band_id: quote.band_id,
           title: quote.event_name || (quote.client_name ? t('Gig for {client}', { client: quote.client_name }) : t('Quote Event')),
           event_type: quote.event_type || 'gig',
@@ -1311,10 +1384,10 @@ export const convertQuoteToEvent = async (quoteId: string): Promise<{ data: Quot
           event_date: quote.event_date,
           start_time: quote.event_time_start,
           end_time: quote.event_time_end,
-          venue_name: quote.venue_name,
-          venue_address: quote.venue_address,
-          venue_city: quote.venue_city,
-          venue_country: quote.venue_country,
+          venue_name: at ? at.venue : quote.venue_name,
+          venue_address: at && at.street !== undefined ? at.street : quote.venue_address,
+          venue_city: at ? at.city : quote.venue_city,
+          venue_country: quote.venue_country ?? null,
           indoor_outdoor: quote.indoor_outdoor,
           fee: quote.total,
           currency: quote.currency,
@@ -1335,36 +1408,44 @@ export const convertQuoteToEvent = async (quoteId: string): Promise<{ data: Quot
         .select('id')
         .single();
 
-      if (createError) throw createError;
+      if (createError) {
+        // Refused, it was not made. With no answer it may have been: still kept.
+        if (!isOfflineError(createError) && !isNoAnswer(createError)) await notice.drop();
+        throw createError;
+      }
       eventId = event.id as string;
+      const gigId = eventId;
 
-      // The quote's musicians and their fees become the gig's lineup.
-      const lineup = lineupFromQuoteMusicians(quote.musicians, user?.id);
       if (lineup.length > 0) {
         const { error: saveError } = await saveEventLineup(eventId, lineup);
         if (saveError) {
           console.warn('[quotes] gig created, but its lineup was not saved:', saveError);
           lineupError = true;
-        } else if (user?.id) {
-          const invited = lineup.filter((r) => r.user_id !== user.id);
-          if (invited.length > 0) {
-            const { data: me } = await supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle();
-            const fees: Record<string, number> = {};
-            for (const r of invited) fees[r.user_id] = r.fee ?? 0;
-            const { error: notifyError } = await notifyEventMembersCreated(
-              quote.band_id,
-              eventId,
-              quote.event_name || quote.client_name || 'Gig',
-              quote.event_date || '',
-              (quote.event_time_start || '').slice(0, 5),
-              quote.event_type || 'gig',
-              user.id,
-              personName({ full_name: (me as { full_name?: string } | null)?.full_name || user.user_metadata?.full_name, email: user.email }, 'Someone'),
+        } else {
+          await notice.done('lineup');
+          if (user?.id && invited.length > 0) {
+            // Refused: kept on the gig's page, with Try again.
+            const told = await sendOrKeepInvites(
+              gigId,
               invited.map((r) => r.user_id),
-              // Each musician's notification carries only their own fee.
-              { venue: quote.venue_name ?? undefined, memberFees: fees },
+              (ids, now) =>
+                notice.tell('invite', () =>
+                  notifyEventMembersCreated(
+                    quote.band_id,
+                    gigId,
+                    now?.title ?? (quote.event_name || quote.client_name || 'Gig'),
+                    now?.date ?? (quote.event_date || ''),
+                    now ? now.time : (quote.event_time_start || '').slice(0, 5),
+                    eventType,
+                    user.id,
+                    actorName,
+                    ids,
+                    { venue: now ? now.venue : ((at ? at.venue : quote.venue_name) ?? undefined), ...inviteFees(memberFees, false, now), once: true },
+                  )),
+              user.id,
             );
-            if (notifyError) console.warn('[quotes] lineup saved, but not notified:', notifyError);
+            if (told) await notice.done('invite');
+            else inviteError = true;
           }
         }
       }
@@ -1372,13 +1453,13 @@ export const convertQuoteToEvent = async (quoteId: string): Promise<{ data: Quot
 
     // Link the quote to its gig. If this fails the gig still carries the
     // quote's id, so the next try finds it instead of making another one.
-    const { error: linkError } = await supabase
+    const { error: linkError } = quoteChanged(await supabase
       .from('quotes')
       .update({ converted_to_event_id: eventId })
-      .eq('id', quoteId);
+      .eq('id', quoteId));
     if (linkError) console.warn('[quotes] gig made, but not linked to the quote yet:', linkError);
 
-    return { data: { eventId: eventId as string, created: !found, confirmed: confirmedGig, ...(lineupError ? { lineupError } : {}) }, error: null };
+    return { data: { eventId: eventId as string, created: !found, confirmed: confirmedGig, ...(lineupError ? { lineupError } : {}), ...(inviteError ? { inviteError } : {}) }, error: null };
   } catch (error: any) {
     return { data: null, error };
   }
@@ -1415,7 +1496,8 @@ export const gigFromAcceptedQuote = (quoteId: string): Promise<{ data: QuoteGigR
       // 168: the shared step (also behind "Deposit received"): the quote's
       // gig, tentative → confirmed. No gig yet: made here with its lineup.
       const owed = await payOwedLineup(quoteId);
-      const { data: confirmed, error } = await supabase.rpc('bw_quote_confirm_gig', { p_quote_id: quoteId });
+      await giveGigAcceptedPlace(quoteId);
+      const { data: confirmed, error } = quoteChanged(await supabase.rpc('bw_quote_confirm_gig', { p_quote_id: quoteId }));
       if (error) throw error;
       const res = (confirmed || {}) as { event_id?: string | null; confirmed?: boolean };
       const eventId = res.event_id;
@@ -1467,7 +1549,11 @@ export const confirmQuoteEventAsGig = async (
     const quoteId = Array.isArray(ours) ? (ours[0] as { id?: string } | undefined)?.id : undefined;
     if (quoteId) owed = await payOwedLineup(quoteId);
   }
-  const { data, error } = await supabase.rpc('bw_event_confirm_as_gig', { p_event_id: ev.eventId });
+  // The quote the client accepted for this date: the gig is where they accepted it.
+  const { data: yes } = await supabase.from('quotes').select('id').eq('converted_to_event_id', ev.eventId).eq('status', 'accepted').limit(1);
+  const yesId = Array.isArray(yes) ? (yes[0] as { id?: string } | undefined)?.id : undefined;
+  if (yesId) await giveGigAcceptedPlace(yesId);
+  const { data, error } = quoteChanged(await supabase.rpc('bw_event_confirm_as_gig', { p_event_id: ev.eventId }));
   if (error) throw error;
   const res = (data || {}) as { event_id?: string; confirmed?: boolean; event_type?: string; changed?: boolean; undo?: GigConfirmUndo };
   if (res.event_id !== ev.eventId || res.confirmed !== true) throw new Error('The date was not confirmed');
@@ -1483,7 +1569,7 @@ export const confirmQuoteEventAsGig = async (
 export const unconfirmQuoteEvent = async (ev: { eventId: string }, undo?: GigConfirmUndo | null): Promise<boolean> => {
   // Codex r7 #6 #7: the toast's Undo passes its confirm's record (only that
   // confirm, only what it changed); Event Detail's "Revert to quote" passes none.
-  const { data, error } = await supabase.rpc('bw_event_unconfirm_gig', { p_event_id: ev.eventId, ...(undo ? { p_undo: undo } : {}) });
+  const { data, error } = quoteChanged(await supabase.rpc('bw_event_unconfirm_gig', { p_event_id: ev.eventId, ...(undo ? { p_undo: undo } : {}) }));
   if (error) throw error;
   return (data as { undone?: boolean } | null)?.undone === true;
 };
@@ -1498,6 +1584,7 @@ export interface QuoteDepositResult {
   /** The gig was made from the quote on the way. */
   created: boolean;
   lineupError?: boolean;
+  inviteError?: boolean;
 }
 
 /**
@@ -1520,15 +1607,18 @@ export const recordQuoteDeposit = async (
   type Row = { event_id?: string | null; received?: boolean; confirmed?: boolean; needs_gig?: boolean };
   try {
     let lineupError = opts.received !== false && (await payOwedLineup(quoteId));
-    let { data, error } = await call();
+    if (opts.received !== false) await giveGigAcceptedPlace(quoteId);
+    let { data, error } = quoteChanged(await call());
     if (error) throw error;
     let created = false;
+    let inviteError = false;
     if ((data as Row | null)?.needs_gig) {
       const made = await gigFromAcceptedQuote(quoteId);
       if (made.error || !made.data) throw made.error || new Error('The gig was not created');
       created = made.data.created;
       lineupError = !!made.data.lineupError;
-      ({ data, error } = await call());
+      inviteError = !!made.data.inviteError;
+      ({ data, error } = quoteChanged(await call()));
       if (error) throw error;
     }
     const row = (data || {}) as Row;
@@ -1539,6 +1629,7 @@ export const recordQuoteDeposit = async (
         confirmed: !!row.confirmed,
         created,
         ...(lineupError && (created || row.confirmed) ? { lineupError } : {}),
+        ...(inviteError ? { inviteError } : {}),
       },
       error: null,
     };
@@ -1633,6 +1724,8 @@ const PRESENTATION_KEYS = [
   'acceptedOptionId',
   // Block 7: a musician fee typed in the quote (reopened as it was, not guessed).
   'musicianFeesTyped',
+  // 2.0: what the terms changed since the client's yes said then (lib/acceptedAs).
+  'acceptedAs',
 ] as const;
 
 const pickPresentation = (q: Partial<AppQuote>): Record<string, unknown> | null => {
@@ -1703,7 +1796,8 @@ export const appQuoteToDbRecord = (q: Partial<AppQuote>, bandId: string): Partia
     client_phone: textOrNull(q.clientPhone),
     client_company: textOrUndefined(q.clientCompany),
     event_name: textOrUndefined(q.eventName || q.eventTitle),
-    event_type: textOrUndefined(q.eventType),
+    // No kind said, or taken back: null, so an edit clears it too.
+    event_type: q.eventType === undefined ? undefined : textOrNull(q.eventType),
     event_date: textOrUndefined(q.eventDate),
     event_time_start: textOrUndefined(q.eventTimeStart),
     event_time_end: textOrUndefined(q.eventTimeEnd),
@@ -1712,7 +1806,8 @@ export const appQuoteToDbRecord = (q: Partial<AppQuote>, bandId: string): Partia
     venue_name: q.venueName === undefined ? undefined : textOrNull(q.venueName),
     venue_address: textOrUndefined(q.venueAddress),
     venue_city: textOrUndefined(q.venueCity),
-    venue_country: textOrUndefined(q.venueCountry),
+    // Not picked yet: null. Left out, the table writes its own 'IT', and the draft came back as Italy.
+    venue_country: q.venueCountry === undefined ? undefined : textOrNull(q.venueCountry),
     indoor_outdoor: textOrUndefined(q.indoorOutdoor) as Quote['indoor_outdoor'],
     performance_type: textOrUndefined(q.performanceType),
     set_duration_minutes: intOrUndefined(q.setDuration),
@@ -1786,7 +1881,13 @@ export const appQuoteToDbRecord = (q: Partial<AppQuote>, bandId: string): Partia
  * quote, so the server refuses any edit made on a copy older than a change
  * of client (183; Codex 11-22: notes or fees alone too, not only a contact).
  */
-export const quoteUpdateRecord = (q: Partial<AppQuote>, bandId: string, original: Partial<AppQuote>): Partial<Quote> => {
+export const quoteUpdateRecord = (
+  q: Partial<AppQuote>,
+  bandId: string,
+  original: Partial<AppQuote>,
+  /** The quote goes back to what the client accepted: the trace left after it, never what it says now. */
+  back?: { trace: AcceptedAs | undefined },
+): Partial<Quote> => {
   const strip = (r: Partial<Quote>) => {
     const { band_id: _band, status: _status, sent_at: _sentAt, ...rest } = r;
     return rest as Record<string, unknown>;
@@ -1818,8 +1919,36 @@ export const quoteUpdateRecord = (q: Partial<AppQuote>, bandId: string, original
       if (key in after && JSON.stringify(after[key] ?? null) !== JSON.stringify(before[key] ?? null)) totals[key] = after[key] ?? null;
     }
     if (Object.keys(totals).length > 0) compatTotals.set(out, totals);
+    // 2.0: over the client's yes, what it takes away is kept beside it (lib/acceptedAs).
+    if (String(original.status || '').toUpperCase() === 'ACCEPTED') {
+      const { changed, trace } = back ? { changed: termsOfSave(q, original).changed, trace: back.trace } : termsOfSave(q, original);
+      if (changed.length > 0) {
+        const { acceptedAs: _was, ...rest } = (after.presentation ?? {}) as Record<string, unknown>;
+        const presentation = { ...rest, ...(trace ? { acceptedAs: trace } : {}) };
+        if (_was || trace) out.presentation = Object.keys(presentation).length ? presentation : null;
+      }
+    }
   }
   return out as Partial<Quote>;
+};
+
+/** Who plays what, never what they get: the client is told the first, not the second. */
+const whoPlays = (musicians?: AppQuoteMusician[]) =>
+  appMusiciansToDb(musicians).map((m) => [m.user_id ?? '', String(m.name || '').trim().toLowerCase(), String(m.instrument || '').trim().toLowerCase()].join('|')).sort();
+
+/** The columns of a quote that can be a term of the agreement, for lib/acceptedAs. The totals follow from the others. */
+export const termColumns = (q: Partial<AppQuote>): Record<string, unknown> => {
+  const { band_id: _band, status: _status, sent_at: _sentAt, ...rest } = appQuoteToDbRecord(q, '') as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(rest).filter(([k, v]) => !SERVER_TOTALS.has(k) && !(v === undefined && KEEP_WHEN_UNSET.has(k))));
+};
+
+/** What saving `q` over `original` changes that the client may have seen, and the trace of the accepted terms after it. */
+export const termsOfSave = (q: Partial<AppQuote>, original: Partial<AppQuote>): { changed: string[]; trace: AcceptedAs | undefined } => {
+  const before = termColumns(original);
+  // A flag left unset keeps what the quote has (KEEP_WHEN_UNSET).
+  const after = { ...Object.fromEntries(Object.entries(before).filter(([k]) => KEEP_WHEN_UNSET.has(k))), ...termColumns({ ...original, ...q }) };
+  const lineup = q.musicians && Array.isArray(original.musicians) ? { before: whoPlays(original.musicians), after: whoPlays(q.musicians) } : null;
+  return { changed: termsChanged(before, after, lineup), trace: nextAcceptedAs(original.acceptedAs, original.respondedAt, before, after, lineup) };
 };
 
 /**
@@ -1910,6 +2039,8 @@ export const dbQuoteToAppQuote = (
   services?: readonly Pick<CustomService, 'id' | 'name' | 'description'>[] | null,
 ): AppQuote => ({
   ...((q.presentation as Partial<AppQuote>) || {}),
+  // Said also when there is none: laid over an older copy of the quote, the old trace goes.
+  acceptedAs: (q.presentation as Partial<AppQuote> | null | undefined)?.acceptedAs,
   quoteOptions: Array.isArray(q.options) && q.options.length > 0 ? (q.options as AppQuote['quoteOptions']) : undefined,
   depositAmount: q.deposit_amount != null ? Number(q.deposit_amount) : undefined,
   id: q.id,
@@ -1921,7 +2052,7 @@ export const dbQuoteToAppQuote = (
   clientPhone: q.client_phone ?? undefined,
   clientCompany: q.client_company,
   eventName: q.event_name || '',
-  eventType: (q.event_type || 'other') as AppQuote['eventType'],
+  eventType: (q.event_type || '') as AppQuote['eventType'],
   eventDate: q.event_date || '',
   eventTimeStart: q.event_time_start ? q.event_time_start.slice(0, 5) : '',
   eventTimeEnd: q.event_time_end ? q.event_time_end.slice(0, 5) : undefined,

@@ -11,7 +11,9 @@
 import { updateSong, type Song } from '@/lib/services/songs';
 import { readSongNow, saveSongDraft } from '@/lib/songDraftSave';
 import { asEdited, draftChanges, DRAFT_FIELDS, draftOf, sameField, type DraftField, type SongDraft } from '@/lib/songDraft';
+import { marksText } from '@/lib/songPage/signWords';
 import { validLineTiming } from '@/lib/lineTiming';
+import { clockText } from '@/lib/songClock';
 import { isRefusal } from '@/lib/saveAction';
 import { SONG_SAVED } from '@/lib/songEdit';
 
@@ -86,6 +88,8 @@ export async function replaySongEdit(p: QueuedSongEdit): Promise<SongEditOutcome
         (k === 'lineTimes' ? timedByThem(now, p) : !sameField(k, have, p.base) && !versions.some((v) => v[k] !== undefined && sameField(k, have, v))));
       if (theirs) return changedBy();
       const next = withFields(have, p.draft, fields);
+      // "Use mine": over whatever they are by now.
+      for (const k of ['clock', 'lines', 'parts'] as const) if (next[k] && p.over?.includes(k)) (next as unknown as Record<string, unknown>)[k] = { ...next[k], was: undefined };
       const res = await saveSongDraft(song, next, p.chordsLabel, asEdited);
       // Saved by someone between the read and the write: looked at again.
       if (res.conflict) continue;
@@ -119,11 +123,19 @@ export function draftValueText(k: DraftField, d: SongDraft, t: T): string {
       return d.backingTrack ? t('Yes') : t('No');
     case 'chart':
       return d.chart ? t('{n} sections', { n: d.chart.sections.length }) : t('None');
+    case 'marks':
+      return marksText(d.marks ?? null, t) || t('None');
     case 'audio':
+    case 'track':
     case 'score':
       return d[k].link.trim() || (d[k].ref ? t('Yes') : t('None'));
     case 'durationSeconds':
       return d.durationSeconds ? `${Math.floor(d.durationSeconds / 60)}:${String(d.durationSeconds % 60).padStart(2, '0')}` : t('None');
+    case 'clock':
+      return d.clock ? clockText(d.clock, t) : t('Set in the app');
+    case 'lines':
+    case 'parts':
+      return d[k] ? t('Set here') : t('Set in the app');
     case 'lineTimes':
       return t('Times from a .lrc file');
     default:

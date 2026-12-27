@@ -2,6 +2,7 @@ import { keptRead } from '@/lib/offline/keptCopy';
 import { useCopyAsShown } from '@/lib/offline/useCopyAsShown';
 import { useBackOnline } from '@/app/hooks/useBackOnline';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { BottomAction } from '@/app/components/bw/BottomAction';
 import { useBlockedIds } from '@/lib/blockedPeople';
 import { openBlock, openReport } from '@/lib/moderation';
 import { useBlockActions } from '@/app/components/moderation/ModerationHost';
@@ -17,12 +18,12 @@ import {
   Plus,
   Mail,
   Crown,
-  MoreHorizontal,
   Trash2,
   UserCog,
   Loader2,
   UserPlus,
   Check,
+  ChevronRight,
   Send,
   Search,
   X,
@@ -44,29 +45,36 @@ import {
   updateMemberBandDetails,
   searchUsers,
 } from '@/lib/services/bands';
+import { canPickContact, pickContactEmail } from '@/lib/pickContact';
 import { AlreadyInBandError, inviteToBand } from '@/lib/services/invitations';
 import type { BandMember } from '@/lib/services/bands';
 import { DotText } from '@/app/components/bw';
 import { spot, useSpotAsk, useSpotRead } from '@/lib/spotlight';
 import { MemberDetail } from '@/app/components/band/MemberDetail';
+import { LIST_TITLE, ROW_TITLE } from '@/app/components/home/HomeLabel';
 import { HandOverSheet } from '@/app/components/band/HandOverSheet';
 import { handOverCandidates, type HandOverCandidate } from '@/lib/services/handOver';
 import { createChat, chatErrorMessage } from '@/lib/services/chats';
-import { ScreenHeader, IconButton, Card, Tag, BwSheet } from '@/app/components/bw/Screen';
+import { ScreenHeader, BwSheet } from '@/app/components/bw/Screen';
+import { RowMenu } from '@/app/components/bw/AnchoredMenu';
 import { PillButton, PillField } from '@/app/components/bw/Form';
+import { PILL_WRAPS } from '@/app/components/gear/KitParts';
 import { personFirstName, personInitials, personName } from '@/lib/personName';
 import { userMessage } from '@/lib/userError';
 import { runGuarded } from '@/lib/unsavedGuard';
 import { LoadFailed, SavedCopyLine } from '@/app/components/bw/LoadFailed';
+import { EmptyState, NoMatch, SkeletonRows } from '@/app/components/ui/EmptyState';
 import { ActionError, AskAdminHere } from '@/app/components/bw/SaveStatus';
+import { useKeptPart } from '@/app/components/bw/keptPart';
 import { DeputiesSection } from '@/app/components/band/DeputiesSection';
 import { BandRequiredScreen } from '@/app/components/band/BandRequired';
 import { useBandFeatures } from '@/lib/bandFeatures';
 import { PendingInvitesSection } from '@/app/components/band/PendingInvitesSection';
 import { JoinRequestsSection } from '@/app/components/band/JoinRequestsSection';
 import { INVITE_SHEET_EVENT, takeInviteSheetRequest, DELETE_BAND_SHEET_EVENT, takeDeleteBandSheetRequest } from '@/app/components/notifications/InviteNoticeActions';
-import { intlLocale, useT } from '@/lib/i18n';
+import { dateName, intlLocale, useT } from '@/lib/i18n';
 import { useSystemBack } from '@/lib/backStack';
+import { useRestingId, useRestingTouch } from '@/lib/restingPane';
 import { isValidEmail } from '@/lib/services/contracts';
 import { useLaptopPose } from '@/app/components/duo/FoldSplit';
 import { instrumentText } from '@/lib/instruments';
@@ -75,6 +83,7 @@ import { HubLayout, useHubShell, type HubTab } from '@/app/components/bw/HubLayo
 import { useAlive } from '@/lib/useAlive';
 import { listMemberGigsToCome, type MemberGig } from '@/lib/services/lineupSpots';
 import { must, useLoad } from '@/lib/loadState';
+import { placeOf } from '@/lib/bandTab';
 
 /** Small stat card (Figma: label + 24pt dot value). */
 const StatCard: React.FC<{ label: string; value: number; delay: number }> = ({ label, value, delay }) => (
@@ -98,6 +107,9 @@ const Avatar: React.FC<{ src?: string | null; alt: string; initials: string; acc
   className,
 }) => (
   <span
+    // Large text: the initials stay inside their circle.
+    data-held-size
+    style={{ '--held-size': '18px' } as React.CSSProperties}
     className={cn(
       'w-11 h-11 rounded-full flex items-center justify-center shrink-0 overflow-hidden bw-h3',
       accent ? 'bg-accent text-accent-foreground' : 'bg-white text-black',
@@ -117,35 +129,6 @@ const Avatar: React.FC<{ src?: string | null; alt: string; initials: string; acc
       initials
     )}
   </span>
-);
-
-/** Row in the member action menu (dark surface). */
-const MenuRow: React.FC<{
-  icon: React.ReactNode;
-  label: string;
-  hint?: string;
-  danger?: boolean;
-  disabled?: boolean;
-  onClick?: () => void;
-}> = ({ icon, label, hint, danger, disabled, onClick }) => (
-  <button
-    type="button"
-    role="menuitem"
-    onClick={onClick}
-    disabled={disabled}
-    aria-disabled={disabled || undefined}
-    className={cn(
-      'w-full min-h-[42px] px-3 py-3 flex items-center gap-3 rounded-[16px] text-left transition-colors hover:bg-sheet-foreground/[0.08]',
-      'disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent',
-      danger ? 'text-destructive' : 'text-sheet-foreground',
-    )}
-  >
-    <span className="shrink-0 flex [&_svg]:w-[18px] [&_svg]:h-[18px]">{icon}</span>
-    <span className="flex-1 min-w-0 flex flex-col">
-      <span className="bw-label-md">{label}</span>
-      {hint && <span className="bw-body-sm text-sheet-foreground/80">{hint}</span>}
-    </span>
-  </button>
 );
 
 interface BandMembersViewProps {
@@ -179,9 +162,12 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
   const blockedIds = useBlockedIds(authUser?.id);
   const { unblock } = useBlockActions(authUser?.id);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const hubShell = useHubShell();
+  /** Two columns: somebody's page is always beside the list (restingPane.ts), and Back leaves Members. */
+  const beside = hubShell === 'rail';
   // Android Back and Escape close the member detail first, then Members;
   // a changed instrument or fee there asks first (Dec 20 feedback 213).
-  useSystemBack(!!detailId, () => runGuarded(() => setDetailId(null)));
+  useSystemBack(!!detailId && !beside, () => runGuarded(() => setDetailId(null)));
   // "Ask an admin" on a refused change (219): already in Members, so back to the list, where the admins are.
   const askAdminHere = useCallback(() => {
     runGuarded(() => {
@@ -191,9 +177,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
   }, []);
   const [members, setMembers] = useState<BandMember[]>([]);
   const [loading, setLoading] = useState(true);
-  const [actionMenuId, setActionMenuId] = useState<string | null>(null);
   // A row's menu is the top layer: Back and Escape close just the menu.
-  useSystemBack(!!actionMenuId, () => setActionMenuId(null));
   const [showInvite, setShowInvite] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const searchRef = useRef('');
@@ -202,6 +186,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
   const [isSearching, setIsSearching] = useState(false);
   const [inviteRole, setInviteRole] = useState<'admin' | 'member'>('member');
   const [inviting, setInviting] = useState(false);
+  const [inviteeId, setInviteeId] = useState<string | null>(null);
   const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
   const [inviteShare, setInviteShare] = useState<{ code: string; url: string | null; name: string } | null>(null);
   // Dec 20 feedback 199: the email did not go; the sheet says so (never "sent").
@@ -215,7 +200,9 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
   // Part U · U1.5 tablet shell: tab, search and the deputies' count for the tabs.
   const [memberTab, setMemberTab] = useState<MemberTab>('all');
   const [memberFind, setMemberFind] = useState('');
-  const [deputyCount, setDeputyCount] = useState<number | undefined>(undefined);
+  /** null: they could not be read (the list says so, with Try again). */
+  const [deputyCount, setDeputyCount] = useState<number | null | undefined>(undefined);
+  const countDeputies = useCallback((n: number | null) => setDeputyCount((was) => n ?? was ?? null), []);
 
   const alive = useAlive();
   // Dec 20 feedback 212: a read that failed is not an empty band.
@@ -231,6 +218,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
       setMembers([]);
       setSavedAt(null);
       setLoadedBand(null);
+      setDeputyCount(undefined);
       loadedNow.current = null;
       knownIds.current = null;
       setJustJoined(new Set());
@@ -315,12 +303,17 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
   };
   useBackOnline(() => fetchMembers(true), savedAt !== null || loadFailed);
 
-  const hubShell = useHubShell();
   // "Sam joined": their row, whatever tab or search was left here.
   const memberAsk = useSpotAsk('member');
   useSpotRead('member', !loading && !loadFailed && loadedBand === selectedBand?.id, () => fetchMembers(true), null, selectedBand?.id);
+  /** Two columns: whose page stands there by itself after that, as long as they are in the list. */
+  const [askedMember, setAskedMember] = useState<string | null>(null);
+  /** The tab it was seen on: from another tab, or another person, it doesn't come back by itself. */
+  const askedSeen = useRef<string | null>(null);
   useEffect(() => {
     if (!memberAsk) return;
+    askedSeen.current = null;
+    setAskedMember(memberAsk.id ?? null);
     setMemberTab('band');
     setMemberFind('');
     // Beside the list (landscape, the open Duo) an open person stays; elsewhere they cover it (a fee typed there asks first).
@@ -364,7 +357,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
   const gigDay = (day: string | null) => {
     if (!day) return t('Date to be confirmed');
     const [y, m, d] = day.slice(0, 10).split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(intlLocale(), { month: 'short', day: 'numeric' });
+    return dateName(new Date(y, m - 1, d), { month: 'short', day: 'numeric' });
   };
   // "Club night · Jan 15 · Needs bass" (the D wireframe of case 192).
   const gigLine = (g: MemberGig) =>
@@ -377,7 +370,6 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
   };
 
   const handleRemoveMember = (member: BandMember) => {
-    setActionMenuId(null);
     setMemberAlert(null);
     if (isLastAdmin(member)) {
       setMemberAlert({ memberId: member.id, message: t('A band needs at least one admin. Make someone else admin first.') });
@@ -435,7 +427,6 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
     return () => window.removeEventListener(DELETE_BAND_SHEET_EVENT, take);
   }, [aloneInBand, loadedBand, selectedBand?.id]);
   const handleLeave = () => {
-    setActionMenuId(null);
     if (aloneInBand) {
       setDetailId(null);
       setDeleteOpen(true);
@@ -532,7 +523,6 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
   };
 
   const handleToggleRole = async (member: BandMember) => {
-    setActionMenuId(null);
     setMemberAlert(null);
     const newRole = member.role === 'admin' ? 'member' : 'admin';
     if (newRole === 'member' && isLastAdmin(member)) {
@@ -560,7 +550,6 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
 
   const handleEmailMember = (email: string) => {
     window.location.href = `mailto:${email}`;
-    setActionMenuId(null);
   };
 
   const searchTicket = useRef(0);
@@ -727,6 +716,13 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
     setErrorAction(null);
   };
 
+  // Who the button invites: the one person found, the one picked among more, or the address typed.
+  const typedLongEnough = searchQuery.trim().length >= 3;
+  const invitee = typedLongEnough && !errorAction ? searchResults.find((u) => u.id === inviteeId) ?? (searchResults.length === 1 ? searchResults[0] : undefined) : undefined;
+  const byEmail = typedLongEnough && searchResults.length === 0 && !isSearching && !errorAction && isValidEmail(searchQuery);
+  const inviteName = invitee ? invitee.full_name || invitee.email : byEmail ? searchQuery.trim() : null;
+  const inviteMissing = !typedLongEnough ? t('Type a name or an email.') : !invitee && searchResults.length > 1 ? t('Pick who to invite.') : null;
+
   const userInitials = (user: SearchUser) =>
     user.full_name
       ?.split(' ')
@@ -746,11 +742,11 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
   // are the admins' list only. Phones keep everything on one page.
   const memberTabs: HubTab[] = [
     ...(isAdmin
-      ? [{ key: 'all', label: t('Everyone'), icon: <Users />, count: deputyCount === undefined ? undefined : members.length + deputyCount }]
+      ? [{ key: 'all', label: t('Everyone'), count: deputyCount == null ? undefined : members.length + deputyCount }]
       : []),
-    { key: 'band', label: t('Band'), icon: <Music />, count: members.length },
-    ...(isAdmin ? [{ key: 'deputies', label: t('Subs'), icon: <UserCheck />, count: deputyCount }] : []),
-    { key: 'admins', label: t('Admins'), icon: <Crown />, count: stats.admins },
+    { key: 'band', label: t('Band'), count: members.length },
+    ...(isAdmin ? [{ key: 'deputies', label: t('Subs'), count: deputyCount ?? undefined }] : []),
+    { key: 'admins', label: t('Admins'), count: stats.admins },
   ];
   const tabKeys = memberTabs.map((x) => x.key);
   const activeTab: MemberTab = hubShell ? (tabKeys.includes(memberTab) ? memberTab : (tabKeys[0] as MemberTab)) : 'all';
@@ -767,6 +763,29 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
     });
   }, [members, activeTab, memberFind, hubShell]);
 
+  const [coverageShown, setCoverageShown] = useState(false);
+  const subs = useKeptPart();
+  const showCoverage = beside && activeTab === 'deputies' && coverageShown;
+  const asked = askedMember ? members.find((m) => m.user_id === askedMember && (activeTab !== 'admins' || m.role === 'admin')) : undefined;
+  const restingId = useRestingId({
+    on: beside && showMemberList,
+    open: detailId,
+    ids: members.map((m) => m.id),
+    // "Sam joined": Sam's. Else their own page: what comes next for them, and their money.
+    first: (asked ?? visibleMembers.find((m) => m.user_id === authUser?.id) ?? visibleMembers[0])?.id,
+    scope: `${selectedBand?.id} ${activeTab} ${asked?.id ?? ''}`,
+  });
+  useRestingTouch(!!restingId, () => setDetailId(restingId));
+  /** Whose page is on screen. */
+  const shownId = showCoverage ? null : restingId ?? detailId;
+  useEffect(() => {
+    if (!askedMember || !beside) return;
+    const itsPage = !!shownId && members.find((m) => m.id === shownId)?.user_id === askedMember;
+    if (askedSeen.current === null) askedSeen.current = itsPage ? activeTab : null;
+    // (Nobody beside, on the same tab: something else is in front, or the list is read again.)
+    else if (askedSeen.current !== activeTab || (shownId && !itsPage)) setAskedMember(null);
+  }, [askedMember, beside, shownId, activeTab, members]);
+
   const laptop = useLaptopPose();
   const statsRow = (
     <div className="flex gap-2">
@@ -777,7 +796,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
   );
 
   // Two lines: the first word, then the rest ("Band / members").
-  const [titleFirst, ...titleRest] = t('Band members').split(' ');
+  const [titleFirst, ...titleRest] = t('Members').split(' ');
   const screenTitle = titleRest.length ? <>{titleFirst}<br />{titleRest.join(' ')}</> : titleFirst;
 
   if (!bandFeatures || bandsNotLoaded) {
@@ -800,36 +819,31 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
           <p role="alert" className="bw-body-sm text-destructive">{memberNotice}</p>
         )}
         {/* 211: a failure on a member whose page isn't open stays here, with Try again. */}
-        {memberAlert && memberAlert.memberId !== detailId && (
+        {memberAlert && memberAlert.memberId !== shownId && (
           <ActionError message={memberAlert.message} onRetry={memberAlert.retry} />
         )}
         {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-          </div>
+          <SkeletonRows look="cards" lead="circle" />
         ) : loadFailed && members.length === 0 ? (
           <LoadFailed message={t('Couldn’t load your band')} onRetry={() => void fetchMembers()} />
         ) : members.length === 0 ? (
-          <Card className="items-center text-center py-10 gap-4">
-            <UserPlus className="w-10 h-10 text-muted-foreground" />
-            <div className="flex flex-col gap-1">
-              <h2 className="bw-h3">{t('No members yet')}</h2>
-              <p className="bw-body-sm text-muted-foreground">{t('Invite your bandmates to collaborate.')}</p>
-            </div>
-          </Card>
+          <EmptyState title={t('No members yet')}>{t('Invite your bandmates to collaborate.')}</EmptyState>
         ) : (
           <>
             {/* Phone: the counts are the line under the title (U1.3). */}
             <SavedCopyLine savedAt={savedAt} />
 
-            {showMemberList && visibleMembers.length === 0 && (
-              <p className="bw-body-md text-muted-foreground py-6">{t('No matches')}</p>
-            )}
+            <NoMatch
+              read
+              when={showMemberList && visibleMembers.length === 0}
+              query={hubShell ? memberFind : ''}
+              onClear={() => setMemberFind('')}
+              filter={activeTab === 'admins' ? { name: t('Admins'), onClear: () => setMemberTab('all') } : null}
+            />
             {showMemberList && visibleMembers.length > 0 && (
             <ul className="flex flex-col gap-4" aria-label={t('All members')}>
               {visibleMembers.map((member, i) => {
                 const name = member.stage_name || personName(member.profile, t('Unknown'));
-                const open = actionMenuId === member.id;
                 const roleLabel = member.role === 'admin' ? t('Admin') : member.role === 'member' ? t('Member') : member.role;
                 const isMe = !!authUser?.id && member.user_id === authUser.id;
                 return (
@@ -846,95 +860,75 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
                       data-testid="member-row"
                       {...spot('member', member.user_id)}
                       className={cn(
-                        'relative flex items-center gap-3 p-4 pr-3 rounded-[24px] border-[1.5px]',
+                        // Larger text: the menu and the arrow go under the name, which keeps its words whole.
+                        'relative flex flex-wrap items-center justify-end gap-3 p-4 pr-3 rounded-[24px] border-[1.5px]',
                         // Tablet shell (a/20): the member open beside the list is the selected row (inverse + check).
-                        hubShell && detailId === member.id
-                          ? 'bg-surface-inverse text-surface-inverse-foreground border-transparent'
-                          : cn('bg-card text-card-foreground', open || detailId === member.id ? 'border-foreground' : 'border-transparent'),
+                        hubShell && shownId === member.id
+                          ? 'bw-row-open border-transparent'
+                          : cn('bg-card text-card-foreground', shownId === member.id ? 'border-foreground' : 'border-transparent'),
                       )}
                     >
                       <button
                         type="button"
                         data-spot-focus
+                        data-hub-row
+                        aria-current={hubShell && shownId === member.id ? 'true' : undefined}
                         // Another member's row replaces the open page: a changed fee there asks first (213).
                         onClick={() =>
                           runGuarded(() => {
-                            setActionMenuId(null);
                             setDetailId(member.id);
                           })
                         }
                         aria-label={t('Open {name}', { name })}
-                        className="flex-1 min-w-0 flex items-center gap-3 text-left after:absolute after:inset-0 after:rounded-[24px] after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--ring)]"
+                        className="flex-1 basis-40 min-w-0 flex items-center gap-3 text-left after:absolute after:inset-0 after:rounded-[24px] after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--ring)]"
                       >
                       <Avatar
                         src={member.profile?.avatar_url}
                         alt={personName(member.profile)}
                         initials={getInitials(member)}
-                        accent={member.role === 'admin'}
                       />
                       <div className="flex-1 min-w-0 flex flex-col gap-1">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="bw-label-md truncate">{name}</span>
+                          <span className={cn(ROW_TITLE, 'min-w-0')}>{name}</span>
                         </div>
-                        <span className="flex items-start gap-1.5 min-w-0 bw-body-sm text-muted-foreground">
+                        <span className={'flex items-start gap-1.5 min-w-0 bw-label-sm text-muted-foreground'}>
                           {memberInstrument(member) && (
                             <InstrumentIcon instrumentId={memberInstrument(member)} className="w-3.5 h-3.5 shrink-0 mt-[0.2em]" aria-hidden />
                           )}
                           {/* Wraps on narrow screens: "just joined" is never cut (Dec 20 feedback 214). */}
-                          <span className="min-w-0 break-words">{[instrumentText(memberInstrument(member)), roleLabel, justJoined.has(member.user_id) ? t('just joined') : null].filter(Boolean).join(' · ')}</span>
+                          <span className="min-w-0 break-words">{[instrumentText(memberInstrument(member)), roleLabel, justJoined.has(member.user_id) ? t('just joined') : null].filter(Boolean).join('\u00a0· ')}</span>
                         </span>
                       </div>
                       </button>
-                      {hubShell && detailId === member.id && <Check className="w-5 h-5 shrink-0" aria-hidden />}
-                      <IconButton
+                      {/* The row opens the person: the arrow says so. "…" is the admins' shortcut; a member's email and Leave band are on the page. */}
+                      <div className="flex items-center shrink-0">
+                      {isAdmin && <RowMenu
                         label={t('Actions for {name}', { name })}
-                        variant="ghost"
-                        size="sm"
-                        icon={<MoreHorizontal />}
-                        aria-expanded={open}
-                        className="relative z-10"
-                        onClick={() => setActionMenuId(open ? null : member.id)}
-                      />
+                        name={name}
+                        actions={[
+                          ...(member.profile?.email ? [{ label: t('Email'), icon: <Mail />, run: () => handleEmailMember(member.profile!.email) }] : []),
+                          ...(isMe ? [{ label: aloneInBand ? t('Delete band') : t('Leave band'), icon: aloneInBand ? <Trash2 /> : <LogOut />, danger: true, run: handleLeave }] : []),
+                          ...(!isMe
+                            ? [
+                                member.role === 'admin'
+                                  ? { label: t('Make member'), icon: <UserCog />, run: () => void handleToggleRole(member) }
+                                  : canBeAdmin(member)
+                                    ? { label: t('Make admin'), icon: <Crown />, run: () => void handleToggleRole(member) }
+                                    : {
+                                        label: t('Make admin'),
+                                        icon: <Crown />,
+                                        hint: (adminLimit ?? activeAdmins) === 1 ? t('Your band’s plan has room for one admin.') : t('Your band’s plan has room for {count} admins.', { count: adminLimit ?? activeAdmins }),
+                                        // No dead end (owner 12-13): the plan sheet says why and the way to more admins.
+                                        run: () => showPlanLimit({ key: 'admins', bandId: selectedBand?.id ? String(selectedBand.id) : null, used: activeAdmins, limit: adminLimit }),
+                                      },
+                                { label: t('Remove from band'), icon: <Trash2 />, danger: true, run: () => handleRemoveMember(member) },
+                              ]
+                            : []),
+                        ]}
+                      />}
+                      {hubShell && shownId === member.id ? <Check className="w-5 h-5 shrink-0" aria-hidden /> : <ChevronRight className="w-5 h-5 shrink-0" aria-hidden />}
+                      </div>
                     </div>
-
-                    {/* Member menu (Figma: dark card under the row) */}
-                    <AnimatePresence>
-                      {open && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="overflow-hidden -mt-4"
-                        >
-                          <div className="dark mt-4 p-2 rounded-[24px] bg-sheet text-sheet-foreground flex flex-col gap-1" role="menu">
-                            {member.profile?.email && (
-                              <MenuRow icon={<Mail />} label={t('Email')} onClick={() => handleEmailMember(member.profile!.email)} />
-                            )}
-                            {isMe && (
-                              <MenuRow icon={aloneInBand ? <Trash2 /> : <LogOut />} label={aloneInBand ? t('Delete band') : t('Leave band')} danger onClick={handleLeave} />
-                            )}
-                            {isAdmin && !isMe && (
-                              <>
-                                {member.role === 'admin' ? (
-                                  <MenuRow icon={<UserCog />} label={t('Make member')} onClick={() => handleToggleRole(member)} />
-                                ) : canBeAdmin(member) ? (
-                                  <MenuRow icon={<Crown />} label={t('Make admin')} onClick={() => handleToggleRole(member)} />
-                                ) : (
-                                  <MenuRow
-                                    icon={<Crown />}
-                                    label={t('Make admin')}
-                                    hint={(adminLimit ?? activeAdmins) === 1 ? t('Your band’s plan has room for one admin.') : t('Your band’s plan has room for {count} admins.', { count: adminLimit ?? activeAdmins })}
-                                    // No dead end (owner 12-13): the plan sheet says why and the way to more admins.
-                                    onClick={() => showPlanLimit({ key: 'admins', bandId: selectedBand?.id ? String(selectedBand.id) : null, used: activeAdmins, limit: adminLimit })}
-                                  />
-                                )}
-                                <MenuRow icon={<Trash2 />} label={t('Remove from band')} danger onClick={() => handleRemoveMember(member)} />
-                              </>
-                            )}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
                   </motion.li>
                 );
               })}
@@ -952,12 +946,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
             reloadKey={invitesReload}
           />
         )}
-        {isAdmin && !loading && selectedBand?.id && showDeputies && <DeputiesSection
-            bandId={selectedBand.id}
-            bandName={selectedBand.name}
-            members={members.map((m) => ({ name: m.stage_name || personName(m.profile, t('Unknown')), instrument: memberInstrument(m) }))}
-            onCount={setDeputyCount}
-          />}
+        <div ref={subs.slot} className="contents" />
     </>
   );
   const memberDetail = (
@@ -965,7 +954,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
       {/* Member detail (Figma "Band / Member detail – stats"): trailing pane on the open Duo, detail column on a tablet. */}
       <AnimatePresence>
         {(() => {
-          const m = detailId ? members.find((x) => x.id === detailId) : undefined;
+          const m = shownId ? members.find((x) => x.id === shownId) : undefined;
           if (!m || !selectedBand?.id) return null;
           const self = !!authUser?.id && m.user_id === authUser.id;
           // createChat lets a member write only to admins.
@@ -996,12 +985,17 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
             <MemberDetail
               key={m.id}
               member={m}
+              beside={beside}
               bandId={selectedBand.id}
               bandName={selectedBand.name}
               viewerId={authUser?.id}
               viewerIsAdmin={isAdmin}
               initials={getInitials(m)}
               canBeAdmin={canBeAdmin(m)}
+              adminLimit={{
+                line: (adminLimit ?? activeAdmins) === 1 ? t('Your band’s plan has room for one admin.') : t('Your band’s plan has room for {count} admins.', { count: adminLimit ?? activeAdmins }),
+                onOpen: () => showPlanLimit({ key: 'admins', bandId: selectedBand?.id ? String(selectedBand.id) : null, used: activeAdmins, limit: adminLimit }),
+              }}
               onClose={() => setDetailId(null)}
               actionError={memberAlert?.memberId === m.id ? { message: memberAlert.message, onRetry: memberAlert.retry } : null}
               onMessage={canMessage ? () => void message() : undefined}
@@ -1042,6 +1036,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
       )}
 
       <BwSheet
+        tone="light"
         open={leaveOpen}
         onClose={() => !leaving && setLeaveOpen(false)}
         overline={selectedBand?.name}
@@ -1058,13 +1053,14 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
           </div>
         }
       >
-        <p className="bw-body-md text-sheet-foreground/80">
+        <p className="bw-body-md text-muted-foreground">
           {t("You lose access to the band's events, chats and repertoire. An admin can invite you again later.")}
         </p>
       </BwSheet>
 
       {/* Dec 20 feedback 216: alone in the band, leaving is deleting it (typed name to confirm). */}
       <BwSheet
+        tone="light"
         open={deleteOpen}
         onClose={closeDelete}
         overline={selectedBand?.name}
@@ -1072,7 +1068,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
         zIndex={102}
         footer={
           paidPlan ? (
-            <PillButton variant="outline" onClick={closeDelete}>{t('OK')}</PillButton>
+            <PillButton variant="outline" onClick={closeDelete}>{t('Close')}</PillButton>
           ) : (
             <div className="grid grid-cols-2 gap-2">
               <PillButton variant="outline" onClick={closeDelete} disabled={deleting}>
@@ -1087,16 +1083,15 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
       >
         <div className="flex flex-col gap-4">
           {paidPlan ? (
-            <p className="bw-body-md text-sheet-foreground/80">
-              {t('{band} has a paid plan. End the plan in Settings first, then you can delete the band.', { band: selectedBand?.name || t('the band') })}
+            <p className="bw-body-md text-muted-foreground">
+              {t('{band} has a paid plan. End the plan in {place} first, then you can delete the band.', { place: placeOf('plan', t), band: selectedBand?.name || t('the band') })}
             </p>
           ) : (
             <>
-              <p className="bw-body-md text-sheet-foreground/80">
+              <p className="bw-body-md text-muted-foreground">
                 {t('You’re the only one in {band}, so leaving deletes it. Gigs, songs and quotes go too.', { band: selectedBand?.name || t('the band') })}
               </p>
               <PillField
-                tone="sheet"
                 label={t('Type the band’s name')}
                 value={deleteName}
                 onChange={(e) => setDeleteName(e.target.value)}
@@ -1111,8 +1106,9 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
         </div>
       </BwSheet>
 
-      {/* Invite member (Figma Sheet, Style=Dark) */}
+      {/* Invite member */}
       <BwSheet
+        tone="light"
         open={!!pendingRemoval || !!removed}
         onClose={closeRemoval}
         overline={selectedBand?.name}
@@ -1120,7 +1116,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
         zIndex={102}
         footer={
           removed ? (
-            <PillButton variant="white" onClick={closeRemoval}>
+            <PillButton variant="outline" onClick={closeRemoval}>
               {t('Done')}
             </PillButton>
           ) : removalGigs.state !== 'ok' ? (
@@ -1140,19 +1136,19 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
         }
       >
         {removed ? (
-          <div className="flex flex-col gap-3 bw-body-md text-sheet-foreground/80">
+          <div className="flex flex-col gap-3 bw-body-md text-muted-foreground">
             <p>{t('Their spot is open on these gigs. Find a sub on each:')}</p>
             <ul className="flex flex-col gap-2" aria-label={t('Gigs that need a sub')}>
               {removed.gigs.map((g) => (
-                <li key={g.eventId} className="flex items-center gap-3 rounded-[16px] bg-sheet-foreground/[0.08] px-3 py-2.5">
+                <li key={g.eventId} className="flex items-center gap-3 rounded-[16px] bg-card px-3 py-2.5">
                   <span className="flex-1 min-w-0 flex flex-col">
-                    <span className="bw-label-md text-sheet-foreground truncate">{g.title}</span>
-                    <span className="bw-body-sm text-sheet-foreground/70 truncate">{gigLine(g)}</span>
+                    <span className={cn(LIST_TITLE, 'text-foreground')}>{g.title}</span>
+                    <span className="bw-body-sm text-muted-foreground truncate">{gigLine(g)}</span>
                   </span>
                   {onOpenEvent && (
                     <PillButton
                       size="sm"
-                      variant="white"
+                      variant="outline"
                       fullWidth={false}
                       className="shrink-0"
                       onClick={() => {
@@ -1169,7 +1165,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
             </ul>
           </div>
         ) : (
-          <div className="flex flex-col gap-3 bw-body-md text-sheet-foreground/80">
+          <div className="flex flex-col gap-3 bw-body-md text-muted-foreground">
             <p>
               {t("{name} loses access to the band's events, chats and repertoire. You can invite them again later.", { name: removalName })}
             </p>
@@ -1184,9 +1180,9 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
               <>
                 <ul className="flex flex-col gap-2" aria-label={t('Gigs that lose {name}', { name: removalName })}>
                   {removalGigs.gigs.map((g) => (
-                    <li key={g.eventId} className="flex flex-col rounded-[16px] bg-sheet-foreground/[0.08] px-3 py-2.5">
-                      <span className="bw-label-md text-sheet-foreground truncate">{g.title}</span>
-                      <span className="bw-body-sm text-sheet-foreground/70 truncate">{gigLine(g)}</span>
+                    <li key={g.eventId} className="flex flex-col rounded-[16px] bg-card px-3 py-2.5">
+                      <span className={cn(LIST_TITLE, 'text-foreground')}>{g.title}</span>
+                      <span className="bw-body-sm text-muted-foreground truncate">{gigLine(g)}</span>
                     </li>
                   ))}
                 </ul>
@@ -1202,42 +1198,75 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
         )}
       </BwSheet>
 
-      <BwSheet open={showInvite} onClose={closeInvite} overline={selectedBand?.name} title={t('Invite member')} zIndex={102}>
+      <BwSheet tone="light" open={showInvite} onClose={closeInvite} overline={selectedBand?.name} title={t('Invite member')} zIndex={102}
+        footer={
+          // Always there: pale until it knows who, and saying what is missing. One lime, however many people the search finds.
+          <div data-keep-keyboard="" className="flex flex-col gap-2">
+            {inviteMissing && <p className="bw-body-sm text-muted-foreground text-center">{inviteMissing}</p>}
+            <BottomAction tells words={t('Invite', { context: 'verb' })} about={inviteName || null} spoken={inviteName ? t('Invite {name}', { name: inviteName }) : undefined}
+              className={PILL_WRAPS}
+              icon={<Send className="w-4 h-4 shrink-0" />}
+              loading={inviting}
+              disabled={!inviteName}
+              {...keyboardSafeTap(() => {
+                if (inviting || !inviteName) return;
+                if (invitee) void handleAddUser(invitee);
+                else void handleInviteByEmail();
+              })}
+             />
+          </div>
+        }
+      >
         {/* data-keep-keyboard: a tap on a result, a role or Invite works on the
             first touch, while typing (closing the keyboard first would drop the
             bottom sheet under the finger and the tap would miss). */}
-        <div data-keep-keyboard="" className="dark flex flex-col gap-3 text-sheet-foreground">
-          {/* Search (white pill) */}
-          <label className="flex items-center gap-3 h-12 px-4 rounded-full bg-white text-black">
-            <span className="sr-only">{t('Search BandWith users')}</span>
-            <Search className="w-[18px] h-[18px] shrink-0" aria-hidden />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                // "Marta is already in this band" was about the text before (207).
-                setError(null);
-                setErrorAction(null);
-              }}
-              placeholder={t('Name or email address…')}
-              autoComplete="off"
-              className="flex-1 min-w-0 bg-transparent outline-none bw-body-lg placeholder:text-black/40"
-            />
-            {isSearching ? (
-              <Loader2 className="w-[18px] h-[18px] shrink-0 animate-spin text-black/50" />
-            ) : (
-              searchQuery && (
-                <button type="button" {...keyboardSafeTap(() => setSearchQuery(''))} aria-label={t('Clear search')} className="-m-2 p-2 shrink-0 text-black/50">
+        <div data-keep-keyboard="" className="flex flex-col gap-3">
+          {/* The same field as every other search in a sheet. */}
+          <PillField
+            hideLabel
+            label={t('Search BandWith users')}
+            icon={<Search className="w-5 h-5" />}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              // "Marta is already in this band" was about the text before (207).
+              setError(null);
+              setErrorAction(null);
+            }}
+            placeholder={t('Name or email address…')}
+            autoComplete="off"
+            trailing={
+              isSearching ? (
+                <Loader2 className="w-[18px] h-[18px] shrink-0 animate-spin text-muted-foreground" />
+              ) : searchQuery ? (
+                <button type="button" {...keyboardSafeTap(() => setSearchQuery(''))} aria-label={t('Clear search')} className="relative -m-2 p-2 shrink-0 text-muted-foreground after:absolute after:-inset-1.5">
                   <X className="w-4 h-4" />
                 </button>
-              )
-            )}
-          </label>
+              ) : undefined
+            }
+          />
+
+          {canPickContact() && (
+            <PillButton
+              variant="outline"
+              size="sm"
+              icon={<Users className="w-[18px] h-[18px]" />}
+              onClick={async () => {
+                const email = await pickContactEmail();
+                if (email === null) return;
+                setErrorAction(null);
+                setError(email ? null : t('That contact has no email address.'));
+                if (email) setSearchQuery(email);
+              }}
+            >
+              {t('Import from contacts')}
+            </PillButton>
+          )}
 
           {/* Access first: chosen before the Invite button below (UX review 12-15). */}
           <section className="flex flex-col gap-3">
-            <h3 className="bw-label-sm text-sheet-foreground/70">{t('Access')}</h3>
+            <h3 className="bw-label-sm text-muted-foreground">{t('Access')}</h3>
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
@@ -1254,14 +1283,14 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
                     {...keyboardSafeTap(() => setInviteRole(role.value))}
                     className={cn(
                       'flex flex-col gap-1 p-4 rounded-[24px] text-left active:scale-[0.98] transition-[transform,background-color]',
-                      selected ? 'bg-sheet-foreground text-sheet' : 'bg-sheet-foreground/[0.08] text-sheet-foreground',
+                      selected ? 'bg-foreground text-background' : 'bg-card text-foreground',
                     )}
                   >
                     <span className="bw-label-md flex items-center gap-1.5">
                       {selected && <Check className="w-4 h-4 shrink-0" aria-hidden />}
                       {role.label}
                     </span>
-                    <span className={cn('bw-body-sm', !selected && 'text-sheet-foreground/80')}>{role.desc}</span>
+                    <span className={cn('bw-body-sm', !selected && 'text-muted-foreground')}>{role.desc}</span>
                   </button>
                 );
               })}
@@ -1273,24 +1302,32 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
           {/* Results */}
           {searchResults.length > 0 && (
             <section className="flex flex-col gap-3">
-              <h3 className="bw-label-sm text-sheet-foreground/70">{t('Found in BandWith')}</h3>
-              {searchResults.map((user) => (
-                <motion.div
-                  key={user.id}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="flex items-center gap-3 p-3 rounded-[24px] bg-sheet-foreground/[0.08]"
-                >
-                  <Avatar src={user.avatar_url} alt={user.full_name || user.email} initials={userInitials(user)} />
-                  <div className="flex-1 min-w-0 flex flex-col gap-1">
-                    <span className="bw-label-md truncate">{user.full_name || t('No name')}</span>
-                    <span className="bw-body-sm text-sheet-foreground/70 truncate">{user.email}</span>
-                  </div>
-                  <PillButton size="sm" fullWidth={false} {...keyboardSafeTap(() => { if (!inviting) handleAddUser(user); })} disabled={inviting} aria-label={t('Invite {name}', { name: user.full_name || user.email })}>
-                    {t('Invite', { context: 'verb' })}
-                  </PillButton>
-                </motion.div>
-              ))}
+              <h3 className="bw-label-sm text-muted-foreground">{t('Found in BandWith')}</h3>
+              <div role="radiogroup" aria-label={t('Found in BandWith')} className="flex flex-col gap-2">
+                {searchResults.map((user) => {
+                  const picked = invitee?.id === user.id;
+                  return (
+                    <button
+                      key={user.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={picked}
+                      {...keyboardSafeTap(() => setInviteeId(user.id))}
+                      className={cn(
+                        'flex items-center gap-3 p-3 rounded-[24px] text-left active:scale-[0.98] transition-[transform,background-color]',
+                        picked ? 'bg-foreground text-background' : 'bg-card text-foreground',
+                      )}
+                    >
+                      <Avatar src={user.avatar_url} alt={user.full_name || user.email} initials={userInitials(user)} />
+                      <span className="flex-1 min-w-0 flex flex-col gap-1">
+                        <span className="bw-label-md [overflow-wrap:anywhere]">{user.full_name || t('No name')}</span>
+                        <span className={cn('bw-body-sm [overflow-wrap:anywhere]', !picked && 'text-muted-foreground')}>{user.email}</span>
+                      </span>
+                      {picked && <Check className="w-5 h-5 shrink-0" aria-hidden />}
+                    </button>
+                  );
+                })}
+              </div>
             </section>
           )}
 
@@ -1298,8 +1335,8 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
           {/* Not under "… is already in this band" (207), which said the opposite. */}
           {searchQuery.trim().length >= 3 && searchResults.length === 0 && !isSearching && !errorAction && (
             <div className="flex flex-col items-center gap-3 py-4 text-center">
-              <UserPlus className="w-8 h-8 text-sheet-foreground/50" />
-              <p className="bw-body-sm text-sheet-foreground/70">
+              <UserPlus className="w-8 h-8 text-muted-foreground" />
+              <p className="bw-body-sm text-muted-foreground">
                 {/* "mar@" is not an address yet: no invite until it is a whole one. */}
                 {!searchQuery.includes('@')
                   ? t('Nobody on BandWith by that name. Type their email to invite them.')
@@ -1307,37 +1344,23 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
                     ? t('Not on BandWith yet. We’ll email them a link to join {band}.', { band: selectedBand?.name || t('the band') })
                     : t('Enter a valid email address.')}
               </p>
-              {isValidEmail(searchQuery) && (
-                <PillButton
-                  size="md"
-                  fullWidth={false}
-                  loading={inviting}
-                  icon={<Send className="w-4 h-4" />}
-                  {...keyboardSafeTap(() => {
-                    if (!inviting) handleInviteByEmail();
-                  })}
-                  className="max-w-full [&>span]:min-w-0 [&>span]:truncate"
-                >
-                  {t('Invite {name}', { name: searchQuery })}
-                </PillButton>
-              )}
             </div>
           )}
 
           {inviteSuccess && (
-            <div role={inviteWarn ? 'alert' : 'status'} className="flex items-center gap-3 p-4 rounded-[16px] bg-sheet-foreground/[0.08]">
+            <div role={inviteWarn ? 'alert' : 'status'} className="flex items-center gap-3 p-4 rounded-[16px] bg-card">
               {inviteWarn
-                ? <AlertTriangle className="w-[18px] h-[18px] shrink-0 text-warning" aria-hidden />
+                ? <AlertTriangle className="w-[18px] h-[18px] shrink-0" aria-hidden />
                 : <Check className="w-[18px] h-[18px] shrink-0 text-success" />}
               <span className="bw-body-sm">{inviteSuccess}</span>
             </div>
           )}
           {inviteShare && (
-            <div className="flex flex-col gap-3 p-4 rounded-[16px] bg-sheet-foreground/[0.08]">
+            <div className="flex flex-col gap-3 p-4 rounded-[16px] bg-card">
               {/* 210: whose code this is. */}
-              <span className="bw-label-sm text-sheet-foreground/70">{t('Invite code · {name}', { name: inviteShare.name })}</span>
+              <span className="bw-label-sm text-muted-foreground">{t('Invite code · {name}', { name: inviteShare.name })}</span>
               <span className="bw-body-sm font-mono select-all [overflow-wrap:anywhere]">{inviteShare.code}</span>
-              <span className="bw-body-sm text-sheet-foreground/70">
+              <span className="bw-body-sm text-muted-foreground">
                 {inviteShare.url
                   ? t('They install BandWith, sign up and paste this code, or open the link.')
                   : t('They install BandWith, sign up and paste this code.')}
@@ -1356,6 +1379,8 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
                   {codeCopied ? t('Copied') : t('Copy code')}
                 </PillButton>
                 <PillButton
+                  // The next person is being typed: the lime one is Invite.
+                  variant={searchQuery ? 'outline' : 'primary'}
                   onClick={async () => {
                     const text = [
                       selectedBand?.name ? t('Join {band} on BandWith.', { band: selectedBand.name }) : t('Join our band on BandWith.'),
@@ -1387,33 +1412,59 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
     </>
   );
 
+  // The same place in both layouts: a tablet turned or a foldable closed keeps what is being typed (a member's
+  // instrument and fee, a sub).
+  const over = (
+    <React.Fragment key="over">
+      {memberDetail}
+      {memberOverlays}
+      {isAdmin && !loading && selectedBand?.id && showDeputies && subs.keep(
+        <DeputiesSection
+          bandId={selectedBand.id}
+          bandName={selectedBand.name}
+          members={members.map((m) => ({ name: m.stage_name || personName(m.profile, t('Unknown')), instrument: memberInstrument(m) }))}
+          onCount={countDeputies}
+          coverageBeside={beside && activeTab === 'deputies'}
+          onCoverage={setCoverageShown}
+        />,
+      )}
+    </React.Fragment>
+  );
+
   if (hubShell) {
     return (
       <AskAdminHere.Provider value={askAdminHere}>
         <HubLayout
           data-testid="members-hub"
-          title={t('Band members')}
+          title={t('Members')}
           overline={selectedBand?.name}
           context={memberContext}
           onBack={onClose}
           actions={<AcademyHelpButton article="band-members" />}
           search={members.length > 0 ? { value: memberFind, onChange: setMemberFind, placeholder: t('Name, instrument…') } : undefined}
           tabs={memberTabs}
-          tab={memberTab}
-          onTab={(k) => setMemberTab(k as MemberTab)}
-          primary={isAdmin && !loading && !(loadFailed && members.length === 0) ? (
-        <PillButton icon={<Plus className="w-[18px] h-[18px]" />} onClick={() => setShowInvite(true)}>
-          {members.length === 0 ? t('Invite first member') : t('Invite member')}
+          // Not `memberTab`: a member has no Everyone, and no tab was marked (the band's is what is listed).
+          tab={activeTab}
+          closeDetailOnTab={false}
+          onTab={(k) =>
+            runGuarded(() => {
+              setDetailId(null);
+              setMemberTab(k as MemberTab);
+            })
+          }
+          primary={isAdmin && !loading && !(loadFailed && members.length === 0) ? (variant) => (
+        <PillButton size="main" variant={variant} spoken={members.length === 0 ? t('Invite first member') : undefined} icon={<Plus className="w-[18px] h-[18px]" />} onClick={() => setShowInvite(true)}>
+          {t('Invite member')}
         </PillButton>
           ) : undefined}
-          detailOpen={!!detailId}
+          detailOpen={showCoverage || !!shownId}
+          waiting={loading || (activeTab === 'deputies' && deputyCount === undefined)}
           onCloseDetail={() => runGuarded(() => setDetailId(null))}
           emptyDetail={t('Pick someone to see their gigs and pay.')}
         >
           {memberContent}
         </HubLayout>
-        {memberDetail}
-        {memberOverlays}
+        {over}
       </AskAdminHere.Provider>
     );
   }
@@ -1432,7 +1483,7 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
         onBack={onClose}
         overline={selectedBand?.name}
         title={screenTitle}
-        collapseTitle={t('Band members')}
+        collapseTitle={t('Members')}
         // Part U · U1.3: the counts are one line, the people come first.
         context={memberContext}
         actions={
@@ -1450,22 +1501,19 @@ export const BandMembersView: React.FC<BandMembersViewProps> = ({ onClose, onCre
         {memberContent}
       </div>
 
-      {memberDetail}
-
       {/* Primary CTA (Figma Button, lime) */}
       {isAdmin && !loading && !(loadFailed && members.length === 0) && (
         // z-20: above the rows' "…" buttons (z-10), which showed through on Duo closed.
         <div className="bw-sticky-cta sticky bottom-0 z-20 px-4 pt-3 bg-background" style={{ paddingBottom: 'calc(var(--safe-bottom) + 16px)' }}>
           <div className="max-w-2xl mx-auto w-full">
-            <PillButton icon={<Plus className="w-[18px] h-[18px]" />} onClick={() => setShowInvite(true)}>
-              {members.length === 0 ? t('Invite first member') : t('Invite member')}
+            <PillButton spoken={members.length === 0 ? t('Invite first member') : undefined} icon={<Plus className="w-[18px] h-[18px]" />} onClick={() => setShowInvite(true)}>
+              {t('Invite member')}
             </PillButton>
           </div>
         </div>
       )}
-
-      {memberOverlays}
     </motion.div>
+    {over}
     </AskAdminHere.Provider>
   );
 };

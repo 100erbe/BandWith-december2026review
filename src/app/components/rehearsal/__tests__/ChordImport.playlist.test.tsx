@@ -44,7 +44,7 @@ describe('iReal Pro: a playlist opens whole (305)', () => {
   it('shows every song, not the ones matching the title, and never "No songs match"', () => {
     render(<ChordImportSheet open onClose={() => {}} onPick={() => {}} title="Ferry Lights" />);
     pasteLink(LIST);
-    expect(screen.queryByText('No songs match.')).toBeNull();
+    expect(screen.queryByText(/^No match for/)).toBeNull();
     expect((screen.getByRole('textbox', { name: 'Find a song' }) as HTMLInputElement).value).toBe('');
     for (const name of ['Harbor Lights', 'Autumn in Queens', 'Harbor Lights (live)', 'Night Train to Yonkers']) expect(screen.getByText(name)).toBeTruthy();
   });
@@ -73,7 +73,7 @@ describe('iReal Pro: the forum opens on the title, several songs come in at once
     render(<ChordImportSheet open onClose={onClose} onPick={() => {}} onPickMany={onPickMany} title="Harbor Lights" />);
     pasteLink(LIST);
     const box = (name: RegExp) => screen.getByRole('checkbox', { name });
-    expect(box(/^Harbor Lights Doe/).getAttribute('aria-checked')).toBe('true');
+    expect(box(/^Harbor Lights ?Doe/).getAttribute('aria-checked')).toBe('true');
     expect(box(/^Harbor Lights \(live\)/).getAttribute('aria-checked')).toBe('true');
     expect(box(/^Autumn in Queens/).getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: 'Import 2 songs' }));

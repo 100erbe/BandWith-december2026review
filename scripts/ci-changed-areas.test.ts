@@ -47,14 +47,14 @@ describe('ci.yml E2E layout', () => {
   // 12 shards kept the slowest around 25 minutes; by 12-17 it was back at 29-31,
   // and every merge-queue entry waited on it. 20 shards brought it near 19, but
   // Playwright cut them by test count: on 12-19 they ran 7.7 to 17.6 minutes.
-  // 12-20: 32 shards, cut by measured time (scripts/e2e-split.mjs), about 8
+  // 12-20: 48 shards, cut by measured time (scripts/e2e-split.mjs), about 8
   // minutes of tests each, so the slowest runners (up to ~25% slower) still end
   // near 10. The total is written once, in the matrix: the splitter's flag and
   // the job name read it from the strategy.
-  it('splits the app specs over 32 time-balanced shards, counted in one place', () => {
+  it('splits the app specs over 48 time-balanced shards, counted in one place', () => {
     const list = /shard: \[([\d, ]+)\]/.exec(job('e2e'));
     const shards = (list ? list[1] : '').split(',').map((n) => Number(n.trim()));
-    expect(shards).toEqual(Array.from({ length: 32 }, (_, i) => i + 1));
+    expect(shards).toEqual(Array.from({ length: 48 }, (_, i) => i + 1));
     expect(job('e2e')).toMatch(/node scripts\/e2e-split\.mjs --config e2e\/playwright\.config\.ts --timings e2e\/timings\/app\.json --shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/);
     expect(job('e2e')).toMatch(/pnpm e2e --test-list "\$RUNNER_TEMP\/shard-tests\.txt"/);
     expect(job('e2e')).toMatch(/name: E2E \(\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}\)/);
@@ -92,10 +92,15 @@ describe('ci.yml E2E layout', () => {
   });
 
   it('runs the app shards and the lifecycles only when the app can be affected', () => {
-    for (const id of ['e2e', 'e2e-lifecycles']) {
+    for (const id of ['e2e', 'e2e-lifecycles', 'e2e-prod']) {
       expect(job(id)).toMatch(/needs: changes/);
       expect(job(id)).toMatch(/if: needs\.changes\.outputs\.app == 'true'/);
     }
+  });
+
+  // 2026-12-26: a worker no browser would install had passed every suite, all of them on the demo build.
+  it('tries the released build too: its worker, and the app with no signal', () => {
+    expect(job('e2e-prod')).toMatch(/pnpm e2e:prod/);
   });
 
   // A site-only change still runs them; only a push already tested in the
@@ -157,7 +162,7 @@ describe('ci.yml E2E layout', () => {
     const gate = job('e2e-gate');
     expect(gate).toMatch(/name: E2E\n/);
     expect(gate).toMatch(/if: always\(\)/);
-    expect(gate).toMatch(/needs: \[changes, e2e, e2e-lifecycles, e2e-site\]/);
+    expect(gate).toMatch(/needs: \[changes, e2e, e2e-lifecycles, e2e-site, e2e-prod\]/);
     expect(gate).toMatch(/success\|skipped\)/);
     // A failed "changes" job must not pass as "everything skipped".
     expect(gate).toMatch(/needs\.changes\.result/);

@@ -35,6 +35,8 @@ export const PAGES: Record<string, string> = {
   songsInASetlist: 'guides/how-many-songs-in-a-setlist/index.html',
   stagePlotMaker: 'stage-plot-maker/index.html',
   setlistMaker: 'setlist-maker/index.html',
+  freeTools: 'free-tools/index.html',
+  guides: 'guides/index.html',
   templates: 'templates/index.html',
   techRider: 'templates/tech-rider/index.html',
   bandContract: 'templates/band-contract/index.html',
@@ -42,6 +44,9 @@ export const PAGES: Record<string, string> = {
   startABand: 'guides/how-to-start-a-band/index.html',
   compareOnsong: 'compare/onsong/index.html',
   bringYourBand: 'bring-your-band/index.html',
+  sheetMusicApp: 'sheet-music-app/index.html',
+  whatsNew: 'whats-new/index.html',
+  transposeASong: 'guides/transpose-a-song/index.html',
 };
 
 const read = (name: string) => readFileSync(path.resolve(SITE_ROOT, 'partials', `${name}.html`), 'utf8');

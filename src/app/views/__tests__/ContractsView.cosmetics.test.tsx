@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, within, waitFor } from '@testing-library/react';
 
 vi.mock('@/lib/services/contracts', async (orig) => ({
   ...(await orig<typeof import('@/lib/services/contracts')>()),
@@ -47,12 +47,19 @@ import { ContractsView } from '../ContractsView';
 afterEach(cleanup);
 
 describe('Contracts & docs', () => {
-  it('Edit: the gig chip reads its name, a separator, then its date', async () => {
+  it.each([
+    ['this season’s, with no year', '2026-10-30T12:00:00-04:00', 'Nov 16'],
+    ['far away, with its year', '2026-03-02T12:00:00-05:00', 'Nov 16, 2026'],
+  ])('Edit: the gig chip reads its name, a separator, then its date (%s)', async (_, now, date) => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(now).getTime());
     render(<ContractsView onBack={() => {}} bandId="b-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Actions for Technical rider' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    fireEvent.click(await within(await screen.findByRole('dialog', { name: 'Options' })).findByRole('button', { name: 'Edit' }));
     const chip = await screen.findByRole('button', { name: /Rooftop Session/ });
-    expect(chip.textContent).toBe('Rooftop Session · Nov 16, 2026');
+    expect(chip.getAttribute('aria-label')).toBe(`Rooftop Session · ${date}`);
+    // In sight: the name, then its date with the separator, apart by the chip's own gap.
+    expect([...chip.querySelectorAll('span')].map((x) => x.textContent)).toEqual(['Rooftop Session', `· ${date}`]);
+    vi.mocked(Date.now).mockRestore();
   });
 
   it('the list keeps its raised parts in its own stacking context, under the pinned New contract', async () => {
@@ -64,23 +71,28 @@ describe('Contracts & docs', () => {
     expect(list.className.split(/\s+/)).toContain('isolate');
   });
 
-  it('a card\'s "…" menu is on <body>, outside the list, so nothing in the page can cover it (gate 12-03)', async () => {
+  // Run 10 (axe, label-content-name-mismatch): the name was put together from pieces, in another order than what is seen.
+  it('a document is called by its own words, the title first', async () => {
+    render(<ContractsView onBack={() => {}} bandId="b-1" />);
+    const list = await screen.findByRole('list', { name: 'Documents (1)' });
+    const row = list.querySelector('li button')!;
+    expect(row.getAttribute('aria-labelledby')).toBeNull();
+    expect(row.getAttribute('aria-label')).toBeNull();
+    expect(row.textContent).toMatch(/^Technical rider/);
+  });
+
+  it('a card\'s "…" opens the Options sheet, outside the list, so nothing in the page can cover it (gate 12-03)', async () => {
     render(<ContractsView onBack={() => {}} bandId="b-1" />);
     const list = await screen.findByRole('list', { name: 'Documents (1)' });
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Technical rider' }));
-    const menu = await screen.findByRole('menu');
-    expect(list.contains(menu)).toBe(false);
-    expect(menu.parentElement).toBe(document.body);
-    // Its button points at it: a focus trap around the page counts the menu in.
-    expect(screen.getByRole('button', { name: 'Actions for Technical rider' }).getAttribute('aria-controls')).toBe(menu.id);
-    expect(menu.id).not.toBe('');
+    const sheet = await screen.findByRole('dialog', { name: 'Options' });
+    expect(list.contains(sheet)).toBe(false);
+    expect(sheet.textContent).toContain('Technical rider');
     // On the web the PDF downloads (native: "Open PDF", it opens or shares).
-    expect(screen.getByRole('menuitem', { name: 'Download PDF' })).toBeTruthy();
-    // A tap outside closes it: on the tap's click (the backdrop takes it, nothing under it does).
-    fireEvent.pointerDown(screen.getByTestId('menu-backdrop'));
-    expect(screen.queryByRole('menu')).not.toBeNull();
-    fireEvent.click(screen.getByTestId('menu-backdrop'));
-    expect(screen.queryByRole('menu')).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Download PDF' })).toBeTruthy();
+    // A tap outside closes it.
+    fireEvent.click(sheet.previousElementSibling!);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Options' })).toBeNull());
   });
 
   it('native: the PDF item says Open PDF (it opens in the viewer or the share sheet, nothing downloads)', async () => {
@@ -88,8 +100,8 @@ describe('Contracts & docs', () => {
     try {
       render(<ContractsView onBack={() => {}} bandId="b-1" />);
       fireEvent.click(await screen.findByRole('button', { name: 'Actions for Technical rider' }));
-      expect(await screen.findByRole('menuitem', { name: 'Open PDF' })).toBeTruthy();
-      expect(screen.queryByRole('menuitem', { name: 'Download PDF' })).toBeNull();
+      expect(await within(await screen.findByRole('dialog', { name: 'Options' })).findByRole('button', { name: 'Open PDF' })).toBeTruthy();
+      expect(within(await screen.findByRole('dialog', { name: 'Options' })).queryByRole('button', { name: 'Download PDF' })).toBeNull();
     } finally {
       native.mockRestore();
     }

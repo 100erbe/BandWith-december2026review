@@ -1,14 +1,12 @@
 import React, { useEffect } from 'react';
 import { motion } from 'motion/react';
-import { ArrowUpRight, Calendar, MessageSquare, Music } from '@/app/components/icons';
-import { AuthScreen, BackButton, FormError, PillButton, Selector } from '@/app/components/bw/Form';
-import { DotMeter } from '@/app/components/bw/Metric';
-import { DotText } from '@/app/components/bw/DotText';
+import { Calendar, Check, MessageSquare, Music } from '@/app/components/icons';
+import { AuthScreen, BackButton, FormError, PillButton } from '@/app/components/bw/Form';
 import { setStatusBarTone } from '@/lib/systemBars';
 import { parseLocalDate } from '@/lib/dates';
 import { FIT, FitText } from '@/app/components/bw/FitText';
 import { personName } from '@/lib/personName';
-import { useT, intlLocale } from '@/lib/i18n';
+import { dateName, useT } from '@/lib/i18n';
 
 export interface InviteData {
   id: string;
@@ -42,10 +40,6 @@ interface JoinerInviteLandingProps {
   declining?: boolean;
   declineError?: string | null;
 }
-
-/** Figma metric meter: 2 × 11 dots, one dot per unit. */
-const METER_ROWS = 2;
-const METER_COLS = 11;
 
 export const JoinerInviteLanding: React.FC<JoinerInviteLandingProps> = ({
   inviteData,
@@ -89,22 +83,22 @@ export const JoinerInviteLanding: React.FC<JoinerInviteLandingProps> = ({
   // Format date
   const formatDate = (dateString: string) => {
     const date = parseLocalDate(dateString);
-    return date.toLocaleDateString(intlLocale(), { month: 'short', day: 'numeric' });
+    return dateName(date, { month: 'short', day: 'numeric' });
   };
 
   return (
     <AuthScreen
       className="dark bg-sheet"
       bodyClassName="pt-3 gap-5"
-      top={onBack ? <BackButton onClick={onBack} className="bw-duo-rail-back" /> : undefined}
+      top={onBack ? <BackButton onClick={onBack} className="bw-lone-back" /> : undefined}
       footer={
         <>
           {declineError && <FormError>{declineError}</FormError>}
-          <PillButton variant="danger" size="sm" onClick={onDecline} loading={declining}>
+          <PillButton variant="outline" size="sm" onClick={onDecline} loading={declining}>
             {t('Decline invitation')}
           </PillButton>
-          <PillButton onClick={onAccept} trailingIcon={<ArrowUpRight className="w-5 h-5" />}>
-            {t('Accept & continue')}
+          <PillButton spoken={t('Accept & continue')} onClick={onAccept} icon={<Check className="w-5 h-5" />}>
+            {t('Accept')}
           </PillButton>
         </>
       }
@@ -115,11 +109,12 @@ export const JoinerInviteLanding: React.FC<JoinerInviteLandingProps> = ({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35 }}
       >
-        <Selector className="self-start bg-accent text-accent-foreground">{t("You're invited")}</Selector>
+        {/* Lime is for Accept alone. */}
+        <p className="bw-label-md text-muted-foreground">{t("You're invited")}</p>
 
         {/* Band */}
         <div className="flex items-center gap-4">
-          <div className="w-24 h-24 rounded-full bg-accent text-accent-foreground flex items-center justify-center overflow-hidden shrink-0">
+          <div className="w-24 h-24 rounded-full bg-white text-black flex items-center justify-center overflow-hidden shrink-0">
             {bandLogo ? (
               <img src={bandLogo} alt={bandName} className="w-full h-full object-cover" />
             ) : (
@@ -130,38 +125,18 @@ export const JoinerInviteLanding: React.FC<JoinerInviteLandingProps> = ({
           </div>
           <div className="flex-1 min-w-0 flex flex-col gap-2">
             <FitText as="h1" text={bandName} sizes={FIT.h1} maxLines={2} className="bw-h1 text-foreground" />
+            <p className="bw-label-sm text-muted-foreground">
+              {[
+                memberCount === 1 ? t('{count} member', { count: memberCount }) : t('{count} members', { count: memberCount }),
+                typeof inviteData?.gigs_this_year === 'number' && inviteData.gigs_this_year > 0 && t('{count} gigs this year', { count: inviteData.gigs_this_year }),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
             {inviteData?.band?.description && (
               <p className="bw-body-sm text-muted-foreground line-clamp-2">{inviteData.band.description}</p>
             )}
           </div>
-        </div>
-
-        {/* Metrics: card layout (dots → label → dot-matrix value) */}
-        <div className="flex items-center gap-8">
-          <div className="flex-1 min-w-0 flex flex-col gap-2 text-foreground">
-            <DotMeter
-              value={Math.min(memberCount, METER_ROWS * METER_COLS) / (METER_ROWS * METER_COLS)}
-              rows={METER_ROWS}
-              cols={METER_COLS}
-              label={memberCount === 1 ? t('Member') : t('Members')}
-            />
-            <span className="bw-label-md">{memberCount === 1 ? t('Member') : t('Members')}</span>
-            <DotText text={memberCount} size={30} label={memberCount === 1 ? t('{count} member', { count: memberCount }) : t('{count} members', { count: memberCount })} />
-          </div>
-          {typeof inviteData?.gigs_this_year === 'number' ? (
-            <div className="flex-1 min-w-0 flex flex-col gap-2 text-foreground">
-              <DotMeter
-                value={Math.min(inviteData.gigs_this_year, METER_ROWS * METER_COLS) / (METER_ROWS * METER_COLS)}
-                rows={METER_ROWS}
-                cols={METER_COLS}
-                label={t('Gigs this year')}
-              />
-              <span className="bw-label-md">{t('Gigs this year')}</span>
-              <DotText text={inviteData.gigs_this_year} size={30} label={t('{count} gigs this year', { count: inviteData.gigs_this_year })} />
-            </div>
-          ) : (
-            <div className="flex-1" aria-hidden />
-          )}
         </div>
 
         {/* Inviter */}

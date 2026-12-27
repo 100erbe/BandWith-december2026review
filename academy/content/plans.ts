@@ -68,7 +68,7 @@ export const plansArticles: Article[] = [
   {
     id: "plan-screen",
     title: "See your band's plan",
-    summary: "The plan card at the top of the menu shows admins the band's plan; tap it for what the band uses and what you can do next. Members see it as one line.",
+    summary: "The plan card on the Band page shows admins the band's plan; tap it for what the band uses and what you can do next. Members see it as one line.",
     roles: ["admin", "member"],
     kind: "task",
     keywords: ["plan", "settings", "usage", "meter", "storage used", "client events", "admins", "subscription"],
@@ -77,7 +77,7 @@ export const plansArticles: Article[] = [
       {
         type: "steps",
         items: [
-          "Open the menu (the last tab). Admins see the dark **Your band’s plan** card right under the profile, with the plan of the band they are in. Members see one line under **App settings** instead: the plan the band is on, and that the admin manages it.",
+          "Open **Band** (the last tab). Admins see the dark **Your band’s plan** card after their own things, with the plan of the band they are in. Members see one line after their own things instead: the plan the band is on, and that the admin manages it.",
           "Tap the card. For an admin of a Free band it carries **Upgrade**.",
         ],
       },
@@ -102,7 +102,7 @@ export const plansArticles: Article[] = [
           { role: "member", text: "The plan's name and “Your band is on … Your admin manages the plan; you never pay for the band.” No meters, prices or buttons. A member who pays for the band reads “Paid by you.” and gets **Manage subscription**." },
         ],
       },
-      { type: "p", text: "The same card is the first row of **Settings & account**. Before the plans start, admins also see a card on Home with the day they start. Tap it to open the plan, or tap the cross to hide it." },
+      { type: "p", text: "The same card is on the **Band** page. Before the plans start, admins also see a card on Home with the day they start. Tap it to open the plan, or tap the cross to hide it." },
     ],
   },
   {
@@ -125,16 +125,16 @@ export const plansArticles: Article[] = [
         rows: [
           ["Client events this month", "**No room for a new client event this month**. The quote or contract stays as a draft. Revisions, resends and the later documents of the same gig never count again."],
           ["Storage", "**Your band’s storage is full**. Files already there stay readable, playable and downloadable; a new upload waits for room."],
-          ["Admins", "**No room for another admin**. In **Band members**, **Make admin** is grayed out with the number of admins the plan has room for."],
-          ["Free bands you run", "**One Free band per account**. To run another band, make one of yours Pro, or let someone else create it and invite you."],
+          ["Admins", "**No room for another admin**. In **Members**, **Make admin** is grayed out with the number of admins the plan has room for."],
+          ["Free bands you run", "One Free band per account. To run another band, make one of yours Pro, or let someone else create it and invite you."],
           ["Chart history", "**Analytics** shows the last days the plan includes, with a line that says so. Exports and the money overview are never cut."],
         ],
       },
       {
         type: "roles",
         rows: [
-          { role: "admin", text: "The sheet has **See your plan** and **Not now**, and **Try Pro free for … days** when the band can try Pro." },
-          { role: "member", text: "The sheet names the admin, for example “Alex Kim, the admin, looks after the plan.”, with a button to message them, and **OK**." },
+          { role: "admin", text: "The sheet has **See your plan** and **Not now**, and **Try Pro** when the band can try Pro." },
+          { role: "member", text: "The sheet names the admin, for example “Alex Kim, the admin, looks after the plan.”, with a button to message them, and **Close**." },
         ],
       },
       { type: "note", tone: "tip", text: "The sheet never opens over Live or the stage manager. A count that renews each month starts again on the first day of the band's month." },
@@ -152,11 +152,11 @@ export const plansArticles: Article[] = [
       {
         type: "steps",
         items: [
-          "Open the menu (the last tab) and tap the **Your band’s plan** card.",
-          "Under **Try Pro free for … days**, tap **Start the trial**. The band is on Pro at once.",
+          "Open **Band** (the last tab) and tap the **Your band’s plan** card.",
+          "Under **Try Pro free for … days**, tap **Try Pro**. The band is on Pro at once.",
         ],
       },
-      { type: "p", text: "A limit sheet offers the trial too: tap **Try Pro free for … days** there." },
+      { type: "p", text: "A limit sheet offers the trial too: tap **Try Pro** there." },
       {
         type: "list",
         items: [
@@ -180,7 +180,7 @@ export const plansArticles: Article[] = [
       {
         type: "steps",
         items: [
-          "In the band that needs the plan, open the menu (the last tab) and tap the **Your band’s plan** card (**Upgrade** on Free).",
+          "In the band that needs the plan, open **Band** (the last tab) and tap the **Your band’s plan** card (**Upgrade** on Free).",
           "Under **Choose Pro for this band** (or **Choose Bandleader**), tap the monthly or the yearly button. Each shows its price; on the web the yearly one also says how much it saves. Taxes, if any, show before you pay. While the price loads the buttons read **Monthly** and **Yearly**.",
           "Pay in the window that opens. The price and any taxes show there before you pay.",
           "Back in the app, the plan changes within a few moments.",
@@ -191,7 +191,6 @@ export const plansArticles: Article[] = [
         rows: [
           { devices: ["web"], text: "The payment is a secure checkout in the browser. Receipts arrive by email." },
           { devices: ["phone", "tablet"], text: "The payment goes through your App Store or Google Play account. Under the buttons: when the plan renews, **Terms of Service**, **Privacy Policy** and **Restore purchases** (for a plan bought on another device with the same store account)." },
-          { devices: ["android"], text: "The app installed from bandwith.fun has no store: **See the plans on the web** opens the plans in the browser." },
         ],
       },
       {
@@ -200,7 +199,7 @@ export const plansArticles: Article[] = [
         items: [
           "The admin who pays sees **Manage billing** (plans paid on the web) or **Manage subscription** (plans paid in a store). Change the card, switch between monthly and yearly, or cancel there.",
           "A move up, from Pro to Bandleader, starts at once. In a store, a move down or a switch between monthly and yearly starts at the next renewal; the store says when.",
-          "A cancelled plan lasts to the end of the period that is paid. Then the band is on Free: nothing is deleted.",
+          "A canceled plan lasts to the end of the period that is paid. Then the band is on Free: nothing is deleted.",
           "When a payment doesn't go through, the plan line says so and the band keeps its plan for a few days while you update the card.",
         ],
       },
@@ -233,7 +232,7 @@ export const plansArticles: Article[] = [
         type: "list",
         title: "How bands join and leave",
         items: [
-          "A band on Pro that you pay in the App Store joins at once, with the unused time credited by Apple. A Pro you pay on the web or in Google Play is cancelled first, and its band joins when it ends. A band on Pro that another admin pays joins only when that plan ends: nobody pays twice and nothing is cancelled for someone else.",
+          "A band on Pro that you pay in the App Store joins at once, with the unused time credited by Apple. A Pro you pay on the web or in Google Play is canceled first, and its band joins when it ends. A band on Pro that another admin pays joins only when that plan ends: nobody pays twice and nothing is canceled for someone else.",
           "A band with Pro offered by BandWith keeps it and doesn't take a place.",
           "When you stop being admin of a covered band, it stays covered to the end of the paid period, then goes back to Free.",
           "When you go back to Pro, one band you run keeps Pro and the others go back to Free when the change starts. Nothing is deleted.",

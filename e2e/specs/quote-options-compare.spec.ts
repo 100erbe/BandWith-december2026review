@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures';
-import { escapeRe, isWide, openCreate, pickQuoteDate } from '../support/flows';
+import { openCreate, openRow, pickQuoteDate } from '../support/flows';
 
 /**
  * Multi-option quote (owner, Dec 15): the options are cards A, B, C side by
@@ -9,16 +9,8 @@ import { escapeRe, isWide, openCreate, pickQuoteDate } from '../support/flows';
 test('multi-option quote: A, B, C side by side, the difference from A, and the client’s table', async ({ app }) => {
   await openCreate(app, 'New quote');
   await app.page.getByPlaceholder(app.t('Client full name')).filter({ visible: true }).first().fill('Rachel Kim');
-  if (await isWide(app)) {
-    await app.page.getByRole('button', { name: app.t('Edit billing & terms') }).filter({ visible: true }).first().click();
-  } else {
-    for (let i = 0; i < 2; i++) {
-      if (i === 1) await pickQuoteDate(app);
-      await app.page.getByRole('button', { name: new RegExp(`^${escapeRe(app.t('NEXT'))}$`, 'i') }).filter({ visible: true }).last().click();
-      await app.settle();
-    }
-    await app.page.getByRole('button', { name: new RegExp(escapeRe(app.t('Multi-option proposal & terms'))) }).filter({ visible: true }).first().click();
-  }
+  await pickQuoteDate(app);
+  await openRow(app, 'Terms and options');
   await app.settle();
   const toggle = app.page.getByRole('switch', { name: app.t('Multi-option proposal comparison table') }).filter({ visible: true }).first();
   await toggle.scrollIntoViewIfNeeded();

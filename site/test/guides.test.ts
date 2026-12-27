@@ -20,7 +20,7 @@ import { PAPERS } from '../src/ui/paper/view';
 import { RESULTS, initCalculators, parseAmount } from '../src/ui/guideCalc';
 
 const GUIDES = ['band-management-app/index.html', 'compare/index.html', 'compare/bandhelper/index.html', 'guides/split-band-pay/index.html', 'guides/how-many-songs-in-a-setlist/index.html', 'stage-plot-maker/index.html', 'setlist-maker/index.html',
-  'templates/index.html', 'templates/tech-rider/index.html', 'templates/band-contract/index.html', 'templates/band-invoice/index.html', 'guides/how-to-start-a-band/index.html', 'compare/onsong/index.html', 'bring-your-band/index.html'];
+  'templates/index.html', 'templates/tech-rider/index.html', 'templates/band-contract/index.html', 'templates/band-invoice/index.html', 'guides/how-to-start-a-band/index.html', 'compare/onsong/index.html', 'bring-your-band/index.html', 'sheet-music-app/index.html', 'guides/transpose-a-song/index.html', 'free-tools/index.html', 'guides/index.html'];
 /** Not in the footer: the page that leads to each. */
 const FROM: Record<string, string> = { 'compare/bandhelper/index.html': 'compare/index.html', 'compare/onsong/index.html': 'compare/index.html', 'templates/tech-rider/index.html': 'templates/index.html', 'templates/band-contract/index.html': 'templates/index.html', 'templates/band-invoice/index.html': 'templates/index.html' };
 const page = (rel: string, lang: 'en' | 'it' | 'es' = 'en') => new JSDOM(finalizePage(englishPage(rel), rel, lang)).window.document;
@@ -165,6 +165,11 @@ describe('the comparison is fair', () => {
       expect(a.good.length, a.name).toBeGreaterThan(40);
       expect(a.limit.length, a.name).toBeGreaterThan(30);
       if (!a.ours) expect(a.url, a.name).toMatch(/^https:\/\//);
+      // The page its price is on is linked too, unless its site shows none; and its own words, when we quote them.
+      if (!a.ours) expect(!!a.prices, a.name).toBe(!/doesn’t show the price/.test(a.price));
+      if (/says it(self)? so|says so itself|own site says/.test(a.limit)) expect(a.says, a.name).toMatch(/^https:/);
+      const links = [...doc.querySelectorAll(`#${a.name.toLowerCase().replace(/ /g, '-')} a`)].map((x) => x.getAttribute('href'));
+      for (const u of [a.prices, a.says]) if (u) expect(links, a.name).toContain(u);
     }
   });
   it('says when it was checked, and our price is the one on the pricing page', () => {
@@ -174,13 +179,30 @@ describe('the comparison is fair', () => {
   });
 });
 
+describe('what we say of another app has its source next to the date', () => {
+  const lead = (rel: string) => page(rel).querySelector('#table .gl')!;
+  const hrefs = (rel: string) => [...lead(rel).querySelectorAll('a')].map((a) => a.getAttribute('href'));
+  it('BandHelper: prices, features and trial, on its own site', () => {
+    expect(text(lead('compare/bandhelper/index.html'))).toMatch(/read on \w+ \d+, 2026:/);
+    expect(hrefs('compare/bandhelper/index.html')).toEqual(['pricing', 'features', 'comparison'].map((p) => `https://www.bandhelper.com/main/${p}.html`));
+  });
+  it('OnSong: prices, group plan, features and the free limit, on its own site; nothing its site doesn’t say', () => {
+    expect(text(lead('compare/onsong/index.html'))).toMatch(/read on \w+ \d+, 2026:/);
+    expect(hrefs('compare/onsong/index.html')).toEqual(['pricing/', 'pricing/group/', 'features/comparison', 'docs/features/unlimited/'].map((p) => `https://onsongapp.com/${p}`));
+    expect(text(page('compare/onsong/index.html').querySelector('#table'))).not.toMatch(/2010|Out since/);
+  });
+  it('the ten apps: the date leads to the cards, where each one links to its site', () => {
+    expect(hrefs('compare/index.html')).toEqual(['#apps']);
+  });
+});
+
 describe('every page that answers a search', () => {
   const paths = new Set(Object.values(PAGES).map((r) => '/' + r.replace(/index\.html$/, '')));
   for (const rel of GUIDES) {
     it(`${rel}: its sections, links that exist, and one of them in the footer of the site`, () => {
       const doc = page(rel);
       expect(doc.querySelectorAll('h1')).toHaveLength(1);
-      expect(doc.querySelectorAll('.faq__list details').length).toBeGreaterThanOrEqual(3);
+      if (rel !== 'guides/index.html') expect(doc.querySelectorAll('.faq__list details').length).toBeGreaterThanOrEqual(3); // that one is a list of answers itself
       for (const a of doc.querySelectorAll('main a[href]')) {
         const href = a.getAttribute('href')!;
         if (href.startsWith('#')) expect(doc.getElementById(href.slice(1)), href).not.toBeNull();

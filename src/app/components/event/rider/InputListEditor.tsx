@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { HintField } from '@/app/components/bw/HintField';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import {
@@ -305,7 +306,7 @@ const ChannelRow: React.FC<{
                 aria-pressed={c.kind === k}
                 onClick={() => onChange({ kind: k, ...(k === 'di' ? { mic: 'DI' } : c.mic === 'DI' ? { mic: '' } : {}) })}
                 className={cn(
-                  'h-8 px-4 rounded-full bw-label-sm cursor-pointer',
+                  'min-h-11 px-4 rounded-full bw-label-sm cursor-pointer',
                   c.kind === k ? 'bg-black text-white' : 'border border-foreground/30',
                 )}
               >
@@ -319,7 +320,7 @@ const ChannelRow: React.FC<{
                 value={c.who}
                 maxLength={30}
                 onChange={(e) => onChange({ who: e.target.value })}
-                className="w-28 h-8 rounded-full bg-card px-3 bw-body-sm text-foreground outline-none focus:ring-2 focus:ring-foreground"
+                className="w-28 h-11 rounded-full bg-card px-3 bw-body-sm text-foreground outline-none focus:ring-2 focus:ring-foreground"
               />
               <datalist id="bw-input-people">
                 {people.map((p) => (
@@ -341,7 +342,7 @@ const ChannelRow: React.FC<{
                   aria-label={standName(st, t)}
                   onClick={() => onDetail({ stand: st })}
                   className={cn(
-                    'h-8 px-3 rounded-full bw-label-sm cursor-pointer',
+                    'min-h-11 min-w-11 px-3 rounded-full bw-label-sm cursor-pointer',
                     detail.stand === st ? 'bg-black text-white' : 'border border-foreground/30',
                   )}
                 >
@@ -356,7 +357,7 @@ const ChannelRow: React.FC<{
               aria-label={t('48V phantom power')}
               onClick={() => onDetail({ phantom: !detail.phantom })}
               className={cn(
-                'ml-auto h-8 px-3 rounded-full bw-label-sm cursor-pointer inline-flex items-center gap-1.5',
+                'ml-auto min-h-11 min-w-11 px-3 rounded-full bw-label-sm cursor-pointer inline-flex items-center gap-1.5',
                 detail.phantom ? 'bg-black text-white' : 'border border-foreground/30',
               )}
             >
@@ -366,6 +367,7 @@ const ChannelRow: React.FC<{
           </div>
           <label className="flex flex-col gap-1.5 min-w-0">
             <span className="bw-label-xs text-muted-foreground">{t('NOTES')}</span>
+            <HintField hint={t('Inside the kick, boom low…')}>
             <input
               className={field}
               value={detail.notes}
@@ -373,8 +375,9 @@ const ChannelRow: React.FC<{
               placeholder={t('Inside the kick, boom low…')}
               onChange={(e) => onDetail({ notes: e.target.value })}
             />
+            </HintField>
           </label>
-          <button type="button" onClick={onEdit} className="self-end bw-button-sm h-8 px-1 cursor-pointer">
+          <button type="button" onClick={onEdit} className="self-end bw-button-sm min-h-11 min-w-11 px-1 cursor-pointer">
             {t('DONE')}
           </button>
         </div>

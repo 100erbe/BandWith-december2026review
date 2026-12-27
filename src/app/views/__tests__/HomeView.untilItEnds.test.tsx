@@ -33,8 +33,6 @@ const renderHome = (upcomingEvents: unknown[], extra: Record<string, unknown> = 
       expandedCard={null as any}
       setExpandedCard={() => {}}
       upcomingRehearsals={[]}
-      currentRehearsal={null}
-      onRehearsalClick={() => {}}
       isHidden={false}
       dashboardData={{ upcomingEvents, recentQuotes: [] } as any}
       isAdmin
@@ -79,6 +77,19 @@ describe('85: a gig stays on Home until it ends', () => {
     expect(within(next).getByText('Until 1:30 AM')).toBeTruthy();
     // The rehearsal comes after it.
     expect(comingUpTitles().join(' | ')).toMatch(/Weekly rehearsal/);
+  });
+
+  // Final review, Dec 26: what repeats was read by its first night.
+  it('a weekly show begun weeks ago: last night’s until it ends, then the next one', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const weekly = { ...gig, event_date: '2099-02-08', is_recurring: true, recurrence_rule: { frequency: 'weekly', interval: 1 } };
+    vi.setSystemTime(new Date(2099, 2, 2, 0, 10));
+    const { unmount } = renderHome([weekly]);
+    expect(screen.getByTestId('next-up').getAttribute('data-date')).toBe('2099-03-01');
+    unmount();
+    vi.setSystemTime(new Date(2099, 2, 2, 1, 31));
+    renderHome([weekly]);
+    expect(screen.getByTestId('next-up').getAttribute('data-date')).toBe('2099-03-08');
   });
 
   it('once the show has ended it leaves Home', () => {

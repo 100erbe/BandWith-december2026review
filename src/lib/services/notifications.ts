@@ -1,12 +1,15 @@
 import { isFlagOn } from '@/lib/appFlags';
 import { englishClock } from '@/lib/noticeText';
-import { asksAnswer, foldSeen, type InboxRow, type Seen } from '@/lib/inboxClear';
-import { forgetSaved, markSaved, noteSeen, seenIds, unsavedSeen, withSeen } from '@/lib/inboxSeen';
+import { asksAnswer, foldSeen, STILL_TO_DO, type InboxRow, type Seen } from '@/lib/inboxClear';
+import { forgetSaved, markSaved, noteSeen, seenIds, unsavedSeen, withSeen, type SeenRow } from '@/lib/inboxSeen';
 import { inviteKey, inviteRowId } from '@/lib/inviteIds';
 import { supabase, getSafeUser } from '../supabase';
 import { parseLocalDate } from '@/lib/dates';
+import { eventNoticeDay } from '@/lib/eventNoticeDay';
+import { bandToday } from '@/lib/residency';
+import { isDeviceAccount } from '@/lib/deviceAccount';
 import { getActiveSymbol } from '@/lib/currency';
-import { LANGUAGES, intlLocale, loadLocale, translate, type Locale } from '@/lib/i18n';
+import { LANGUAGES, dateName, loadLocale, translate, type Locale } from '@/lib/i18n';
 
 // Types
 export type NotificationType =
@@ -195,23 +198,6 @@ export const getNotificationIcon = (type: NotificationType): string => {
   return icons[type] || 'bell';
 };
 
-// Get color for notification type
-export const getNotificationColor = (type: NotificationType): string => {
-  if (type.includes('accepted') || type.includes('confirmed') || type.includes('completed') || type.includes('received')) {
-    return 'var(--success)'; // Green
-  }
-  if (type.includes('declined') || type.includes('cancelled') || type.includes('expired') || type.includes('overdue')) {
-    return 'var(--destructive)'; // Red
-  }
-  if (type.includes('reminder') || type.includes('due') || type.includes('pending')) {
-    return 'var(--amber)'; // Amber
-  }
-  if (type.includes('invite') || type.includes('joined')) {
-    return 'var(--accent)'; // Brand green
-  }
-  return 'var(--muted-fg)'; // Gray
-};
-
 // ============================================
 // NOTIFICATIONS CRUD
 // ============================================
@@ -305,6 +291,8 @@ export const getNotifications = async (options?: {
         .select('*')
         .eq('user_id', user.id)
         .eq('read', false)
+        // Looked at, nothing left to do: it leaves the list with its age, as a read one does.
+        .or(STILL_TO_DO)
         // lte: unread rows with the same time as the last row on the page
         // would fall between the two requests (dupes are dropped below).
         .lte('created_at', oldest)
@@ -375,17 +363,30 @@ const saveSeen = async (userId: string): Promise<{ error: Error | null }> => {
       failed = failed ?? error;
     }
   };
+  const ids = (list: typeof waiting) => list.map((e) => e.id);
   /** One moment for all of them: when they were opened matters only as "opened". */
   const at = new Date().toISOString();
-  const read = (ids: string[], how: Seen) => attempt(async () => {
+  const read = async (list: typeof waiting, how: Seen) => {
+    // More may have come into a row since it was seen (337): only as it was seen, each on its own.
+    const groups = [{ held: undefined as string | undefined, ids: ids(list.filter((e) => !e.held)) }, ...list.filter((e) => e.held).map((e) => ({ held: e.held, ids: [e.id] }))];
+    await Promise.all(groups.filter((g) => g.ids.length).map((g) => attempt(async () => {
+      const write = supabase.from('notifications').update({ read: true, read_at: at }).eq('user_id', userId).in('id', g.ids);
+      const { error } = await (g.held ? write.eq('created_at', g.held) : write);
+      if (error) throw error;
+      markSaved(userId, g.ids, how, g.held);
+    })));
+  };
+  /** Opened, still to answer, or looked at in the list: `read` stays false (inboxClear.ts). */
+  const readAt = async (ids: string[], how: Seen) => {
     if (!ids.length) return;
-    const { error } = await supabase.from('notifications').update({ read: true, read_at: at }).eq('user_id', userId).in('id', ids);
+    const { error } = await supabase.from('notifications').update({ read_at: at })
+      .eq('user_id', userId).eq('read', false).is('read_at', null).in('id', ids);
     if (error) throw error;
     markSaved(userId, ids, how);
-  });
-  const ids = (list: typeof waiting) => list.map((e) => e.id);
+  };
   await Promise.all([
-    read(ids(waiting.filter((e) => e.how === 'done')), 'done'),
+    attempt(() => readAt(ids(waiting.filter((e) => e.how === 'looked')), 'looked')),
+    read(waiting.filter((e) => e.how === 'done'), 'done'),
     attempt(async () => {
       const opened = waiting.filter((e) => e.how === 'opened');
       // Opened by its push before the list had it: the row says whether it asks for an answer.
@@ -396,20 +397,15 @@ const saveSeen = async (userId: string): Promise<{ error: Error | null }> => {
         if (error) throw error;
         for (const n of (data ?? []) as InboxRow[]) if (asksAnswer(n)) asking.add(n.id);
       }
-      await read(ids(opened.filter((e) => !asking.has(e.id))), 'opened');
-      if (!asking.size) return;
-      // Opened, still to answer: `read` stays false (inboxClear.ts).
-      const { error } = await supabase.from('notifications').update({ read_at: at })
-        .eq('user_id', userId).eq('read', false).is('read_at', null).in('id', [...asking]);
-      if (error) throw error;
-      markSaved(userId, [...asking], 'opened');
+      await read(opened.filter((e) => !asking.has(e.id)), 'opened');
+      await readAt([...asking], 'opened');
     }),
   ]);
   return { error: failed };
 };
 
-/** These were opened ('opened'), or need nothing more ('done': answered, "Mark all read"). Kept on this phone until saved. */
-export const markSeen = async (rows: { id: string; asks?: boolean }[], how: Seen): Promise<{ error: Error | null }> => {
+/** These were seen in the list ('looked'), opened ('opened'), or need nothing more ('done': answered, "Mark all read"). Kept on this phone until saved. */
+export const markSeen = async (rows: SeenRow[], how: Seen): Promise<{ error: Error | null }> => {
   try {
     if (!rows.length) return { error: null };
     const { data: { user } } = await getSafeUser();
@@ -569,8 +565,27 @@ export const createNotification = async (
   }
 };
 
+const TAKEN = '23505';
+/**
+ * Rows with ids of their own (inviteRowId): sent again, nobody is told twice. Some may be there from
+ * an earlier try (its answer was lost, or another device sent it). One statement, so none of this one
+ * went in: the rest go one by one, and a duplicate counts as sent.
+ */
+const insertOnce = async (rows: readonly object[]): Promise<{ error: { code?: string } | null }> => {
+  const { error } = await supabase.from('notifications').insert([...rows]);
+  if ((error as { code?: string } | null)?.code !== TAKEN) return { error };
+  let failed: { code?: string } | null = null;
+  for (const row of rows) {
+    const { error: rowError } = await supabase.from('notifications').insert([row]);
+    if (rowError && (rowError as { code?: string }).code !== TAKEN) failed = rowError;
+  }
+  return { error: failed };
+};
+
+/** `id` on every one: each is told once, however often it is sent. */
 export const createBulkNotifications = async (
   notifications: Array<{
+    id?: string;
     user_id: string;
     type: NotificationType;
     title: string;
@@ -582,9 +597,8 @@ export const createBulkNotifications = async (
   options?: { sendPush?: boolean }
 ): Promise<{ error: Error | null }> => {
   try {
-    const { error } = await supabase
-      .from('notifications')
-      .insert(notifications.map((n) => withPushFlag(n, options?.sendPush)));
+    const rows = notifications.map((n) => withPushFlag(n, options?.sendPush));
+    const { error } = rows.every((n) => n.id) ? await insertOnce(rows) : await supabase.from('notifications').insert(rows);
 
     if (error) throw error;
 
@@ -715,7 +729,7 @@ export const notifyEventCreated = async (
     user_id: userId,
     type: (eventType === 'rehearsal' ? 'rehearsal_reminder' : 'event_invite') as NotificationType,
     title: eventType === 'rehearsal' ? 'New Rehearsal' : 'New Gig',
-    body: `${eventTitle} on ${parseLocalDate(eventDate).toLocaleDateString('en-US')}`,
+    body: `${eventTitle} on ${noticeDay(eventDate)}`,
     band_id: bandId,
     data: { event_id: eventId, event_title: eventTitle, event_date: eventDate },
   }));
@@ -829,12 +843,28 @@ const EVENT_TYPE_CONFIG: Record<string, EventTypeConfig> = {
   other: { label: 'Event', requiresRsvp: true },
 };
 
+/**
+ * The day an invite or "taken off the lineup" names: only rehearsals repeat, and one that does is told
+ * by its next night, whatever date the page or the queue had. Not readable: the date given.
+ */
+const dayToTell = async <D extends string | null | undefined>(bandId: string, eventId: string, eventType: string, given: D): Promise<D | string> => {
+  if (eventType !== 'rehearsal') return given;
+  try {
+    const { data: event } = await supabase.from('events').select('event_date, is_recurring, recurrence_rule').eq('id', eventId).maybeSingle();
+    if (!event?.is_recurring) return given;
+    const { data: band } = await supabase.from('bands').select('time_zone').eq('id', bandId).maybeSingle();
+    return eventNoticeDay(event, bandToday((band as { time_zone?: string | null } | null)?.time_zone)) ?? given;
+  } catch {
+    return given;
+  }
+};
+
 // Unified notification for all event types
 export const notifyEventMembersCreated = async (
   bandId: string,
   eventId: string,
   eventTitle: string,
-  eventDate: string,
+  givenDate: string,
   /** No start time yet: null, and the text gives the day only (urgent 12-20 #73). */
   eventTime: string | null,
   eventType: string,
@@ -871,6 +901,7 @@ export const notifyEventMembersCreated = async (
     }
     
     if (userIds.length === 0) return { error: null };
+    const eventDate = await dayToTell(bandId, eventId, eventType, givenDate);
     
     // Get event type config
     const config = EVENT_TYPE_CONFIG[eventType] || EVENT_TYPE_CONFIG.other;
@@ -894,12 +925,14 @@ export const notifyEventMembersCreated = async (
       let b = tentative
         ? `${creatorName} is quoting "${eventTitle}" for ${when}. Not confirmed yet: the client hasn't accepted.`
         : `${creatorName} scheduled "${eventTitle}" for ${when}.`;
-      if (additionalData?.venue) b += ` @ ${additionalData.venue}`;
+      // Each thing is a sentence (12-25: "… at 8 PM. @ Blue Note | Your fee: $250 Confirm your availability."); 323 for the other languages.
+      const place = additionalData?.venue?.replace(/[\s.]+$/, ''); // "St. Mark's Pl." ends with its own
+      if (place) b += ` ${place}.`;
       const personalFee = additionalData?.memberFees?.[userId];
       if (additionalData?.feeTbd && eventType !== 'rehearsal') {
-        b += ' | Fee: to be discussed';
+        b += ' Fee: to be discussed.';
       } else if (personalFee && personalFee > 0 && eventType !== 'rehearsal') {
-        b += ` | Your fee: ${getActiveSymbol()}${personalFee.toLocaleString()}`;
+        b += ` Your fee: ${getActiveSymbol()}${personalFee.toLocaleString()}.`;
       }
       if (tentative) b += ' Are you available?';
       else if (config.requiresRsvp) b += ' Confirm your availability.';
@@ -941,19 +974,7 @@ export const notifyEventMembersCreated = async (
       for (const n of notifications) Object.assign(n, { id: inviteRowId(eventId, n.user_id, placeOf.get(n.user_id) ?? '') });
     }
 
-    let { error: insertError } = await supabase
-      .from('notifications')
-      .insert(notifications);
-
-    // Some were written by an earlier try (its answer was lost). One statement, so
-    // none of this one was: the rest go one by one, and a duplicate counts as sent.
-    if (additionalData?.once && (insertError as { code?: string } | null)?.code === '23505') {
-      insertError = null;
-      for (const n of notifications) {
-        const { error } = await supabase.from('notifications').insert([n]);
-        if (error && (error as { code?: string }).code !== '23505') insertError = error;
-      }
-    }
+    const { error: insertError } = additionalData?.once ? await insertOnce(notifications) : await supabase.from('notifications').insert(notifications);
 
     if (insertError) throw insertError;
     
@@ -980,7 +1001,7 @@ export const notifyEventMembersRemoved = async (
   bandId: string,
   eventId: string,
   eventTitle: string,
-  eventDate: string | null | undefined,
+  givenDate: string | null | undefined,
   eventType: string,
   actorId: string,
   actorName: string,
@@ -991,6 +1012,7 @@ export const notifyEventMembersRemoved = async (
   try {
     const userIds = [...new Set(removedUserIds)].filter((id) => id && id !== actorId);
     if (userIds.length === 0) return { error: null };
+    const eventDate = await dayToTell(bandId, eventId, eventType, givenDate);
     const { data: profiles } = await supabase.from('profiles').select('id, preferred_language').in('id', userIds);
     const langOf = new Map<string, Locale>(
       ((profiles || []) as { id: string; preferred_language?: string | null }[]).map((p) => [p.id, asLocale(p.preferred_language)]),
@@ -1002,7 +1024,7 @@ export const notifyEventMembersRemoved = async (
     const rows = userIds.map((userId) => {
       const lang = langOf.get(userId) ?? 'en';
       const when = day && !isNaN(day.getTime())
-        ? day.toLocaleDateString(intlLocale(lang), { weekday: 'short', day: 'numeric', month: 'short' })
+        ? dateName(day, { weekday: 'short', day: 'numeric', month: 'short' }, lang)
         : '';
       // t('Lineup changed: {title}')
       // t('{name} took you off the lineup of “{title}” ({when}). You no longer need to keep the date free.')
@@ -1034,15 +1056,7 @@ export const notifyEventMembersRemoved = async (
         read: false,
       };
     });
-    let { error } = await supabase.from('notifications').insert(rows);
-    // Some went out with an earlier try: the rest one by one, as for the invites.
-    if (once && (error as { code?: string } | null)?.code === '23505') {
-      error = null;
-      for (const row of rows) {
-        const { error: rowError } = await supabase.from('notifications').insert([row]);
-        if (rowError && (rowError as { code?: string }).code !== '23505') error = rowError;
-      }
-    }
+    const { error } = once ? await insertOnce(rows) : await supabase.from('notifications').insert(rows);
     if (error) throw error;
     return { error: null };
   } catch (error: any) {
@@ -1077,7 +1091,8 @@ export const notifyEventPendingConfirmations = async (
           event_type: eventType,
           pending_confirmations: invitedCount,
         },
-        read: false,
+        // What I've just made myself is a record, not news: no dot, no number on the bell.
+        read: true,
       });
     
     if (error) throw error;
@@ -1190,17 +1205,27 @@ const noticeDay = (date?: string): string => {
 };
 
 /**
- * Who hears a member's answer: the band's active admins (not the member).
- * The event's creator only when the band is unknown: a creator who handed the
- * admin role on is a member now, refused by 194 (Codex audit 12-17 #6).
+ * Who hears a member's answer: the band's active admins (not the member), and the band itself.
+ * The band not given (an answer on a row with no invitation notice): the event's own. The event's
+ * creator only when it has no band: a creator who handed the admin role on is a member now,
+ * refused by 194 (Codex audit 12-17 #6).
  */
-const answerRecipients = async (bandId: string, eventId: string, memberUserId: string): Promise<string[]> => {
+const answerRecipients = async (bandId: string, eventId: string, memberUserId: string): Promise<{ recipients: string[]; band: string }> => {
   const ids = new Set<string>();
-  if (bandId) {
+  let band = bandId;
+  if (!band && eventId) {
+    const { data: ev, error } = await supabase.from('events').select('band_id, created_by').eq('id', eventId).maybeSingle();
+    if (error) throw error;
+    // Not found is not "nobody to tell": the caller says the admins weren't told.
+    if (!ev) throw new Error("The event's band could not be read");
+    band = ev.band_id || '';
+    if (!band && ev.created_by && ev.created_by !== memberUserId) ids.add(ev.created_by);
+  }
+  if (band) {
     const { data: bandAdmins, error } = await supabase
       .from('band_members')
       .select('user_id')
-      .eq('band_id', bandId)
+      .eq('band_id', band)
       .eq('role', 'admin')
       .eq('is_active', true);
     // Not read is not "nobody to tell" (12-20 #288): the caller says the admins weren't told.
@@ -1208,12 +1233,10 @@ const answerRecipients = async (bandId: string, eventId: string, memberUserId: s
     (bandAdmins || []).forEach((a: any) => {
       if (a.user_id && a.user_id !== memberUserId) ids.add(a.user_id);
     });
-  } else if (eventId) {
-    const { data: ev, error } = await supabase.from('events').select('created_by').eq('id', eventId).maybeSingle();
-    if (error) throw error;
-    if (ev?.created_by && ev.created_by !== memberUserId) ids.add(ev.created_by);
   }
-  return Array.from(ids);
+  // The account changed while this was read: the answer isn't told as somebody else.
+  if (!isDeviceAccount(memberUserId)) throw new Error('Signed out before the admins were told');
+  return { recipients: Array.from(ids), band };
 };
 
 /** A member's Going (or Maybe) told to the band's admins (Codex audit 12-17: was the creator only). */
@@ -1228,9 +1251,9 @@ export const notifyAdminsOfAnswer = async (
   once: AnswerNoticeWithNote = {},
 ): Promise<{ error: Error | null }> => {
   try {
-    const recipients = await answerRecipients(bandId, eventId, memberUserId);
+    const { recipients, band } = await answerRecipients(bandId, eventId, memberUserId);
     if (recipients.length === 0) return { error: null };
-    return await notifyEventResponse(recipients, bandId, eventId, eventTitle, eventType, memberName, response, undefined, { ...once, memberUserId });
+    return await notifyEventResponse(recipients, band, eventId, eventTitle, eventType, memberName, response, undefined, { ...once, memberUserId });
   } catch (error: any) {
     return { error };
   }
@@ -1253,7 +1276,7 @@ export const notifyMemberDeclined = async (
   once: AnswerNoticeOnce = {},
 ): Promise<{ error: Error | null }> => {
   try {
-    const recipients = await answerRecipients(bandId, eventId, memberUserId);
+    const { recipients, band } = await answerRecipients(bandId, eventId, memberUserId);
     if (recipients.length === 0) return { error: null };
 
     const day = noticeDay(eventDate);
@@ -1265,7 +1288,7 @@ export const notifyMemberDeclined = async (
       type: 'member_dropped_out' as NotificationType,
       title,
       body,
-      band_id: bandId,
+      band_id: band || null,
       data: {
         event_id: eventId,
         event_title: eventTitle,
@@ -1298,21 +1321,22 @@ export const notifyMemberNote = async (
   eventDate: string | undefined,
   memberName: string,
   memberUserId: string,
-  status: 'confirmed' | 'declined',
+  /** free / busy: on a possible date, which has no name for the member. */
+  status: 'confirmed' | 'declined' | 'free' | 'busy',
   note: string,
   once: AnswerNoticeOnce = {},
 ): Promise<{ error: Error | null }> => {
   try {
-    const recipients = await answerRecipients(bandId, eventId, memberUserId);
+    const { recipients, band } = await answerRecipients(bandId, eventId, memberUserId);
     if (recipients.length === 0) return { error: null };
     const day = noticeDay(eventDate);
     const { error } = await insertAnswerNotices(recipients.map((adminId) => ({
       user_id: adminId,
       type: 'event_update' as NotificationType,
       title: `Note from ${memberName}${day ? ` · ${day}` : ''}`,
-      body: `“${note}”\n${status === 'confirmed' ? 'Going' : "Can't make it"}: ${eventTitle}`,
-      band_id: bandId,
-      data: { kind: 'answer_note', event_id: eventId, event_title: eventTitle, event_date: eventDate, member_name: memberName, member_user_id: memberUserId, note, subtitle: eventTitle },
+      body: `“${note}”\n${status === 'confirmed' ? 'Going' : status === 'free' ? 'Free' : "Can't make it"}${eventTitle || day ? `: ${eventTitle || day}` : ''}`,
+      band_id: band || null,
+      data: { kind: 'answer_note', event_id: eventId, ...(eventTitle ? { event_title: eventTitle, subtitle: eventTitle } : {}), event_date: eventDate, member_name: memberName, member_user_id: memberUserId, note },
       read: false,
     })), once.answerRequest);
     if (error) throw error;
@@ -1334,7 +1358,7 @@ export const notifyMemberDroppedOut = async (
   once: AnswerNoticeWithNote = {},
 ): Promise<{ error: Error | null }> => {
   try {
-    const recipients = await answerRecipients(bandId, eventId, memberUserId);
+    const { recipients, band } = await answerRecipients(bandId, eventId, memberUserId);
     if (recipients.length === 0) return { error: null };
 
     const title = `${memberName} dropped out`;
@@ -1347,7 +1371,7 @@ export const notifyMemberDroppedOut = async (
       type: 'member_dropped_out' as NotificationType,
       title,
       body: withNote(body, once.note),
-      band_id: bandId,
+      band_id: band || null,
       data: {
         event_id: eventId,
         event_title: eventTitle,
@@ -1494,46 +1518,6 @@ export const notifyBandMembers = async (
   }
 };
 
-/**
- * In-app (Inbox only, no push) note to the rest of the band that a song was
- * added to the repertoire, or suggested by a member for the admins to review.
- */
-export const notifySongAdded = async (
-  bandId: string,
-  song: { id?: string; title: string; artist?: string },
-  opts: { suggested: boolean; byName?: string }
-): Promise<{ error: Error | null }> => {
-  try {
-    const { data: { user } } = await getSafeUser();
-    const { data: members, error: membersError } = await supabase
-      .from('band_members')
-      .select('user_id')
-      .eq('band_id', bandId)
-      .eq('is_active', true);
-    if (membersError) throw membersError;
-    const userIds = (members || []).map((m) => m.user_id).filter((id) => id && id !== user?.id);
-    if (userIds.length === 0) return { error: null };
-    const who = opts.byName?.trim() || 'A bandmate';
-    const label = song.artist ? `"${song.title}" by ${song.artist}` : `"${song.title}"`;
-    return createBulkNotifications(
-      userIds.map((user_id) => ({
-        user_id,
-        type: 'song_added' as const,
-        title: opts.suggested ? 'Song suggested' : 'New song in the repertoire',
-        body: opts.suggested
-          ? `${who} suggested ${label}. Admins can move it to Learning or Ready.`
-          : `${who} added ${label}.`,
-        band_id: bandId,
-        data: { song_id: song.id, band_id: bandId, suggested: opts.suggested },
-      })),
-      { sendPush: false }
-    );
-  } catch (error: any) {
-    console.error('Error notifying song added:', error);
-    return { error };
-  }
-};
-
 // Send push notifications to specific users via Edge Function
 export const sendPushToUsers = async (
   userIds: string[],
@@ -1591,11 +1575,11 @@ export const sendPushToUsers = async (
         body = data.body || `${data.memberName || 'Member'} confirmed attendance.`;
         break;
       case 'event_cancelled':
-        title = 'Gig Cancelled';
+        title = 'Gig Canceled';
         subtitle = data.eventTitle || 'Event Update';
         tag = 'Gig Alert';
         channelId = 'bandwith_events';
-        body = `"${data.eventTitle || 'Event'}" has been cancelled.`;
+        body = `"${data.eventTitle || 'Event'}" has been canceled.`;
         break;
       case 'event_reminder':
         title = 'Call Time Reminder';

@@ -1,5 +1,5 @@
 import { test, expect, type App } from '../fixtures';
-import { isWide, openCreate, pickGigDate } from '../support/flows';
+import { askTheBand, isWide, openCreate, openMonth, openRow, pickGigDate } from '../support/flows';
 
 /**
  * Dec 20 feedback, block 4 piece E1 "Create", the wizards: a gig and a
@@ -13,96 +13,84 @@ const shot = (app: App, name: string) =>
   app.page.screenshot({ path: `e2e/.results/shots/${name}-${test.info().project.name}.png` });
 const project = () => test.info().project.name;
 const next = (app: App) => app.page.getByRole('button', { name: app.t('Next'), exact: true }).filter({ visible: true }).last();
-const stepOf = (app: App, n: number, of: number) => app.page.getByText(new RegExp(`^Step ${n} of ${of}$`)).filter({ visible: true }).first();
 
-/** Phone and Duo wizards: Next until `target` shows (a place is given on When and where). */
-async function nextUntil(app: App, target: ReturnType<App['page']['locator']>, place?: string) {
-  for (let i = 0; i < 4 && !(await target.isVisible().catch(() => false)); i++) {
-    const venue = app.page.getByPlaceholder(app.t('Search venue or studio…')).filter({ visible: true }).first();
-    if (place && (await venue.isVisible().catch(() => false)) && !(await venue.inputValue())) {
-      await venue.fill(place);
-      await app.page.keyboard.press('Escape');
-    }
-    await next(app).click();
-    await app.settle();
-  }
-}
-
-test('@smoke 96 a new gig asks what, when and where, who and fees, then check and create', async ({ app }) => {
-  test.skip(app.locale !== 'en', 'English step names');
+test('@smoke 96 a new gig on a phone: one page, day, time, place, name and who plays, then the optional rows', async ({ app }) => {
+  test.skip(app.locale !== 'en', 'English copy');
   test.skip(await isWide(app), 'the tablet composer is one screen, already in this order');
   await openCreate(app, 'New gig');
-  await expect(stepOf(app, 1, 4)).toBeVisible();
-  await expect(app.page.getByRole('textbox', { name: app.t('Event title') }).filter({ visible: true }).first()).toBeVisible();
-  await expect(app.page.getByText(app.t('Event date'), { exact: true }).filter({ visible: true })).toHaveCount(0);
-  await next(app).click();
-  await expect(stepOf(app, 2, 4)).toBeVisible();
+  const page = app.page.getByTestId('gig-one-page').filter({ visible: true }).last();
+  await expect(page).toBeVisible();
+  await expect(next(app)).toHaveCount(0);
+  // As read, not as drawn (the small labels are in capitals).
+  const text = (await page.innerText()).replace(/\s+/g, ' ').toLowerCase();
+  const order = ['Date', 'Starts', 'Ends', 'Place', 'Name', 'Who plays', 'Add only if you need it'].map((w) => text.indexOf(w.toLowerCase()));
+  expect(order.every((n) => n >= 0), text).toBe(true);
+  expect([...order].sort((a, b) => a - b)).toEqual(order);
+  // Create is always in sight: without a day it says so, with one it says what can still be added.
+  await expect(app.page.getByTestId('gig-date-needed').filter({ visible: true })).toHaveCount(1);
   await pickGigDate(app);
-  await next(app).click();
-  await expect(stepOf(app, 3, 4)).toBeVisible();
-  await expect(app.page.getByText(/^Musicians · \d+ of \d+$/).filter({ visible: true }).first()).toBeVisible();
-  await next(app).click();
-  await expect(stepOf(app, 4, 4)).toBeVisible();
-  // The gig as it will be saved comes last, under the optional extras, right above Create.
-  const summary = app.page.getByRole('button', { name: app.t('Edit date & venue'), exact: true }).filter({ visible: true }).first();
-  const extras = app.page.getByRole('button', { name: /^To-dos & band notes/ }).filter({ visible: true }).first();
-  const [s, e] = [await summary.boundingBox(), await extras.boundingBox()];
-  expect(s && e && s.y > e.y, 'the summary is under the extras').toBe(true);
-  await summary.scrollIntoViewIfNeeded();
-  await app.settle();
+  await expect(app.page.getByTestId('gig-date-needed').filter({ visible: true })).toHaveCount(0);
+  await expect(app.page.getByTestId('gig-still-missing').filter({ visible: true })).toHaveText(/^Still missing: the place/);
+  await expect(app.page.getByRole('button', { name: 'Create gig' }).filter({ visible: true }).last()).toBeEnabled();
   await shot(app, '96-gig');
 });
 
-test('@smoke 96 a new rehearsal asks in the same order', async ({ app }) => {
-  test.skip(app.locale !== 'en', 'English step names');
+test('@smoke 96 a new rehearsal on a phone: one page, a day already proposed, then the optional rows', async ({ app }) => {
+  test.skip(app.locale !== 'en', 'English copy');
   test.skip(await isWide(app), 'the tablet composer is one screen');
   await openCreate(app, 'New rehearsal');
-  await expect(stepOf(app, 1, 4)).toBeVisible();
-  await expect(app.page.getByRole('textbox', { name: app.t('Rehearsal title (optional)') }).filter({ visible: true }).first()).toBeVisible();
-  // Who comes is asked after when and where, not first.
-  await expect(app.page.getByText(/^Band roster · /).filter({ visible: true })).toHaveCount(0);
-  const roster = app.page.getByText(/^Band roster · /).filter({ visible: true }).first();
-  await nextUntil(app, roster, 'Blackbox');
-  await expect(stepOf(app, 3, 4)).toBeVisible();
-  await next(app).click();
-  await app.settle();
-  await expect(stepOf(app, 4, 4)).toBeVisible();
+  const page = app.page.getByTestId('rehearsal-one-page').filter({ visible: true }).last();
+  await expect(page).toBeVisible();
+  await expect(next(app)).toHaveCount(0);
+  const text = (await page.innerText()).replace(/\s+/g, ' ').toLowerCase();
+  const order = ['Date', 'Starts', 'Ends', 'Place', 'Name', 'Who comes', 'Not sure of the day?', 'Add only if you need it', 'Repeats', 'What to practice', 'To-dos & notes'];
+  const at: number[] = [];
+  for (const w of order) at.push(text.indexOf(w.toLowerCase(), at.length ? at[at.length - 1] : 0));
+  expect(at.every((n) => n >= 0), text).toBe(true);
+  // A day is there already, and the place the band usually rehearses in: nothing is missing. Without
+  // the place it says so, and the rehearsal can still be created.
+  const place = page.getByPlaceholder(app.t('Studio or address'));
+  await expect(place).not.toHaveValue('');
+  await expect(app.page.getByTestId('rehearsal-still-missing')).toHaveCount(0);
+  await place.fill('');
+  await expect(app.page.getByTestId('rehearsal-still-missing').filter({ visible: true })).toHaveText(/^Still missing: the place/);
+  await expect(app.page.getByRole('button', { name: /^Create (rehearsal|and invite)$/ }).filter({ visible: true }).last()).toBeEnabled();
   await shot(app, '96-rehearsal');
 });
 
-/** The composer's numbered cards, by their number: the gig's five sit in two columns. */
-const cards = async (app: App) => {
-  const heads = await app.page.locator('section > div').filter({ visible: true, has: app.page.locator('h2') }).allInnerTexts();
-  return heads.map((x) => x.trim().match(/^(\d)\s+(.+)/s)).filter((m) => m !== null)
-    .sort((a, b) => Number(a[1]) - Number(b[1])).map((m) => m[2].split('\n')[0].trim());
-};
-
+// The tablet's composer: the phone's page of rows inside the columns, so the order is the phone's.
 for (const [item, order] of [
-  ['New gig', ['Event', 'Date & time', 'Venue', 'Lineup', 'Fee']],
-  ['New rehearsal', ['Session', 'Date & time', 'Place & cost']],
+  ['New gig', ['Date', 'Starts', 'Ends', 'Place', 'Name', 'Who plays', 'Add only if you need it', 'Live preview']],
+  ['New rehearsal', ['Date', 'Starts', 'Ends', 'Place', 'Name', 'Who comes', 'Not sure of the day?', 'Add only if you need it', 'Live preview']],
 ] as const) {
   test(`@smoke 96 on a tablet ${item} asks in the same order, on one screen`, async ({ app }) => {
-    test.skip(app.locale !== 'en', 'English card names');
-    test.skip(!(await isWide(app)), 'phones and the Duo ask step by step');
+    test.skip(app.locale !== 'en', 'English copy');
+    test.skip(!(await isWide(app)), 'phones and the Duo have the one page above');
     await openCreate(app, item);
-    const seen = (await cards(app)).map((x) => x.toLowerCase());
-    expect(seen.slice(0, order.length), `cards on screen: ${seen.join(' | ')}`).toEqual(order.map((name) => name.toLowerCase()));
+    const composer = app.page.locator('[data-bw-composer]').filter({ visible: true }).last();
+    await expect(next(app)).toHaveCount(0);
+    const text = (await composer.innerText()).replace(/\s+/g, ' ').toLowerCase();
+    const at: number[] = [];
+    for (const w of order) at.push(text.indexOf(w.toLowerCase(), at.length ? at[at.length - 1] + 1 : 0));
+    expect(at.every((n) => n >= 0), text).toBe(true);
+    await expect(composer.getByRole('button', { name: item.replace('New', 'Create') })).toBeInViewport();
     await shot(app, item === 'New gig' ? '96-gig' : '96-rehearsal');
   });
 }
 
-/** From the poll back to the rehearsal: the tablet's mode switch, or Back on phones. */
+/** From the poll back to the rehearsal: its own button in the tablet's composer, Back on phones. */
 async function backToWizard(app: App) {
-  const direct = app.page.getByRole('radio', { name: app.t('Schedule directly') }).filter({ visible: true });
+  const direct = app.page.getByRole('button', { name: app.t('Schedule directly') }).filter({ visible: true });
   if (await direct.count()) await direct.first().click();
   else await app.page.getByRole('button', { name: app.t('Back'), exact: true }).filter({ visible: true }).first().click();
   await app.settle();
 }
 
-/** "New rehearsal" on its roster: the phone and Duo wizards go to Who and fees; the composer shows it. */
+/** "New rehearsal" on its roster: behind Who comes on the one page; the composer shows it. */
 async function rosterOf(app: App) {
+  await openRow(app, 'Who comes');
   const roster = app.page.getByText(/^Band roster/).or(app.page.getByRole('heading', { name: /^Who.s invited/ })).filter({ visible: true }).first();
-  if (!(await roster.isVisible().catch(() => false))) await nextUntil(app, roster, 'Blackbox');
+  await expect(roster).toBeVisible();
   // Phones show four people first: show them all.
   const more = app.page.getByRole('button', { name: /^\+ \d+ more$/ }).filter({ visible: true });
   if (await more.count()) await more.first().click();
@@ -118,6 +106,7 @@ test('@smoke 106 a rehearsal roster can be left empty, and says why', async ({ a
     for (const p of db.profiles) if (p.id === me) p.instrument = 'Keys';
   });
   await openCreate(app, 'New rehearsal');
+  await openRow(app, 'Who comes');
   await app.page.getByRole('radio', { name: /^Vocals/ }).or(app.page.getByRole('button', { name: /^Vocals/ })).filter({ visible: true }).first().click();
   const picked = await rosterOf(app);
   // Nobody sings: nobody is picked, and the roster says so (not the whole band, silently).
@@ -143,21 +132,22 @@ test('@smoke 104 people and cost set in New rehearsal reach the poll, and come b
   // Leave two people on (you and one more).
   for (let i = 0; i < 8 && (await picked.count()) > 2; i++) await picked.last().click();
   await expect(picked).toHaveCount(2);
+  await openRow(app, 'Room cost');
   await app.page.getByRole('radio', { name: app.t('Paid') }).filter({ visible: true }).first().click();
   await app.page.getByLabel(app.t('Total studio cost')).filter({ visible: true }).first().fill('40');
-  // Back to the first step on phones, where the scheduling mode is.
-  const mode = app.page.getByRole('radio', { name: app.t('Poll availability') }).filter({ visible: true }).first();
-  for (let i = 0; i < 3 && !(await mode.isVisible().catch(() => false)); i++) {
-    await app.page.getByRole('button', { name: app.t('Back'), exact: true }).filter({ visible: true }).last().click();
-    await app.settle();
+  await askTheBand(app);
+  // Each on its own row; a tablet has them open, in its cards.
+  if (await isWide(app)) {
+    await expect(app.page.getByText(/^2 of \d+$/).filter({ visible: true }).first()).toBeVisible();
+    const cost = app.page.getByLabel(app.t('Room cost'), { exact: true }).filter({ visible: true }).first();
+    await expect(cost).toHaveValue('40');
+    await cost.scrollIntoViewIfNeeded();
+  } else {
+    await expect(app.page.getByTestId('poll-who').filter({ visible: true })).toContainText('2 musicians');
+    const cost = app.page.getByTestId('poll-cost').filter({ visible: true });
+    await expect(cost).toContainText(/\$40\b/);
+    await cost.scrollIntoViewIfNeeded();
   }
-  await mode.click();
-  await app.settle();
-  const already = app.page.getByTestId('poll-already-set').filter({ visible: true }).first();
-  await expect(already).toContainText(app.t('Already set'));
-  await expect(already).toContainText('2 people');
-  await expect(already).toContainText(/\$40\b/);
-  await already.scrollIntoViewIfNeeded();
   await app.settle();
   await shot(app, '104-poll');
   // The live preview (tablets): no word of the title is cut in two.
@@ -179,23 +169,23 @@ test('@smoke 104 people and cost set in New rehearsal reach the poll, and come b
   await backToWizard(app);
   const back = await rosterOf(app);
   await expect(back).toHaveCount(2);
+  await openRow(app, 'Room cost');
   await expect(app.page.getByLabel(app.t('Total studio cost')).filter({ visible: true }).first()).toHaveValue('40');
 });
 
 test('@smoke 301 the day picked for a rehearsal survives the poll and back', async ({ app }) => {
   test.skip(app.locale !== 'en', 'English day names');
   await app.tab('Calendar');
+  await openMonth(app);
   // Laptop pose: the Planner's days are grid cells, with Rehearsal in its day panel.
   const day = app.page.getByRole(project() === 'duo-laptop' ? 'gridcell' : 'button', { name: /^Friday, November 27/ }).filter({ visible: true }).first();
   await day.scrollIntoViewIfNeeded();
   await day.click();
   await app.page.getByRole('button', { name: /^Rehearsal$/ }).filter({ visible: true }).last().click();
   await app.settle();
-  await app.page.getByRole('radio', { name: app.t('Poll availability') }).filter({ visible: true }).first().click();
-  await app.settle();
+  await askTheBand(app);
   await backToWizard(app);
   const friday = app.page.getByText(/Fri, Nov 27/).filter({ visible: true }).first();
-  await nextUntil(app, friday);
   await expect(friday).toBeVisible();
   await expect(app.page.getByText(/Tue, Nov 17/).filter({ visible: true })).toHaveCount(0);
   await shot(app, '301-day');

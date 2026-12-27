@@ -163,6 +163,11 @@ const BOTH = 'The gig was confirmed meanwhile: the quote is saved; the gig’s l
 const LINEUP = 'The gig was confirmed meanwhile: the quote is saved, the gig’s lineup was not changed.';
 
 describe('the message after a quote edited from its event', () => {
+  it('the client said yes meanwhile, and nothing they accepted changed: saved, and the day they did', () => {
+    const done = { eventError: null, lineupKept: false, heldBack: false };
+    expect(linkedQuoteSaveToast({ ...done, acceptedOn: '2027-04-12T15:00:00Z' }, t).message).toBe('Saved. The client accepted this quote on April 12.');
+    expect(linkedQuoteSaveToast(done, t).message).toBe('Quote updated');
+  });
   it('the gig kept its day and time: said so', () => {
     expect(linkedQuoteSaveToast({ eventError: null, lineupKept: false, heldBack: true }, t)).toEqual({ message: HELD, type: 'success' });
   });
@@ -189,5 +194,19 @@ describe('the message after a quote edited from its event', () => {
       expect((it_ as Record<string, string>)[key]).toMatch(/\bgig\b/);
       expect((it_ as Record<string, string>)[key]).not.toMatch(/concert/i);
     }
+  });
+});
+
+describe('the price of a gig that follows its quote', () => {
+  it('on a hold too, it is told: a deposit can be over it', async () => {
+    const told: string[] = [];
+    const on = (e: Event) => void told.push((e as CustomEvent<{ eventId: string }>).detail.eventId);
+    window.addEventListener('bw:gig-price-saved', on);
+    db.events = [{ id: 'hold', status: 'tentative', fee: 800 }];
+    const when = { event_date: '2027-01-16', start_time: '20:00', end_time: null };
+    await updateLinkedQuoteEvent('hold', { fee: 500 }, when);
+    await updateLinkedQuoteEvent('hold', { title: 'Winter party' }, when);
+    window.removeEventListener('bw:gig-price-saved', on);
+    expect(told).toEqual(['hold']);
   });
 });

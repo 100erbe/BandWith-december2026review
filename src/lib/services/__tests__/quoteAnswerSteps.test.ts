@@ -22,11 +22,11 @@ import { outcomeMessage, gigReasonText, revertRefusalText, revertDoneText, clien
 const t = (k: string, v?: Record<string, string | number>) => k.replace(/\{(\w+)\}/g, (_, n) => String(v?.[n] ?? `{${n}}`));
 const missing = { code: 'PGRST202', message: 'Could not find the function' };
 
-/** from('quotes').update(...).eq(...).select().single() → row */
+/** from('quotes').update(...).eq(...).in(…).select().maybeSingle() → row */
 const quoteUpdate = (row: unknown) => {
   const chain: any = {
-    update: () => chain, eq: () => chain, select: () => chain,
-    single: async () => ({ data: row, error: null }),
+    update: () => chain, eq: () => chain, in: () => chain, select: () => chain,
+    maybeSingle: async () => ({ data: row, error: null }),
   };
   return chain;
 };
@@ -81,7 +81,7 @@ describe('review M3: why a gig cannot be confirmed', () => {
     });
     const r = await markQuoteOutcome('q1', 'accepted');
     expect(r.data?.gig).toEqual({ eventId: 'e1', confirmed: false, reason: 'cancelled' });
-    expect(outcomeMessage('ACCEPTED', r.data!.gig, t).message).toBe('Quote accepted. The gig was cancelled, so it can’t be confirmed.');
+    expect(outcomeMessage('ACCEPTED', r.data!.gig, t).message).toBe('Quote accepted. The gig was canceled, so it can’t be confirmed.');
     expect(new Set((['cancelled', 'not_on_hold', 'played'] as const).map((x) => gigReasonText(x, t))).size).toBe(3);
   });
 

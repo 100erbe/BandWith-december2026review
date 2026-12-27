@@ -10,6 +10,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({ record: vi.fn(), confirm: vi.fn() }));
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn(), functions: { invoke: vi.fn() } } }));
+vi.mock('@/lib/services/acceptedVersion', () => ({ acceptedView: async () => ({ patch: {}, apart: [] }) }));
 vi.mock('@/lib/nativeFiles', () => ({ openExternal: vi.fn() }));
 vi.mock('@/lib/services/pricing', async (orig) => ({
   ...(await orig<typeof import('@/lib/services/pricing')>()),
@@ -48,7 +49,7 @@ const quote = {
 const reachOpenGig = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Mark deposit received' }));
   await screen.findByText('Amount received');
-  const buttons = screen.getAllByRole('button', { name: 'Mark deposit received' });
+  const buttons = screen.getAllByRole('button', { name: /Mark deposit received$/ });
   fireEvent.click(buttons[buttons.length - 1]);
   fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
 };
@@ -89,6 +90,6 @@ describe('BalanceRequestSheet · the embedded deposit step', () => {
     unmount();
     vi.mocked(getBalanceGig).mockResolvedValue(at(false));
     render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
-    expect(await screen.findByText('The gig is cancelled: there is no balance to ask.')).toBeTruthy();
+    expect(await screen.findByText('The gig is canceled: there is no balance to ask.')).toBeTruthy();
   });
 });

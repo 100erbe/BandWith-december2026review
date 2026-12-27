@@ -55,6 +55,28 @@ describe('Audio on this device (gig setlist)', () => {
     expect(downloadAudio).toHaveBeenCalledTimes(1);
   });
 
+  it('a setlist to read: one row, what is missing and Download; what it is for still read out; gone when done', async () => {
+    store.add('a1');
+    render(<OfflineAudioCard personal line songs={songs} />);
+    const line = await screen.findByRole('group', { name: 'Audio on this device' });
+    expect(line.className).not.toContain('bg-card');
+    expect(screen.getByText('1 recording not on this device')).toBeTruthy();
+    expect(screen.getByText('Download it now: the songs play with no internet.').className).toContain('sr-only');
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(screen.queryByRole('group')).toBeNull());
+    expect(downloadAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it('a setlist to read with nothing on the device: how many; one that fails stays, with why and Try again', async () => {
+    fail.set('a2', 'link');
+    render(<OfflineAudioCard personal line songs={songs} />);
+    expect(await screen.findByText('2 recordings not on this device')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.getByText('Azzurro')).toBeTruthy();
+    expect(screen.getByText('1 recording not on this device')).toBeTruthy();
+  });
+
   it('shows the progress while downloading', async () => {
     render(<OfflineAudioCard songs={songs} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Download audio' }));
@@ -96,9 +118,14 @@ describe('Audio on this device (gig setlist)', () => {
     });
 
     it('auto: the Wi-Fi goes in the middle, the next song doesn’t start', async () => {
+      // Gone while the first song comes down, whatever the machine's speed.
+      vi.mocked(downloadAudio).mockImplementationOnce(async (ref) => {
+        net.mobile = true;
+        store.add(ref);
+        return { ok: true };
+      });
       render(<OfflineAudioCard songs={songs} auto userId="admin-1" />);
       await waitFor(() => expect(downloadAudio).toHaveBeenCalledTimes(1));
-      net.mobile = true;
       await tick();
       expect(downloadAudio).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('button', { name: 'Download audio' })).toBeTruthy();

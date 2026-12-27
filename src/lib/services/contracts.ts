@@ -1,9 +1,12 @@
 import { changeCopy } from '@/lib/offline/keptCopy';
 import { splitPlace } from '@/lib/contractPlace';
 import { supabase } from '../supabase';
+import { byNextNight, nextNight, NIGHT_COLUMNS, toCome, type NightRow } from '../nextNight';
+import type { GigDate } from '../contractForm';
 import { attachEventPrivate } from './eventPrivate';
 import { parseLocalDate, toLocalDateString, todayLocal } from '../dates';
-import { t, translate, intlLocale, loadLocale, LANGUAGES, type Locale } from '@/lib/i18n';
+import { t, translate, dateName, intlLocale, loadLocale, LANGUAGES, type Locale } from '@/lib/i18n';
+import { dayIn } from '@/lib/dayName';
 import { planRefusal, UserError } from '@/lib/userError';
 import { RefusedError } from '@/lib/saveAction';
 import { serverErrorText } from '@/lib/deletionRefusal';
@@ -11,6 +14,7 @@ import { channelLabel, channelNumbers, mixBadge, mixBadgeSide, mixText, type Plo
 import { contactLine, monitorsLine, powerLine, powerText, riserText, scheduleCells, versionLabel, type ShowTimes } from '../showSchedule';
 import { stageSizeIn, type StageUnits } from '../stageUnits';
 import { detailOf, type MicStand } from '../inputDetails';
+import { ACC_EM, ACC_H, ACCIDENTALS, accStroke, type AccidentalChar } from '@/lib/accidentalShapes';
 import { APP_URL } from '@/lib/appUrl';
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -320,13 +324,13 @@ export async function saveContractEdits(id: string, input: ContractEdits, prev?:
  * 12-20 #170: the dates of the gigs these documents are linked to (id →
  * date), to tell when a gig moved. Empty on any failure: no warning then.
  */
-export async function linkedGigDates(eventIds: string[]): Promise<Record<string, string | null>> {
+export async function linkedGigDates(eventIds: string[]): Promise<Record<string, GigDate>> {
   const ids = [...new Set(eventIds.filter(Boolean))];
   if (!ids.length) return {};
   try {
-    const { data, error } = await supabase.from('events').select('id, event_date').in('id', ids);
+    const { data, error } = await supabase.from('events').select(`id, ${NIGHT_COLUMNS}`).in('id', ids);
     if (error || !data) return {};
-    return Object.fromEntries((data as { id: string; event_date: string | null }[]).map((e) => [e.id, e.event_date ?? null]));
+    return Object.fromEntries((data as (NightRow & { id: string })[]).map((e) => [e.id, e.is_recurring ? e : e.event_date ?? null]));
   } catch {
     return {};
   }
@@ -336,10 +340,10 @@ export async function linkedGigDates(eventIds: string[]): Promise<Record<string,
 /** Dec 22: the gig a contract is for, as it is now (admins only: its client is private). Null: not read, or gone. */
 export async function linkedGig(eventId: string): Promise<Omit<LinkableEvent, 'id'> | null> {
   try {
-    const { data, error } = await supabase.from('events').select('id, title, event_date, venue_name').eq('id', eventId).maybeSingle();
+    const { data, error } = await supabase.from('events').select(`id, title, venue_name, ${NIGHT_COLUMNS}`).eq('id', eventId).maybeSingle();
     if (error || !data) return null;
     const [row] = (await attachEventPrivate([data as any])) as any[];
-    return { title: row.title || t('Untitled event'), event_date: row.event_date ?? null, client_name: row.client_name ?? null, client_company: row.client_company ?? null, client_email: row.client_email ?? null, venue_name: row.venue_name ?? null };
+    return { title: row.title || t('Untitled event'), event_date: nextNight(row) || (row.event_date ?? null), ...(row.is_recurring ? { series: nightsOf(row) } : {}), client_name: row.client_name ?? null, client_company: row.client_company ?? null, client_email: row.client_email ?? null, venue_name: row.venue_name ?? null };
   } catch {
     return null;
   }
@@ -353,30 +357,33 @@ export interface LinkableEvent {
   client_company?: string | null;
   client_email: string | null;
   venue_name: string | null;
+  /** It repeats: which nights it is on. */
+  series?: NightRow;
 }
+const nightsOf = (e: NightRow): NightRow => ({ event_date: e.event_date, is_recurring: true, recurrence_rule: e.recurrence_rule });
 
 /**
  * Throws when the gigs could not be read (Dec 20 feedback 172): an empty
  * list means there are none, not that they failed to load.
  */
-export async function listLinkableEvents(bandId: string, fromDate = todayLocal()): Promise<LinkableEvent[]> {
+export async function listLinkableEvents(bandId: string): Promise<LinkableEvent[]> {
   const { data, error } = await supabase
     .from('events')
-    .select('id, title, event_date, venue_name, event_type, status')
+    .select(`id, title, venue_name, event_type, status, ${NIGHT_COLUMNS}`)
     .eq('band_id', bandId)
-    .gte('event_date', fromDate)
+    .or(toCome())
     .order('event_date', { ascending: true })
-    .limit(300);
+    .limit(500);
   if (error) throw error;
   if (!data) return [];
   // Client details from bw_event_private (078); contracts are admin-only.
-  const withClient = await attachEventPrivate(data as any[]);
-  return (withClient as any[])
-    .filter((e) => e.event_type !== 'rehearsal' && e.status !== 'cancelled')
+  const withClient = (await attachEventPrivate(byNextNight((data as any[]).filter((e) => e.event_type !== 'rehearsal' && e.status !== 'cancelled')).slice(0, 300) as any[])) as any[];
+  return withClient
     .map((e) => ({
       id: e.id,
       title: e.title || t('Untitled event'),
-      event_date: e.event_date ?? null,
+      event_date: e.night || null,
+      ...(e.is_recurring ? { series: nightsOf(e) } : {}),
       client_name: e.client_name ?? null,
       client_company: e.client_company ?? null,
       client_email: e.client_email ?? null,
@@ -508,6 +515,32 @@ export async function markContractSent(id: string, clientEmail?: string | null, 
     return { data: null, error: new ContractChangedError(now_.data, t('This contract is signed, so it isn’t marked as sent.')) };
   }
   return { data: null, error: now_.error ?? new RefusedError(noRowsMessage()) };
+}
+
+/**
+ * The rider's link or PDF went out. Only a draft becomes Sent: a venue that opened it, or answered from the link,
+ * before this is written (or since this screen read it) has made it Viewed, and it stays so; what is missing then is
+ * only the day it was sent. It comes back as it is now.
+ */
+export async function markRiderSent(id: string, now = new Date()): Promise<Result<Contract>> {
+  const sent_at = now.toISOString();
+  const draft = await supabase.from('contracts').update({ status: 'sent', sent_at }).eq('id', id).eq('status', 'draft').select();
+  if (draft.error) return { data: null, error: asError(draft.error, t('Could not update the document.')) };
+  let row = (Array.isArray(draft.data) ? draft.data[0] : draft.data) as Contract | undefined;
+  if (!row) {
+    const opened = await supabase.from('contracts').update({ sent_at }).eq('id', id).neq('status', 'draft').is('sent_at', null).select();
+    if (opened.error) return { data: null, error: asError(opened.error, t('Could not update the document.')) };
+    row = (Array.isArray(opened.data) ? opened.data[0] : opened.data) as Contract | undefined;
+  }
+  if (row) {
+    keepWritten(row);
+    return { data: row, error: null };
+  }
+  const fresh = await fetchContract(id);
+  // Still a draft and not written: not this account's to change.
+  if (fresh.data?.status === 'draft') return { data: null, error: new RefusedError(noRowsMessage()) };
+  if (fresh.data) keepWritten(fresh.data);
+  return fresh;
 }
 
 export const markContractSigned = (id: string, now = new Date(), loaded?: Contract | null) =>
@@ -732,7 +765,7 @@ export const formatContractDate = (value?: string | null, tag: string = 'en-US')
   if (!value) return '';
   const d = parseLocalDate(dateOnly(value) || value);
   if (isNaN(d.getTime())) return value;
-  return d.toLocaleDateString(tag, { day: 'numeric', month: 'short', year: 'numeric' });
+  return dayIn(tag, d, { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
 export const contractFileName = (c: Pick<Contract, 'title' | 'type'>) => {
@@ -831,6 +864,8 @@ export const helveticaFontObject = (bold = false): string =>
 const WIN_ANSI: Record<string, number> = {
   '€': 0x80, '‚': 0x82, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87, '‰': 0x89, 'Š': 0x8a, '‹': 0x8b, 'Œ': 0x8c,
   'Ž': 0x8e, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '™': 0x99, 'š': 0x9a,
+  // Codes WinAnsi leaves empty: ♭ and ♯, drawn by textOp.
+  '♭': 0x81, '♯': 0x8d,
   '›': 0x9b, 'œ': 0x9c, 'ž': 0x9e, 'Ÿ': 0x9f,
 };
 
@@ -849,7 +884,11 @@ export const toWinAnsi = (text: string): string => {
   return out;
 };
 
+const accidentalOf = (code: number): AccidentalChar | null => (code === 0x81 ? '♭' : code === 0x8d ? '♯' : null);
+
 const charWidth = (code: number, bold: boolean) => {
+  const acc = accidentalOf(code);
+  if (acc) return ((ACCIDENTALS[acc].w / ACC_H) * ACC_EM.height + ACC_EM.margin * 2) * 1000;
   if (code >= 32 && code <= 255) return (bold ? HELV_BOLD : HELV)[code - 32];
   return 556;
 };
@@ -895,9 +934,36 @@ export const wrapText = (winAnsi: string, size: number, maxWidth: number, bold =
   return lines;
 };
 
-const pdfString = (winAnsi: string) => `(${winAnsi.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')})`;
+/** A PDF string. A ♭ or ♯ not drawn (a title in the file's own data) is read as it is typed: b, #. */
+export const pdfString = (winAnsi: string) =>
+  `(${winAnsi.replace(/\x81/g, 'b').replace(/\x8d/g, '#').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')})`;
 
 const n = (v: number) => (Math.round(v * 100) / 100).toString();
+
+/**
+ * WinAnsi text on a page. Helvetica has no ♭ and ♯: they are drawn as the app draws them, with the letter that is
+ * typed for them in their place, not seen, for who copies or searches.
+ */
+export const textOp = (s: string, x: number, y: number, size: number, bold = false, gray = 0): string => {
+  const font = `/${bold ? 'F2' : 'F1'} ${size} Tf ${gray} g`;
+  let at = x;
+  return s
+    .split(/([\x81\x8d])/)
+    .filter(Boolean)
+    .map((part) => {
+      const left = at;
+      at += textWidth(part, size, bold);
+      const acc = part.length === 1 ? accidentalOf(part.charCodeAt(0)) : null;
+      if (!acc) return `BT ${font} ${n(left)} ${n(y)} Td ${pdfString(part)} Tj ET`;
+      const k = (ACC_EM.height * size) / ACC_H;
+      const top = y + (ACC_EM.height - ACC_EM.below) * size;
+      return (
+        `q ${k.toFixed(4)} 0 0 ${(-k).toFixed(4)} ${n(left + ACC_EM.margin * size)} ${n(top)} cm ${gray} G ${accStroke(bold)} w 1 J 1 j ${ACCIDENTALS[acc].pdf} S Q\n` +
+        `BT ${font} 3 Tr ${n(left)} ${n(y)} Td ${pdfString(part)} Tj 0 Tr ET`
+      );
+    })
+    .join('\n');
+};
 
 interface PdfOptions {
   bandName?: string | null;
@@ -934,7 +1000,7 @@ export const buildContractPdfBytes = (c: Contract, opts: PdfOptions = {}): Uint8
   const kind = toWinAnsi(rider ? tr('TECHNICAL RIDER') : tr('CONTRACT'));
 
   const textAt = (s: string, x: number, at: number, size: number, bold = false, gray = 0) => {
-    if (s) ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${gray} g ${n(x)} ${n(at)} Td ${pdfString(s)} Tj ET`);
+    if (s) ops.push(textOp(s, x, at, size, bold, gray));
   };
   const text = (s: string, x: number, size: number, bold = false, gray = 0) => textAt(s, x, y, size, bold, gray);
   const rule = (gray = 0.82) => {
@@ -1416,7 +1482,7 @@ export const buildContractPdfBytes = (c: Contract, opts: PdfOptions = {}): Uint8
   }
 
   // Footer on every page.
-  const generated = now.toLocaleDateString(intlLocale(lang), { day: 'numeric', month: 'short', year: 'numeric' });
+  const generated = dateName(now, { day: 'numeric', month: 'short', year: 'numeric' }, lang);
   pages.forEach((p, i) => {
     const left = toWinAnsi(opts.bandWith === false ? tr('Generated on {date}', { date: generated }) : tr('Generated with BandWith · {date}', { date: generated }));
     const right = toWinAnsi(tr('Page {page} of {total}', { page: i + 1, total: pages.length }));

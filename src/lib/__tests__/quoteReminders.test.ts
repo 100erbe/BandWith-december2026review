@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * A quote accepted (migration 246, owner's quote list 12-15 point 2): Home
  * keeps a card until it is dealt with. Admins: "Quote accepted – create the
  * gig". Members: "Date confirmed" (day, time, place, never the client or
- * money) until Got it, which is stored per account.
+ * money) until Close, which is stored per account.
  */
 const rpc = vi.fn();
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
@@ -58,7 +58,7 @@ describe('quote reminders (246)', () => {
     expect(res.data.map((r) => r.kind)).toEqual(['date_confirmed', 'create_gig']);
   });
 
-  it('Got it goes to the server and reloads every list on screen', async () => {
+  it('Close goes to the server and reloads every list on screen', async () => {
     const heard = vi.fn();
     window.addEventListener(DATE_HOLDS_CHANGED, heard);
     rpc.mockResolvedValueOnce({ data: true, error: null });
@@ -77,14 +77,14 @@ describe('quote reminders (246)', () => {
 
 describe('Your turn with a quote accepted (246)', () => {
   const base = { today: '2026-12-15', userId: 'u1', events: [] };
-  it('admins: "create the gig" first of all', () => {
+  it('admins: "Accepted, no gig yet" first of all', () => {
     const items = yourTurn({
       ...base,
       isAdmin: true,
       accepted: [{ quoteId: 'q2', client: 'Riverside Events', date: '2027-01-04' }],
       polls: [{ id: 'p1', status: 'proposed', created_by: 'u2' }],
     });
-    expect(items.map((i) => i.kind)).toEqual(['accepted', 'proposal']);
+    expect(items).toMatchObject([{ kind: 'quote', quoteId: 'q2', turn: { state: 'no_gig', step: 'gig' } }, { kind: 'proposal' }]);
   });
 
   it('members: "Date confirmed" first, and the possible gig of that date is gone', () => {

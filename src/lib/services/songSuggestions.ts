@@ -7,6 +7,7 @@ import { newLocalId, sessionUserId } from '../sessionUser';
 import { supabase } from '../supabase';
 import { UserError } from '../userError';
 import { t } from '@/lib/i18n';
+import { withLineTimes, type LineTimesAfter } from './suggestedLineTimes';
 import { adoptSuggestionFiles, removeSongFiles } from './songFiles';
 import type { SongChart } from '../ireal';
 import type { SongSuggestion, SuggestionKind, SuggestionStatus } from '../songSuggestions';
@@ -169,10 +170,10 @@ export type SongTexts = { lyrics?: string | null; chord_chart?: SongChart | null
  * song's texts now (304, audit of #725 M5).
  */
 export async function reviewSongSuggestion(
-  suggestion: Pick<SongSuggestion, 'id' | 'kind'>,
+  suggestion: Pick<SongSuggestion, 'id' | 'kind'> & Partial<Pick<SongSuggestion, 'song_id' | 'song_title' | 'proposed'>>,
   decision: 'accept' | 'reject',
   opts: ReviewOptions & { edited?: boolean; song?: { audio_url?: string | null; chart_url?: string | null } | null; seen?: SongTexts } = {},
-): Promise<{ status: SuggestionStatus | null; error: Error | null; conflict?: SongTexts }> {
+): Promise<{ status: SuggestionStatus | null; error: Error | null; conflict?: SongTexts; times?: LineTimesAfter }> {
   try {
     // A suggested song whose recording doesn't fit in the band's storage
     // stays pending: its move would fail (Codex review of #295, 28cb3199).
@@ -181,14 +182,21 @@ export async function reviewSongSuggestion(
       const bandId = files.find(isSuggestionFile)!.slice('sb://song-files/'.length).split('/')[0];
       if (!(await songFilesFit(bandId, files))) return { status: null, error: storageFullError(bandId) };
     }
-    const { data, error } = await supabase.rpc(opts.seen ? 'bw_review_song_suggestion_seen' : 'bw_review_song_suggestion', {
+    const send = async () => supabase.rpc(opts.seen ? 'bw_review_song_suggestion_seen' : 'bw_review_song_suggestion', {
       p_id: suggestion.id,
       p_decision: decision,
       p_reason: opts.reason?.trim() || null,
       p_applied: opts.applied ?? null,
-      p_edited: !!(opts.edited || opts.applied),
+      // {}: nothing to write here, the values are on the song already.
+      p_edited: !!(opts.edited || Object.keys(opts.applied ?? {}).length),
       ...(opts.seen ? { p_seen: opts.seen } : {}),
     });
+    // The song's lines are timed: their times follow the words. Not read, nothing is accepted.
+    const songId = decision === 'accept' && (suggestion.kind === 'lyrics' || suggestion.kind === 'chords') && suggestion.song_id;
+    const { res: sent, times } = songId
+      ? await withLineTimes({ id: songId, title: suggestion.song_title ?? '', suggestion: suggestion.id }, opts.applied ?? suggestion.proposed ?? {}, send, (r) => (r.error ? null : !(r.data as { conflict?: boolean } | null)?.conflict))
+      : { res: await send(), times: null };
+    const { data, error } = sent;
     if (error) throw error;
     const res = (data || {}) as { status?: SuggestionStatus; song_id?: string; files?: string[]; conflict?: boolean; current?: SongTexts };
     if (res.conflict) return { status: null, error: null, conflict: res.current ?? {} };
@@ -206,7 +214,7 @@ export async function reviewSongSuggestion(
       }
     }
     notifySuggestionsChanged();
-    return { status: res.status ?? null, error: null };
+    return { status: res.status ?? null, error: null, ...(times ? { times } : {}) };
   } catch (error: any) {
     return { status: null, error };
   }
@@ -252,6 +260,10 @@ export async function countSongSuggestions(
 export interface SuggestionsScreen {
   /** Open this suggestion's detail. */
   suggestionId?: string;
+  /** Its band, when the Repertoire shows another one than the open band. */
+  bandId?: string;
+  /** Opened straight on this suggestion (a notification): its Back leaves the pages that came with it too. */
+  leave?: () => void;
 }
 
 let screen: SuggestionsScreen | null = null;
@@ -305,6 +317,7 @@ export const closeSuggestChange = () => {
 onDeviceAccountLeaves(() => {
   closeSongSuggestions();
   closeSuggestChange();
+  unkeptIds.clear();
 });
 const subscribeSuggest = (l: () => void) => {
   suggestListeners.add(l);

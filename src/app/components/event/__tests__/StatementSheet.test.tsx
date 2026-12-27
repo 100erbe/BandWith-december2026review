@@ -44,6 +44,33 @@ describe('musician statements', () => {
     expect(screen.getByTestId('statement-due').textContent).toContain('$250.00');
   });
 
+  it('what an admin closed is not in “Received”: it has its own quiet line', async () => {
+    getMemberStatement.mockResolvedValue({ data: [{ ...rows[0], receivedAt: '2026-08-10T10:00:00Z', closedByAdmin: true }, rows[1]], error: null });
+    render(<StatementSheet {...props} />);
+    expect((await screen.findByTestId('statement-closed')).textContent).toBe('$200.00 closed by the admin');
+    expect(screen.getByTestId('statement-paid').textContent).toContain('$0.00');
+    expect(screen.getByTestId('statement-due').textContent).toContain('$250.00');
+  });
+
+  it('a gig with no fee says so, and a cancelled one that was paid says it was canceled', async () => {
+    getMemberStatement.mockResolvedValue({ data: [{ ...rows[0], cancelled: true }, { ...rows[1], fee: 0 }], error: null });
+    render(<StatementSheet {...props} />);
+    const [paid, free] = [(await screen.findByText('Summer Fest Opening')).closest('li')!, screen.getByText('Private party').closest('li')!];
+    expect(paid.textContent).toContain('The gig was canceled');
+    expect(free.textContent).toContain('No fee set');
+    expect(free.textContent).not.toContain('$0');
+  });
+
+  it('not read: the shared box says so, and Try again reads it', async () => {
+    getMemberStatement.mockResolvedValueOnce({ data: [], error: new Error('Failed to fetch') });
+    render(<StatementSheet {...props} />);
+    const box = await screen.findByRole('alert');
+    expect(box.hasAttribute('data-bw-load-failed')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Summer Fest Opening')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('another musician, last year', async () => {
     render(<StatementSheet {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Jonah R.' }));

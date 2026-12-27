@@ -13,7 +13,7 @@ import { cn } from '@/app/components/ui/utils';
 import type { EventData } from '@/app/components/dashboard/EventCard';
 import type { ResolvedMember } from '@/app/components/event/parts';
 import { useBand } from '@/lib/BandContext';
-import { useT, intlLocale } from '@/lib/i18n';
+import { dateName, useT, intlLocale } from '@/lib/i18n';
 import { getActiveSymbol as sym } from '@/lib/currency';
 import { venueFields } from '@/lib/services/location';
 import { getBandPricing, hasBandRates, unreadPricing, type BandPricingSettings } from '@/lib/services/pricing';
@@ -50,6 +50,7 @@ import { SeriesEndsField } from '@/app/components/series/SeriesEndsField';
 import { defaultSeriesEnd } from '@/lib/seriesEnds';
 import { rehearsalCadence } from '@/app/components/event/format';
 import { differsFromAgreed, extraToMatch, feeNoteOf, withFeeNote, type AgreedAmount } from '@/lib/gigAmount';
+import { PERSON_NAME } from '@/app/components/home/HomeLabel';
 import { durationLabel, windowMinutes } from '@/lib/gigDuration';
 
 /**
@@ -57,7 +58,7 @@ import { durationLabel, windowMinutes } from '@/lib/gigDuration';
  * gig or a rehearsal is edited where it is read instead of on a separate
  * Edit page. Same fields, rules and saves as that page (lib/eventOverviewEdit,
  * lib/services/eventEdits). Each sheet starts from what is saved every time
- * it opens; closing it (✕, Cancel, the scrim, a swipe, system Back) with
+ * it opens; closing it (✕, the scrim, a swipe, system Back) with
  * edits asks first: save them, discard them or keep editing.
  */
 
@@ -86,7 +87,7 @@ interface SheetBase {
 /** Another card's pencil was tapped while this editor is open (iPhone Duo rail). */
 const SwitchRequest = createContext<{ pending: boolean; resolve: (go: boolean) => void } | null>(null);
 
-/** Save / Cancel under every editor; Save stays off until something changed. */
+/** One way out, the ✕ (it asks when something changed), and one button, Save, off until something changed. */
 const EditSheet: React.FC<{
   open: boolean;
   onClose: () => void;
@@ -94,15 +95,17 @@ const EditSheet: React.FC<{
   overline: string;
   dirty: boolean;
   canSave?: boolean;
-  /** Why Save is off, shown under the buttons and tied to Save (aria-describedby). */
+  /** Why Save is off, shown under Save and tied to it (aria-describedby). */
   saveHint?: string | null;
+  /** What Save waits for is further down the sheet: a tap on the hint goes there. */
+  onSaveHint?: () => void;
   saving: boolean;
   error: string | null;
   onSave: () => void;
   /** The question on leaving, e.g. "Save the lineup?" (default "Save your changes?"). */
   leaveTitle?: string;
   children: React.ReactNode;
-}> = ({ open, onClose, title, overline, dirty, canSave = true, saveHint, saving, error, onSave, leaveTitle, children }) => {
+}> = ({ open, onClose, title, overline, dirty, canSave = true, saveHint, onSaveHint, saving, error, onSave, leaveTitle, children }) => {
   const hintId = React.useId();
   const t = useT();
   // Leaving with edits (closing, opening another card's editor, or the tab
@@ -175,24 +178,26 @@ const EditSheet: React.FC<{
       footer={
         <div className="flex flex-col gap-2">
           {error && <FormError>{error}</FormError>}
-          <div className="grid grid-cols-[2fr_3fr] gap-3">
-            <PillButton variant="outline" size="lg" onClick={requestClose} disabled={saving}>
-              {t('Cancel')}
-            </PillButton>
-            <PillButton
-              variant="primary"
-              size="lg"
-              onClick={onSave}
-              loading={saving}
-              disabled={!dirty || !canSave}
-              aria-describedby={saveHint && dirty && !canSave ? hintId : undefined}
-            >
-              {t('Save')}
-            </PillButton>
-          </div>
+          <PillButton
+            variant="primary"
+            size="main"
+            onClick={onSave}
+            loading={saving}
+            disabled={!dirty || !canSave}
+            aria-describedby={saveHint && dirty && !canSave ? hintId : undefined}
+          >
+            {t('Save')}
+          </PillButton>
           {saveHint && dirty && !canSave && (
+            /* Why Save is off: beside it at every text size. */
             <p id={hintId} className="text-sm text-muted-foreground text-center">
-              {saveHint}
+              {onSaveHint ? (
+                <button type="button" onClick={onSaveHint} className="min-h-11 px-3 text-base font-semibold text-foreground underline underline-offset-4 [overflow-wrap:anywhere]">
+                  {saveHint}
+                </button>
+              ) : (
+                saveHint
+              )}
             </p>
           )}
         </div>
@@ -254,7 +259,7 @@ const timeOverlineOf = (t: ReturnType<typeof useT>, kind: EditKind, date: string
   const label = kind === 'rehearsal' ? t('Rehearsal') : t('Gig');
   const d = date ? new Date(date + 'T00:00:00') : null;
   if (!d || isNaN(d.getTime())) return label;
-  return `${label} · ${d.toLocaleDateString(intlLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}`;
+  return `${label} · ${dateName(d, { weekday: 'short', day: 'numeric', month: 'short' })}`;
 };
 
 /**
@@ -380,13 +385,13 @@ const EventFieldsSheet: React.FC<SheetBase & { allEvents?: EventData[] }> = ({ o
       )}
       {kind === 'rehearsal' && (
         <div className="flex flex-col gap-2">
-          <Label>{t('Recurrence')}</Label>
+          <Label>{t('Repeats')}</Label>
           <Segmented
-            label={t('Recurrence')}
+            label={t('Repeats')}
             value={v.recurrence}
             options={repeat}
             // A one-time rehearsal made a series ends after 3 months, as a new one does.
-            onChange={(r) => set({ recurrence: r, ...(v.recurrence === 'once' && r !== 'once' && v.seriesEnd.mode === 'never' && v.date ? { seriesEnd: defaultSeriesEnd(v.date) } : {}) })}
+            onChange={(r) => set({ recurrence: r, ...(v.recurrence === 'once' && r !== 'once' && v.seriesEnd.mode === 'never' && v.date ? { seriesEnd: defaultSeriesEnd(v.date, { frequency: r === 'biweekly' ? 'weekly' : r, interval: r === 'biweekly' ? 2 : 1 }) } : {}) })}
             size="sm"
           />
           {v.recurrence !== 'once' && !!v.date && (() => {
@@ -440,12 +445,12 @@ const EventFieldsSheet: React.FC<SheetBase & { allEvents?: EventData[] }> = ({ o
       )}
       <div className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-2 min-w-0">
-          <Label htmlFor="ovw-start">{t('Start time')}</Label>
+          <Label htmlFor="ovw-start">{t('Starts')}</Label>
           {/* No start time yet: it stays empty until one is picked (8 PM too, #73). */}
           <TimePicker id="ovw-start" value={v.startTime} onChange={(x) => set({ startTime: x })} accentColor={accent} textSize="text-lg" showIcon allowEmpty={!initial.startTime} emptyLabel={t('Add')} className={PICKER_FIELD} overline={overline} />
         </div>
         <div className="flex flex-col gap-2 min-w-0">
-          <Label htmlFor="ovw-end">{t('End time')}</Label>
+          <Label htmlFor="ovw-end">{t('Ends')}</Label>
           <TimePicker id="ovw-end" value={v.endTime} onChange={(x) => set({ endTime: x })} accentColor={accent} align="end" textSize="text-lg" showIcon allowEmpty emptyLabel={t('Add')} className={PICKER_FIELD} overline={overline} />
         </div>
       </div>
@@ -592,7 +597,7 @@ function usePeople(event: EventData, kind: EditKind, lineup: ResolvedMember[], c
       });
     lineup.forEach((m) => {
       if (!m.userId || out.some((p) => p.userId === m.userId)) return;
-      out.push({ userId: m.userId, inRoster: false, name: m.name, initials: m.initials, label: m.role, newRole: 'Member', defaultFee: 0 });
+      out.push({ userId: m.userId, inRoster: false, name: m.name, initials: m.initials, label: instrumentText(m.role), newRole: 'Member', defaultFee: 0 });
     });
     return out;
   }, [band, lineup, kind, currentUserId, t]);
@@ -619,8 +624,10 @@ const Avatar: React.FC<{ initials: string }> = ({ initials }) => (
   </span>
 );
 
-const FeeInput: React.FC<{ name: string; value: string; placeholder?: string; onChange: (v: string) => void }> = ({ name, value, placeholder, onChange }) => {
+/** A fee nobody set is an empty field, not a "0" to delete before typing: only a 0 typed here reads as one. */
+const FeeInput: React.FC<{ name: string; value: string; onChange: (v: string) => void }> = ({ name, value, onChange }) => {
   const t = useT();
+  const [typed, setTyped] = useState(false);
   return (
     <label className="flex items-center gap-1 h-10 px-3 rounded-full bg-field border border-border focus-within:border-foreground shrink-0 cursor-text">
       <span className="bw-body-md text-muted-foreground">{sym()}</span>
@@ -629,9 +636,12 @@ const FeeInput: React.FC<{ name: string; value: string; placeholder?: string; on
         inputMode="decimal"
         min="0"
         aria-label={t('Fee for {name}', { name })}
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
+        value={!typed && Number(value) === 0 ? '' : value}
+        placeholder="0"
+        onChange={(e) => {
+          setTyped(true);
+          onChange(e.target.value);
+        }}
         className="w-16 bg-transparent text-right bw-label-md text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
       />
     </label>
@@ -763,7 +773,7 @@ const LineupSheet: React.FC<SheetBase & { lineup: ResolvedMember[]; currentUserI
   // not ticked like a yes), with Find a sub next to who can't make it.
   const answerOf = (userId: string) => lineup.find((m) => m.userId === userId)?.status;
   const answerWord = (status: ResolvedMember['status'] | undefined) =>
-    status === 'confirmed' ? t('Going') : status === 'declined' ? t("Can't make it") : status === 'maybe' ? t('Maybe') : status === 'pending' ? t('Not answered') : null;
+    status === 'confirmed' ? t('Going', { context: 'member' }) : status === 'declined' ? t("Can't make it", { context: 'member' }) : status === 'maybe' ? t('Maybe') : status === 'pending' ? t('Not answered') : null;
   const feesUnknown = lineup.some((m) => m.feeUnknown);
   const feesNotRead = lineup.some((m) => m.feeNotRead);
   // 05 #5: the real fees came in while the sheet was open (back online): who is already on the
@@ -903,8 +913,8 @@ const LineupSheet: React.FC<SheetBase & { lineup: ResolvedMember[]; currentUserI
                 />
                 <Avatar initials={p.initials} />
                 <span className="min-w-0 flex flex-col">
-                  <span className={cn('bw-label-md truncate', on ? 'text-foreground' : 'text-muted-foreground')}>{p.name}</span>
-                  <span className={cn('bw-body-sm truncate', cant ? 'text-destructive' : 'text-muted-foreground')}>
+                  <span className={cn(PERSON_NAME, on ? 'text-foreground' : 'text-muted-foreground')}>{p.name}</span>
+                  <span className={cn('bw-body-sm [overflow-wrap:anywhere]', cant ? 'text-destructive' : 'text-muted-foreground')}>
                     {cant ? answerWord(answer) : [p.label, answerWord(answer)].filter(Boolean).join(' · ')}
                   </span>
                 </span>
@@ -975,6 +985,7 @@ const FeeSheet: React.FC<SheetBase & { lineup: ResolvedMember[]; agreed?: Agreed
   // F1 (D5): a gig off its accepted quote says why (kept in the internal notes).
   const savedReason = feeNoteOf(event.internalNotes) ?? '';
   const [reason, setReason] = useState(savedReason);
+  const reasonField = useRef<HTMLInputElement>(null);
   const startFrom = (from: typeof latest) => {
     setBase(from);
     setTbd(from.wasTbd);
@@ -1081,6 +1092,11 @@ const FeeSheet: React.FC<SheetBase & { lineup: ResolvedMember[]; agreed?: Agreed
       dirty={dirty}
       // 05 #5: the fees shown are not the real ones: nothing to save from them.
       canSave={!feesUnknown && !missingReason}
+      saveHint={!feesUnknown && missingReason ? t('Say why it differs to save.') : null}
+      onSaveHint={() => {
+        reasonField.current?.scrollIntoView?.({ block: 'center' });
+        reasonField.current?.focus({ preventScroll: true });
+      }}
       saving={saving}
       error={feesUnknown ? t('The fees could not be loaded, so they cannot be changed yet. Try again when you are back online.') : error}
       onSave={() => {
@@ -1089,7 +1105,7 @@ const FeeSheet: React.FC<SheetBase & { lineup: ResolvedMember[]; agreed?: Agreed
     >
       {kind === 'gig' && (
         <div className="flex flex-col gap-3">
-          <Selector selected={tbd} onClick={() => { edited(); setTbd((v) => !v); }}>
+          <Selector className="self-start" selected={tbd} onClick={() => { edited(); setTbd((v) => !v); }}>
             {t('Fee to be discussed (TBD)')}
           </Selector>
           {tbd && <span className="bw-body-sm text-muted-foreground">{t('The gig is confirmed on the calendar; set the fees once the deal is closed.')}</span>}
@@ -1103,8 +1119,8 @@ const FeeSheet: React.FC<SheetBase & { lineup: ResolvedMember[]; agreed?: Agreed
                 <div key={m.userId} className={cn('flex items-center gap-3 py-2 min-h-[57px]', m.status === 'declined' && 'opacity-60')}>
                   <Avatar initials={m.initials} />
                   <span className="min-w-0 flex-1 flex flex-col">
-                    <span className="bw-label-md truncate">{m.name}</span>
-                    <span className="bw-body-sm text-muted-foreground truncate">{m.role}</span>
+                    <span className={PERSON_NAME}>{m.name}</span>
+                    <span className="bw-body-sm text-muted-foreground [overflow-wrap:anywhere]">{instrumentText(m.role)}</span>
                   </span>
                   <FeeInput name={m.name} value={fees[m.userId] ?? ''} onChange={(val) => { edited(); setFees((prev) => ({ ...prev, [m.userId]: val })); }} />
                 </div>
@@ -1122,7 +1138,7 @@ const FeeSheet: React.FC<SheetBase & { lineup: ResolvedMember[]; agreed?: Agreed
               placeholder="0"
             />
             {services.length > 0 && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-x-2 gap-y-4">
                 {services.map((s) => (
                   <Selector key={s.id} size="sm" selected={false} onClick={() => { edited(); setExtra(String(amountOf(extra) + s.price)); }}>
                     + {s.name} ({sym()}
@@ -1144,7 +1160,7 @@ const FeeSheet: React.FC<SheetBase & { lineup: ResolvedMember[]; agreed?: Agreed
         </p>
       )}
       {agreed && !tbd && !feesNotRead && (
-        <div className="flex flex-col gap-3 rounded-[20px] bg-foreground/[0.06] px-4 py-3" data-testid="fee-agreed">
+        <div className="flex flex-col gap-3 rounded-[20px] bg-card px-4 py-3" data-testid="fee-agreed">
           <div className="flex items-center justify-between gap-3">
             <span className="bw-label-sm text-muted-foreground">
               {agreed.ref ? t('Accepted quote · {ref}', { ref: agreed.ref }) : t('Accepted quote')}
@@ -1160,13 +1176,14 @@ const FeeSheet: React.FC<SheetBase & { lineup: ResolvedMember[]; agreed?: Agreed
                 })}
               </span>
               {match != null ? (
-                <PillButton size="sm" variant="white" fullWidth={false} onClick={() => { edited(); setExtra(match > 0 ? String(match) : ''); }}>
+                <PillButton size="sm" variant="outline" fullWidth={false} onClick={() => { edited(); setExtra(match > 0 ? String(match) : ''); }}>
                   {t('Match the quote')}
                 </PillButton>
               ) : (
                 <span className="bw-body-sm text-muted-foreground">{t('The musicians already cost more than the quote: lower their fees to match it.')}</span>
               )}
               <PillField
+                ref={reasonField}
                 label={t('Why it differs (required)')}
                 value={reason}
                 onChange={(e) => { edited(); setReason(e.target.value); }}

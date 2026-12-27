@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
+import { AboveButton } from '@/app/components/bw/AboveButton';
 import { AlertCircle, Loader2, Send, Share2 } from '@/app/components/icons';
 import { BwSheet } from '@/app/components/bw/Screen';
 import { PillButton } from '@/app/components/bw/Form';
@@ -30,6 +31,8 @@ export interface QuoteSendPreviewProps {
   busy?: boolean;
   /** Something still changes the amounts (a route's travel fee being priced): wait, then draw (audit 12-17 02 #8). */
   pending?: boolean;
+  /** The place changed and nobody has checked the travel fee since: said before it goes. */
+  travelCheck?: boolean;
 }
 
 /**
@@ -49,6 +52,7 @@ export const QuoteSendPreview: React.FC<QuoteSendPreviewProps> = ({
   onShare,
   busy,
   pending = false,
+  travelCheck = false,
 }) => {
   const t = useT();
   const alive = useAlive();
@@ -106,17 +110,23 @@ export const QuoteSendPreview: React.FC<QuoteSendPreviewProps> = ({
       className="bw-sheet-roomy"
       footer={
         <div className="flex flex-col gap-2">
+          {/* To read before Send: beside it at every text size. */}
+          {travelCheck && (
+            <p role="status" data-testid="quote-travel-changed" className="bw-body-sm font-bold text-foreground text-center">{t('Travel fee: check it, the place changed')}</p>
+          )}
+          <AboveButton>
           <p className="bw-body-sm text-muted-foreground text-center">
             {email
               ? t('Saves the quote and emails {email} the link to it, with the PDF.', { email })
               : t('No client email: saves the quote, then you pick how to send it.')}
           </p>
+          </AboveButton>
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-2">
             <PillButton variant="outline" icon={<Share2 className="w-[18px] h-[18px]" />} disabled={busy} onClick={onShare}>
               {t('Other ways')}
             </PillButton>
-            <PillButton icon={<Send className="w-[18px] h-[18px]" />} loading={busy} disabled={!pages} onClick={email ? onSend : onShare}>
-              {t('Send to client')}
+            <PillButton spoken={t('Send to client')} icon={<Send className="w-[18px] h-[18px]" />} loading={busy} disabled={!pages} onClick={email ? onSend : onShare}>
+              {t('Send')}
             </PillButton>
           </div>
         </div>
@@ -140,7 +150,7 @@ export const QuoteSendPreview: React.FC<QuoteSendPreviewProps> = ({
         )}
         {pages && (
           <div id={summaryId} className="sr-only" data-testid="quote-preview-summary">
-            <p>{[quote.clientName, quote.eventName].filter(Boolean).join(' · ')}</p>
+            <p>{[...new Set([quote.clientName, quote.eventName].filter(Boolean))].join(' · ')}</p>
             {options.length > 1 ? (
               <ul>
                 {options.map((o) => (
@@ -167,7 +177,7 @@ export const QuoteSendPreview: React.FC<QuoteSendPreviewProps> = ({
               src={src}
               aria-describedby={summaryId}
               alt={t('Page {page} of {count}', { page: i + 1, count: pages.length })}
-              className="w-full h-auto rounded-[8px] bg-white shadow-[0_4px_20px_rgba(0,0,0,0.12)]"
+              className="w-full h-auto rounded-[8px] bg-white border border-border"
             />
             {pages.length > 1 && (
               <figcaption className="bw-label-xs text-muted-foreground text-center">

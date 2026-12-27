@@ -1,18 +1,26 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { StageSetEnd, StageUpNext, type CrewMember } from './StageSetlist';
-import { StageV2LaptopDeck, StageV2Rail, StageV2TitleRow, StageV2TopDeck, useLiveLayout } from './StageV2Wide';
+import { ArtistKey, StageSetEnd, StageUpNext, type CrewMember } from './StageSetlist';
+import { StageV2LaptopDeck, StageV2Rail, StageV2TitleRow, StageV2TopDeck, useLiveLayout, type SetlistRowsProps } from './StageV2Wide';
 import { lyricColumns } from '@/lib/liveLayout';
-import { CloseWhenPicking, V2LeaderTools, StageV2Options, StageV2Strip, StageV2Transport, useBigChords, type V2View } from './StageV2';
+import { CloseWhenPicking, OptionsGlyph, V2LeaderTools, StageV2Options, StageV2Strip, StageV2Transport, useBigChords, useSideways, useSongFacts, type V2View } from './StageV2';
+import { SegmentedTabs } from '@/app/components/bw/SegmentedTabs';
+import { setlistLine } from '@/lib/setlistAware';
 import { transportState } from '@/lib/liveTransport';
-import { usePedals, useSwipeNav } from './useSwipeNav';
+import { useKeepReading } from './useKeepReading';
+import { usePedals, usePedalsRest, useSwipeNav } from './useSwipeNav';
 import { startUndo, undoLive, type Step, type SwipeUndo } from '@/lib/swipeNav';
 import { stepOver } from '@/lib/stageLive';
 import { AnimatePresence, motion, useIsPresent } from 'motion/react';
-import { ChevronLeft, ChevronRight, Maximize, Minimize, Minus, Plus, StickyNote, X } from '@/app/components/icons';
+import { ChevronLeft, ChevronRight, Maximize, Minimize, Minus, Plus, Square, StickyNote, X } from '@/app/components/icons';
 import { useLyricsSize } from '@/app/components/ui/LyricsViewer';
 import { MyNotesBar, PersonalLayerScope } from '@/app/components/songs/PersonalLayer';
-import { SongBody, SongViewTabs, bodyChordSource, songViewLabel, useSongViewPreference } from '@/app/components/ui/SongViews';
-import { availableViews, normalizeLyrics, resolveView } from '@/lib/songFormat';
+import { MyMarks } from '@/app/components/songs/pencil/MyMarks';
+import { useMyMarks } from '@/lib/songPage/myMarks';
+import { SongOverScope } from '@/app/components/ui/SongOver';
+import { ScoreWordsContext } from '@/app/components/score/ScoreJump';
+import { useWordsOnce } from '@/app/components/dashboard/useWordsOnce';
+import { SongBody, SongViewTabs, bodyChordSource, songViewLabel, useSongViewsPreference } from '@/app/components/ui/SongViews';
+import { availableViews, hasSomethingToRead, normalizeLyrics, resolveView } from '@/lib/songFormat';
 import type { SongChart } from '@/lib/ireal';
 import { durations, easings } from '@/styles/motion';
 import { haptic } from '@/lib/haptics';
@@ -25,40 +33,49 @@ import { stopMusicForGood } from '@/lib/musicPlace';
 import { RailCover, useRailTone } from '@/lib/railActions';
 import { setStatusBarTone } from '@/lib/systemBars';
 import { useRailLayout } from '@/lib/deviceRegions';
-import { exitBrowserFullScreen, requestBrowserFullScreen, setStageSongOnly, useBrowserFullScreenExit, useLiveOwnsScreen, useStageBarHidden, useStageFullScreen, useStageSongOnly } from '@/lib/stageChrome';
+import { canBrowserFullScreen, exitBrowserFullScreen, requestBrowserFullScreen, setStageSongOnly, useBrowserFullScreenExit, useLiveOwnsScreen, useStageBarHidden, useStageFullScreen, useStageSongOnly } from '@/lib/stageChrome';
 import { StageResumeLine } from './StageResumeLine';
+import { QuietLiveRow } from './QuietLive';
 import { FoldSplit, useLaptopPose } from '@/app/components/duo/FoldSplit';
 import { StageSongOnly } from './StageSongOnly';
 import { VoiceAssignmentScope } from '@/app/components/songs/WhoSingsWhat';
 import '@/styles/stage.css';
+import { useHeldForSong, useHeldInLive, useShowsStageSong } from '@/lib/stageSong';
+import { useBeOnStage } from '@/lib/onStage';
 import { useT } from '@/lib/i18n';
 import { useSystemBack } from '@/lib/backStack';
 import { timelineDates } from '@/lib/gigTiming';
 import { cn } from '@/app/components/ui/utils';
 import { SortableSongList } from '@/app/components/ui/SortableSongList';
-import { TransposeControl, TransposeProvider, useSongTranspose } from '@/app/components/ui/Transpose';
+import { prefersFlats } from '@/lib/transpose';
+import { TransposeControl, TransposeProvider, useKeyInSet, useSongTranspose } from '@/app/components/ui/Transpose';
+import { setShift } from '@/lib/songPage/setKeys';
 import { accidentals, chordLabel, keyLabel } from '@/lib/ireal';
-import { firstChordOf, resolveStartCue } from '@/lib/setlistAware';
+import { firstChordOf, playedCue } from '@/lib/setlistAware';
 import { transposeChord } from '@/lib/transpose';
 import { StageClickButton, StageClickFrame, useStageClickUi, type StageClickControls } from './StageClick';
 import { FollowArea, FollowChordReadout, FollowStrip, FollowTempoSwitch, placeText, useFollowTempo, type StageFollowPlayhead } from './StageFollow';
-import { CountInButton, CountInSheet, CountInSheetButton, StageCountInOverlay, useBandCountInStyle, useCountInUi, type StageCountInControls } from './StageCountIn';
-import { countInAgain } from './countInRoom';
+import { CountInAhead, CountInButton, CountInSheet, StageCountInOverlay, useBandCountInStyle, useCountInUi, type StageCountInControls } from './StageCountIn';
+import { StageOptionsSheet } from './StageOptions';
+import { countInAgain, CountInRoomArea } from './countInRoom';
 import { useKeepAwake } from '@/lib/posture';
 import type { StageSaveState } from '@/app/components/event/useStageLive';
 import type { StageBleStatus } from '@/app/components/event/useStageBle';
-import { followLabel } from '@/lib/stageBleNotice';
+import { bleLinked, followLabel } from '@/lib/stageBleNotice';
 import { StagePeekPill } from './StagePeek';
 import { StageBleNoticeLine } from '@/app/components/event/StageBleNoticeLine';
 import type { LiveKind } from '@/lib/liveMode';
+import { quietUsed } from '@/lib/quietLive';
 import type { RehearsalSessionControls } from '@/app/components/event/useRehearsalSession';
 import { RehearsalDeckControls, RehearsalSessionBar, RehearsalSummaryDialog, summaryOf } from './RehearsalSession';
-import { NoteSheetsHost, RehearsalNotesBar, marksToWrite, useNoteSheets, type LiveNotes } from './RehearsalNotes';
+import { NoteSheetsHost, RehearsalNotesBar, WedgeNotesPad, marksToWrite, useNoteSheets, type LiveNotes } from './RehearsalNotes';
 import { EarlierNotesSheet } from './FromLastTime';
 import { openCountBySong } from '@/lib/toPractise';
+import { useRegiaMediaKeys } from '@/app/components/event/useRegiaMediaKeys';
 import type { StageRegia } from '@/app/components/event/useStageRegia';
-import { NowPlayingStrip, RegiaBar, RegiaExtraSheet, RegiaOptionsEntry, RegiaPinned, RegiaRowPlay } from './StageRegia';
+import { HoldButton, NowPlayingStrip, RegiaBar, RegiaExtraSheet, RegiaFollowRow, RegiaOptionsEntry, RegiaPinned, RegiaRowPlay, RegiaRowWhy, RegiaSheet, rowSays, rowFailure, StopRow, TrackHint, useSmallCard } from './StageRegia';
 import { StageRegiaFull, useRegiaFullScreen } from './StageRegiaFull';
+import { canStop, playForAll, regiaBusy, RegiaStop, RegiaTransport, stopAll, StopButton, type RegiaSync } from './StageRegiaTransport';
 import { enterScreen } from '@/lib/appAnalytics';
 import { WaitingChangesTag } from '@/app/components/event/WaitingChangesTag';
 import { packSavedLabel } from '@/app/components/event/OfflineReadyRow';
@@ -74,6 +91,7 @@ import { ConfirmSheet } from '@/app/components/bw/Sheets';
 import { ArrangementSheet } from './ArrangementSheet';
 import { clockLabel } from '@/lib/clock';
 import { getIsNetworkOnline, subscribeNetworkStatus } from '@/lib/offline/networkState';
+import { watchSize } from '@/lib/watchSize';
 
 export interface StageStep {
   label: string;
@@ -135,6 +153,8 @@ export interface StageSong extends Omit<LiveSongExtras, 'lineTiming'>, LiveSongF
   artist?: string;
   duration?: string;
   key?: string;
+  /** The song's own key, when this setlist plays it in another (livePack.songFromRow). */
+  ownKey?: string;
   /** songs.bpm: the visual metronome's tempo. */
   bpm?: number;
   /** songs.lyrics (Markdown / JSON, src/lib/lyrics.ts). */
@@ -166,6 +186,10 @@ export interface StageLiveControls {
   startOver?: () => void;
   /** …a member, and the leader is on another song: `startOver` goes there. */
   leaderElsewhere?: boolean;
+  /** The song on screen was removed from the setlist (its title): shown in its artist's place, said here (useStageLive). */
+  removed?: string | null;
+  /** The first row the song had in this Live: removed and put back it is another one, and the screen keeps its place. */
+  rowKey?: (id: string | undefined) => string | undefined;
   /** Live v2 (band flag live_v2): follow with peek, chord-level sync. */
   v2?: boolean;
   /** Live v2 (followPeek.ts): following / peeking / on your own. Absent: following is a plain switch. */
@@ -282,6 +306,12 @@ const MONO: React.CSSProperties = { fontFamily: 'var(--font-mono)' };
 /** The big button of a rehearsal: a second tap within this does nothing (Pause and Resume are the same button). */
 const DOUBLE_TAP_MS = 600;
 
+/** A song read in the key its setlist plays it in, and my own on top, as the one being played. */
+const InItsKey: React.FC<{ song: StageSong; children: React.ReactNode }> = ({ song, children }) => {
+  const { semitones, songKey } = useKeyInSet(song.songId, song.key || keyLabel(song.chart?.key) || null, song.ownKey);
+  return <TransposeProvider semitones={semitones} songKey={songKey}>{children}</TransposeProvider>;
+};
+
 /**
  * Stage mode: an OLED-black, glanceable view for gig day. Big times, the next
  * step highlighted, the setlist in large type. No decoration and no looping
@@ -315,6 +345,7 @@ export const StageMode: React.FC<StageModeProps> = ({
   exitRef,
   onClose,
 }) => {
+  useBeOnStage();
   const t = useT();
   const rehearsal = kind === 'rehearsal';
   const session = rehearsal && sessionProp?.enabled ? sessionProp : undefined;
@@ -404,7 +435,7 @@ export const StageMode: React.FC<StageModeProps> = ({
   // Lyrics view: the current song's lyrics, following it (also when the leader moves).
   // Chords view: the same for its chord chart.
   // Song view: lyrics, chords or structure, from the player's instrument or last pick (one tap switches).
-  const hasSong = songs.some((s) => !!s.lyrics?.trim() || !!s.chart || !!s.digital);
+  const hasSong = songs.some(hasSomethingToRead);
   type StageView = 'setlist' | 'song';
   const views: StageView[] = ['setlist', ...(hasSong ? (['song'] as const) : [])];
   // Live v2: the song is the screen; the setlist opens from the strip on top.
@@ -421,18 +452,36 @@ export const StageMode: React.FC<StageModeProps> = ({
     if (songOpen === undefined) setOwnView('song');
     else if (!songOpen) songOpenChange.current?.(true);
   }, [v2Ready, songOpen]);
+  // Where the song was read when the setlist was opened over it: back there, not at its top.
+  const readAt = useRef<{ song: string; body: number; column: number } | null>(null);
+  // The setlist opened over a song keeps the song's bar at the bottom: opening it changes nothing under the thumb.
+  const overSong = v2Ready && view === 'setlist';
   const setView = (v: StageView) => {
     viewPicked.current = true;
+    if (v === 'setlist' && showLyrics) {
+      readAt.current = { song: `${lyricsRow}|${lyricsSong?.title}|${shownView}`, body: lyricsRef.current?.scrollTop ?? 0, column: sectionRef.current?.scrollTop ?? 0 };
+    }
     setOwnView(v);
     onSongOpenChange?.(v === 'song');
   };
   const showLyrics = view === 'song' && hasSong;
   const lyricsSong = songs[Math.max(0, current)];
-  const [songView, setSongView] = useSongViewPreference(lyricsSong?.digital);
+  const lyricsRow = live?.rowKey ? live.rowKey(lyricsSong?.id) : lyricsSong?.id;
+  const { viewFor, pick: pickView } = useSongViewsPreference();
+  const savedViewOf = (song: StageSong | undefined) => viewFor(song?.digital, song?.score ?? null);
+  const savedView = savedViewOf(lyricsSong);
+  // A score that can't follow: its words for this song, the saved view untouched.
+  const wordsKey = (song: StageSong | undefined, i: number) => song?.id ?? i;
+  const wordsOnce = useWordsOnce(wordsKey(lyricsSong, current));
+  const songView = wordsOnce.words ? 'lyrics' : savedView;
+  const setSongView = (v: typeof savedView) => {
+    wordsOnce.end();
+    pickView(v, lyricsSong?.digital, lyricsSong?.score ?? null);
+  };
   // The score uploaded to the song is a view like the others (case 46).
   const lyricsContent = useMemo(
-    () => ({ lyrics: normalizeLyrics(lyricsSong?.lyrics), chart: lyricsSong?.chart, score: lyricsSong?.score ?? null, digital: lyricsSong?.digital }),
-    [lyricsSong?.lyrics, lyricsSong?.chart, lyricsSong?.score, lyricsSong?.digital],
+    () => ({ lyrics: normalizeLyrics(lyricsSong?.lyrics), chart: lyricsSong?.chart, score: lyricsSong?.score ?? null, digital: lyricsSong?.digital, marks: lyricsSong?.bandMarks }),
+    [lyricsSong?.lyrics, lyricsSong?.chart, lyricsSong?.score, lyricsSong?.digital, lyricsSong?.bandMarks],
   );
   const shownView = resolveView(songView, lyricsContent);
   const showChords = showLyrics && shownView !== 'lyrics';
@@ -440,8 +489,12 @@ export const StageMode: React.FC<StageModeProps> = ({
   const chordSource = bodyChordSource(lyricsContent, songView);
   const lyricsSize = useLyricsSize();
   // Transpose for this player only (kept per song on the device).
-  const [semitones, setSemitones] = useSongTranspose(lyricsSong?.songId);
-  const lyricsKey = lyricsSong?.key || keyLabel(lyricsSong?.chart?.key) || null;
+  // In another key for this setlist: that one first, then mine.
+  const { semitones, songKey: lyricsKey, mine: myShift, setMine: setMyShift, key: keyHere } = useKeyInSet(
+    lyricsSong?.songId,
+    lyricsSong?.key || keyLabel(lyricsSong?.chart?.key) || null,
+    lyricsSong?.ownKey,
+  );
   // My notes and files over the band's version (109), only I see them.
   const mine = useMemo(
     () =>
@@ -463,24 +516,45 @@ export const StageMode: React.FC<StageModeProps> = ({
   // Live v2 (S3): an arrangement saved here plays on this phone at once (the
   // band's get it through the setlist's realtime and the live pack).
   const [arrSaved, setArrSaved] = useState<{ gig: Record<string, unknown>; song: Record<string, unknown> }>({ gig: {}, song: {} });
-  const followSong = useMemo(() => {
-    if (!lyricsSong) return null;
-    const gig = lyricsSong.id && lyricsSong.id in arrSaved.gig ? arrSaved.gig[lyricsSong.id] : lyricsSong.setlistArrangement;
-    const own = lyricsSong.songId && lyricsSong.songId in arrSaved.song ? arrSaved.song[lyricsSong.songId] : lyricsSong.arrangement;
-    return { ...lyricsSong, lyrics: lyricsContent.lyrics, setlistArrangement: gig ?? undefined, arrangement: own ?? undefined } as typeof lyricsSong;
-  }, [lyricsSong, lyricsContent.lyrics, arrSaved]);
-  // The admin's Arrangement row and sheet: the sections as written and the order played on them.
+  const asSaved = useCallback(
+    (song: StageSong): StageSong => {
+      const gig = song.id && song.id in arrSaved.gig ? arrSaved.gig[song.id] : song.setlistArrangement;
+      const own = song.songId && song.songId in arrSaved.song ? arrSaved.song[song.songId] : song.arrangement;
+      return { ...song, setlistArrangement: gig ?? undefined, arrangement: own ?? undefined } as StageSong;
+    },
+    [arrSaved],
+  );
+  const followSong = useMemo(() => (lyricsSong ? { ...asSaved(lyricsSong), lyrics: lyricsContent.lyrics } : null), [lyricsSong, lyricsContent.lyrics, asSaved]);
+  // The admin's Arrangement row and sheet: the sections as written and the order played on them. In the stage
+  // manager's Options too, for the song looked at there (`arrOf`: whose sheet is up).
   const [arrOpen, setArrOpen] = useState(false);
-  const arrangementUi = useMemo(() => {
-    if (!live?.v2 || !live.canReorder || !followSong) return null;
-    const written = buildTimeline({ chart: followSong.chart, form: followSong.form, lyrics: followSong.lyrics, timeSignature: followSong.timeSignature })?.sections ?? [];
-    if (written.length < 2) return null;
-    // D4: with no order of the band's, the sections the cut track plays.
-    const track = trackArrangementFor(followSong.trackArrangement, followSong.audio);
-    const resolved = resolveArrangement(followSong.arrangement, followSong.setlistArrangement, { track });
-    const order = resolved ? arrangementOrder(resolved, written) : null;
-    return { written, order, track: !!track, words: arrangementWords(order ?? written.map((_, i) => i), written) };
-  }, [live?.v2, live?.canReorder, followSong]);
+  const [arrOf, setArrOf] = useState<string | null>(null);
+  const canArrange = !!live?.v2 && !!live.canReorder;
+  const arrangementOf = useCallback(
+    (song: StageSong | null) => {
+      if (!canArrange || !song) return null;
+      const written = buildTimeline({ chart: song.chart, form: song.form, lyrics: song.lyrics, timeSignature: song.timeSignature })?.sections ?? [];
+      if (written.length < 2) return null;
+      // D4: with no order of the band's, the sections the cut track plays.
+      const track = trackArrangementFor(song.trackArrangement, song.audio);
+      const resolved = resolveArrangement(song.arrangement, song.setlistArrangement, { track });
+      const order = resolved ? arrangementOrder(resolved, written) : null;
+      return { song, written, order, track: !!track, words: song.backingTrack ? t('As the recording') : arrangementWords(order ?? written.map((_, i) => i), written) };
+    },
+    [canArrange, t],
+  );
+  const arrangementUi = useMemo(() => arrangementOf(followSong), [arrangementOf, followSong]);
+  const sheetSong = (song: StageSong) => ({ ...asSaved(song), lyrics: normalizeLyrics(song.lyrics) });
+  const arrShown = arrOf && arrOf !== followSong?.id ? songs.find((s) => s.id === arrOf) : undefined;
+  const arrSheet = arrShown ? arrangementOf(sheetSong(arrShown)) : arrOf ? arrangementUi : null;
+  const arrangementRow = (ui: ReturnType<typeof arrangementOf>) =>
+    ui && {
+      words: ui.words,
+      open: () => {
+        setArrOf(ui.song.id ?? null);
+        setArrOpen(true);
+      },
+    };
   const follow = useFollowTempo({ playhead: live?.playhead, song: followSong, isLeader: !!live?.isLeader, click, chords: !!live?.v2, countIn: live?.countIn?.state });
   // Live v2 (part T): the click ticks on the playhead's bars, so it follows a track whose tempo changes.
   const clickFollow = useMemo(
@@ -491,12 +565,16 @@ export const StageMode: React.FC<StageModeProps> = ({
   const [countStyle, setCountStyle, countStyleFailed] = useBandCountInStyle(bandId);
   const regiaPlaying = (!!regia?.on && regia.status === 'playing') || !!regia?.nowPlaying?.state.playing;
   // Case 68: counted in at the tempo of the first section played (an intro left out of the order doesn't set it).
-  const countInSong = useMemo(() => {
-    if (!currentSong || !followSong || followSong.id !== currentSong.id) return currentSong;
-    const track = trackArrangementFor(followSong.trackArrangement, followSong.audio);
-    return { ...currentSong, arrangement: resolveArrangement(followSong.arrangement, followSong.setlistArrangement, { track }) };
-  }, [currentSong, followSong]);
-  const countUi = useCountInUi({ countIn: live?.countIn, click, playhead: live?.playhead, song: countInSong, isLeader: !!live?.isLeader, regiaPlaying, style: countStyle, v2: !!live?.v2 });
+  // The same for every song that can be counted in, the band's or one cued by the stage manager.
+  const toCountIn = useCallback(
+    (song: StageSong) => {
+      const s = asSaved(song);
+      return { ...song, arrangement: resolveArrangement(s.arrangement, s.setlistArrangement, { track: trackArrangementFor(s.trackArrangement, s.audio) }) };
+    },
+    [asSaved],
+  );
+  const countInSong = useMemo(() => (currentSong ? toCountIn(currentSong) : currentSong), [currentSong, toCountIn]);
+  const countUi = useCountInUi({ countIn: live?.countIn, click, playhead: live?.playhead, song: countInSong, isLeader: !!live?.isLeader, regiaPlaying, regiaOn: !!regia?.anywhere, style: countStyle, v2: !!live?.v2 });
   const [countSheet, setCountSheet] = useState(false);
   const countStopping = countUi.counting && countUi.mine;
   const countButton =
@@ -536,7 +614,52 @@ export const StageMode: React.FC<StageModeProps> = ({
     return () => window.clearTimeout(id);
   }, [swipeUndo]);
   // With no signal and nobody on Bluetooth, only this screen moved (offline study, Dec 24). The channel may still say connected for a while.
+  const leadsBand = !!live && ((live.connected && !appOffline) || live.bluetooth === 'leading');
   const bandFollows = !!live && ((live.connected && !appOffline) || live.bluetooth === 'connected' || (live.bluetooth === 'leading' && live.bluetoothFollowers !== 0));
+  /**
+   * Skipping a song tonight reaches everyone following, so it is asked for first ("Skip a song"):
+   * the button was on every row, one tap wide, beside the grip and under a thumb that scrolls (2.0).
+   * One song, then the rows are clean again, and Undo stays a few seconds.
+   */
+  const [skipping, setSkipping] = useState(false);
+  const [skipUndo, setSkipUndo] = useState<{ key: string; title: string; skipped: boolean } | null>(null);
+  useEffect(() => {
+    if (!skipUndo) return;
+    const id = window.setTimeout(() => setSkipUndo(null), SKIP_UNDO_MS);
+    return () => window.clearTimeout(id);
+  }, [skipUndo]);
+  const skipOffered = canStrike && !!live?.toggleSkip && !showLyrics && songs.length > 0;
+  const skipNow = skipping && skipOffered;
+  // A song opened meanwhile (by hand, or with the count): asked again back in the setlist, or a tap on a row there would skip it for everyone.
+  useEffect(() => {
+    if (showLyrics) setSkipping(false);
+  }, [showLyrics]);
+  const skipKey = (song: StageSong) => song.id ?? song.title;
+  const skipSong = (song: StageSong, i: number) => {
+    haptic.confirm();
+    const skipped = !isStruck(song);
+    live?.toggleSkip?.(i);
+    setSkipping(false);
+    setSkipUndo({ key: skipKey(song), title: song.title, skipped });
+  };
+  /** On every row only while a song is being picked to skip; a skipped one keeps its way back. */
+  const skipButton = (song: StageSong, i: number) => {
+    const struck = isStruck(song);
+    if (!skipOffered || !(skipNow || struck)) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => skipSong(song, i)}
+        // While a song is being picked the whole row does this, by the same name: heard once.
+        aria-hidden={skipNow || undefined}
+        tabIndex={skipNow ? -1 : undefined}
+        aria-label={struck ? t('Bring back {title}', { title: song.title }) : t('Skip {title} tonight', { title: song.title })}
+        className="min-h-11 px-4 shrink-0 rounded-full border border-white/60 text-white bw-label-xs whitespace-nowrap"
+      >
+        {struck ? t('Bring back') : t('Skip')}
+      </button>
+    );
+  };
   const undoShown = !!live?.isLeader && undoLive(swipeUndo, Date.now(), live.index) ? swipeUndo : null;
   // Leaving stops this phone's beat light, count-in and Play on every phone:
   // ask first (audit 12-15 C-10, one mis-tap mid-song stopped the band's click).
@@ -625,12 +748,28 @@ export const StageMode: React.FC<StageModeProps> = ({
     else onClose();
   };
   const sectionRef = useRef<HTMLElement | null>(null);
+  /** The upright half in Laptop pose: the song's own box there, that scrolls by itself. */
+  const uprightHalf = useRef<HTMLElement | null>(null);
+  // Drawn a moment after the pose (FoldSplit finds its place first): who listens on it waits for it.
+  const [uprightThere, setUprightThere] = useState(false);
+  const uprightRef = useCallback((el: HTMLDivElement | null) => {
+    uprightHalf.current = el?.closest<HTMLElement>('.bw-fold-display') ?? null;
+    setUprightThere(!!el);
+  }, []);
   useLayoutEffect(() => {
     lyricsRef.current?.scrollTo?.({ top: 0 });
     sectionRef.current?.scrollTo?.({ top: 0 });
+    // Laptop pose: the song is on the upright half, which scrolls by itself.
+    uprightHalf.current?.scrollTo?.({ top: 0 });
+    const at = readAt.current;
+    if (showLyrics) readAt.current = null;
+    if (showLyrics && at?.song === `${lyricsRow}|${lyricsSong?.title}|${shownView}`) {
+      if (lyricsRef.current) lyricsRef.current.scrollTop = at.body;
+      if (sectionRef.current) sectionRef.current.scrollTop = at.column;
+    }
     // During a count-in the first line goes clear of the strip again, before anything is drawn (useCountInRoom).
     countInAgain();
-  }, [lyricsSong?.id, lyricsSong?.title, showLyrics, shownView]);
+  }, [lyricsRow, lyricsSong?.title, showLyrics, shownView]);
 
   // Keep the current song in view when it changes (also when the leader
   // moves), and after the layout changes (full screen, turning the device,
@@ -664,6 +803,8 @@ export const StageMode: React.FC<StageModeProps> = ({
     if (Date.now() - fsLeftAt.current < 600) return true;
     requestClose();
   });
+  // The setlist opened over a song goes back to the song, not out of Live.
+  useSystemBack(v2Ready && viewPicked.current && !showLyrics, () => setView('song'));
   // …and the rehearsal summary on top of it first.
   useSystemBack(summaryOpen, closeSummary);
 
@@ -715,6 +856,10 @@ export const StageMode: React.FC<StageModeProps> = ({
   const laptop = useLaptopPose();
   // Live v2 has no Song only layer (its Full screen keeps the live screen).
   const songOnly = songOnlyOn && showLyrics && !!lyricsSong && !live?.v2;
+  // The offline bar pushes the page down: in Live it neither comes nor goes, and where it isn't the top line says it.
+  useShowsStageSong(`${lyricsRow ?? ''}|${showLyrics}|${songOnly}`);
+  const barUp = useHeldInLive(appOffline);
+  const packTag = useHeldForSong(!!offlineFrom && !appOffline);
   // Live v2 (plan part D): with a song open, the strip, the transport and one Options sheet.
   const v2Song = !!live?.v2 && showLyrics && !!lyricsSong;
   // The Duo folded like a laptop: the song is on the upright half, over the page.
@@ -725,29 +870,42 @@ export const StageMode: React.FC<StageModeProps> = ({
   const trackOn =
     !!currentSong?.id &&
     ((!!regia?.on && regia.status === 'playing' && regia.loadedId === currentSong.id) || (!!regia?.nowPlaying?.state.playing && regia.nowPlaying.state.songId === currentSong.id));
-  // Live v2: the old header (with its Offline tag) is gone; the strip / title row say it.
+  // Live v2: the old header (with its Offline tag) is gone; the strip / title row say it. Where the songs
+  // come from only while the app's bar isn't up (it says it, C-13); never "Leading" with no signal.
+  // First of all, that the leader's moves don't arrive: the song would stay on screen while the band goes on.
+  const bandCut = !!live && !(live.connected && !appOffline);
   const v2Offline = !live?.v2
     ? null
-    : offlineFrom
-      ? t('Offline · content from {time}', { time: packSavedLabel(offlineFrom, t) })
-      : live.connected
-        ? null
-        : live.bluetooth === 'leading' || live.bluetooth === 'connected'
-          ? t('Offline · band via Bluetooth')
-          : t('Offline');
+    : bandCut && !live.isLeader && live.followMode !== 'own' && !bleLinked(live.bluetooth)
+      ? t('Offline · not following')
+      : offlineFrom && !barUp
+        ? t('Offline · content from {time}', { time: packSavedLabel(offlineFrom, t) })
+        : !bandCut
+          ? null
+          : live.bluetooth === 'leading' || bleLinked(live.bluetooth)
+            ? t('Offline · band via Bluetooth')
+            : t('Offline');
+  const countHint = (i: number) => {
+    const song = songs[i] && toCountIn(songs[i]);
+    return song?.bpm ? t('Count-in · {bpm} BPM', { bpm: Math.round(firstBarBpm(song, { marks: true }) ?? song.bpm) }) : undefined;
+  };
+  // Live v2: the key on my screen (mine if I moved it, and it says so) and the tempo; who leads, how Play starts it.
+  const { facts: v2Facts, shownKey: v2Key, printedKey } = useSongFacts(lyricsSong, keyHere, myShift, live?.v2 && countUi.available ? countHint(Math.max(0, current)) : undefined);
   // Live v2: the first chord on the count-in's last beat (the start cue's, else the song's; transposed for me).
   const countSong = live?.countIn?.state?.on ? songs.find((s) => !!s.id && s.id === live.countIn!.state!.songId) : undefined;
   // Resume (rehearsals): the chord of the bar it comes back on.
   const headNow = live?.playhead?.state;
   const resumeBar = countStartBar(headNow, live?.countIn?.state);
-  const countFirstRaw = live?.v2 && countSong && resumeBar !== 0 ? (resumeBar && countSong === lyricsSong ? firstChordOf(follow.ctx?.timeline, resumeBar) : undefined) : live?.v2 && countSong ? (resolveStartCue(countSong.startCue, countSong.setlistStartCue)?.first ?? (countSong === lyricsSong ? firstChordOf(follow.ctx?.timeline) : undefined)) : undefined;
-  const countFirst = countFirstRaw ? chordLabel(countSong === lyricsSong ? transposeChord(countFirstRaw, semitones) : countFirstRaw) : null;
+  const [countMyKey] = useSongTranspose(countSong?.songId);
+  const countCue = live?.v2 && countSong && resumeBar === 0 ? playedCue(countSong, countMyKey)?.first : undefined;
+  const countBar = live?.v2 && countSong && countSong === lyricsSong && resumeBar != null ? firstChordOf(follow.ctx?.timeline, resumeBar) : undefined;
+  const countFirst = countCue ? chordLabel(countCue) : countBar ? chordLabel(transposeChord(countBar, semitones, prefersFlats(lyricsKey, semitones))) : null;
   // The count starts while the setlist is up here: the song opens, its first line lit, there is
   // about a bar to find it (owner 12-22). Once per count: back to the setlist by hand stays. Not for
   // whoever is on their own, nor the stage manager running the songs from the list.
   const countState = live?.countIn?.state;
   const withBand = !!live && (live.isLeader || (live.followMode ? live.followMode === 'following' : live.following));
-  const opensSong = countUi.counting && withBand && !regiaOn && hasText(countSong) && countSong === currentSong;
+  const opensSong = countUi.counting && withBand && !regiaOn && hasSomethingToRead(countSong) && countSong === currentSong;
   const openedFor = useRef<number | null>(null);
   useEffect(() => {
     if (!opensSong || !countState || openedFor.current === countState.seq) return;
@@ -760,6 +918,9 @@ export const StageMode: React.FC<StageModeProps> = ({
   // Rehearsals (owner, 12-22): Pause, then Resume from the start of that bar. A gig only stops.
   const canPause = rehearsal && !!live?.v2 && live.isLeader && countUi.available && follow.available && !!follow.ctx;
   const songEnded = useSyncExternalStore(follow.store.subscribe, () => follow.store.get()?.status.kind === 'end', () => false);
+  // The last song is over and nothing of it still sounds: nothing to stop, only Live to leave.
+  const sounding = !!regia?.nowPlaying?.state.playing && regia.nowPlaying.state.songId === currentSong?.id;
+  const setFinished = songEnded && !sounding && !setlistLine(songs, Math.max(0, current), live?.skipped)?.next;
   const pausedAt = follow.paused && follow.ctx && live?.playhead?.state ? placeText(follow.ctx.timeline, live.playhead.state.bar, t) : undefined;
   const pausedHead = follow.paused ? live?.playhead?.state : null;
   // Paused: the stage manager's time stays where the file comes back in, wherever it is shown, whoever leads.
@@ -787,10 +948,15 @@ export const StageMode: React.FC<StageModeProps> = ({
     if (countUi.counting) countUi.stop();
     if (!countUi.counting || !canPause) follow.stop();
   });
-  // The setlist on a phone has the same Pause and Resume (Play there would start from bar 1).
+  // The setlist has the same Pause and Resume, at a gig the same Stop (Play there would start the song from bar 1).
   const bandButton =
     canPause && !countUi.counting && (follow.paused || (playheadHere && !songEnded)) ? (
       <CountInButton counting={false} band={follow.paused ? 'resume' : 'pause'} place={pausedAt} onPress={follow.paused ? resumeSong : pauseSong} />
+    ) : live?.v2 && live.isLeader && !countUi.counting && playheadHere && !songEnded ? (
+      <HoldButton label={t('Stop')} hint={t('Hold to stop')} onHold={stopSong} className="min-h-14 min-w-16 px-3 rounded-[20px] flex flex-col items-center justify-center leading-none bg-white/10 text-white">
+        <Square className="w-5 h-5" aria-hidden />
+        <span className="bw-label-xs mt-1">{t('Stop')}</span>
+      </HoldButton>
     ) : null;
   // The rehearsal is over: so is the pause.
   const sessionOver = session?.status === 'ended';
@@ -802,34 +968,77 @@ export const StageMode: React.FC<StageModeProps> = ({
   useEffect(() => {
     if (sessionOver) forgetPause.current();
   }, [sessionOver]);
+  // The set under way (the show time passed, or the band past the first song): the header
+  // shrinks to one line, "Live · Fri · Show 9:00 PM", and the setlist gets the room (W-13).
+  const showStep = shownSteps.findIndex((s) => s.kind === 'show');
+  const setUnderWay = shownSteps.length > 0 && (current > 0 || (showStep >= 0 && isDone(showStep)));
+  // The show is under way: a song plays, or is counted in.
+  const showOn = setUnderWay || regiaPlaying || countUi.counting || playheadHere || (!!session && session.status !== 'idle');
+  useEffect(quietUsed, [showOn, regiaPlaying, countUi.counting, playheadHere, live?.playhead?.state?.seq]);
+  const smallCard = useSmallCard();
+  // Rehearsals: the file and the band pause and resume together, never the file alone.
+  const regiaBand = canPause && follow.paused ? { paused: true, press: resumeSong } : canPause && playheadHere && !countUi.counting && !songEnded ? { press: pauseSong } : undefined;
+  useRegiaMediaKeys(regia, regiaBand);
   const regiaBar =
     regia && live && songs.length > 0 ? (
       <RegiaBar
         regia={regiaTimed ?? regia}
         songs={songs}
         currentIndex={Math.max(0, current)}
-        canAddSongs={live.canReorder && !!bandId}
-        onAddSong={() => setExtraOpen(true)}
         onFullScreen={regia.on ? () => setRegiaFullPref(true) : undefined}
-        // Rehearsals: the file and the band pause and resume together, never the file alone.
-        band={canPause && follow.paused ? { paused: true, press: resumeSong } : canPause && playheadHere && !countUi.counting && !songEnded ? { press: pauseSong } : undefined}
+        started={showOn}
+        quiet
         accent={accentColor}
         // A phone or the closed Duo on its side: the column scrolls, so the card keeps its whole
         // height above the song instead of shrinking to a strip (release gate 2, D7).
-        className={cn('mb-2', showLyrics && '[@media(max-height:520px)_and_(min-width:600px)]:shrink-0')}
+        className={cn('mb-2 [@media(max-height:520px)]:mb-1', showLyrics && '[@media(max-height:520px)_and_(min-width:600px)]:shrink-0')}
       />
     ) : null;
-  // Live v2: "Play audio here" is a setting (Options) until this device plays or lost the role.
-  const regiaInOptions = v2Song && !!regia && !regia.on && regia.lostTo === null;
+  // Becoming the stage manager is a setting (the first row of Options) until this device plays or lost the role:
+  // the first song sits near the top (2.0; with a song open live v2 had it there already).
+  const regiaInOptions = !!regia && !regia.on && regia.lostTo === null;
+  /** The stage manager's rows, first in both Options: off, the way in; on, its screen and the rarer things. */
+  const regiaRows = regiaInOptions ? regiaBar : regiaOn && live && songs.length > 0 ? (
+    <RegiaOptionsEntry
+      regia={regia!}
+      onFullScreen={() => {
+        setOptionsOpen(false);
+        setRegiaFullPref(true);
+      }}
+      onAddSong={live.canReorder && bandId ? () => {
+        setOptionsOpen(false);
+        setExtraOpen(true);
+      } : undefined}
+      onPlayNow={live.v2 && currentSong?.audio && !rowFailure(regia!, currentSong) && regia!.status !== 'playing' && regia!.status !== 'loading' ? () => {
+        setOptionsOpen(false);
+        void regia!.play(Math.max(0, current), true);
+      } : undefined}
+    />
+  ) : null;
   // Live v2 in Laptop pose: the song and the deck cover Stage mode, so the card goes on the deck
   // (the flat half, clear of the hinge) instead of under them (release gate 2, D6).
+  // "Start rehearsal" with Mark and Notes beside it (its admins, until it starts).
+  const startBeside = !!notes && !!session && session.status === 'idle' && session.canControl;
   const regiaInDeck = v2Song && laptop && !!live && !regiaFull && !!regiaBar && !regiaInOptions;
   const [optionsOpen, setOptionsOpen] = useState(false);
+  /** The song whose warning mark was tapped: why it can't play here. */
+  const [why, setWhy] = useState<ReturnType<typeof rowFailure>>(null);
   // "Play audio here" in Options opens the Regia's full screen: the sheet closes, not left under it (gate 12-03).
   useEffect(() => {
     if (regiaFull) setOptionsOpen(false);
   }, [regiaFull]);
-  const [bigChords, setBigChords] = useBigChords();
+  // The setlist's own Options (and the song's, without live v2).
+  const hasOptions = !v2Song && !!live && songs.length > 0;
+  const openStageOptions = () => {
+    haptic.tap();
+    setOptionsOpen(true);
+  };
+  const [savedBig, setSavedBig] = useBigChords();
+  const bigChords = wordsOnce.words ? false : savedBig;
+  const setBigChords = (v: boolean) => {
+    wordsOnce.end();
+    setSavedBig(v);
+  };
   const transport = transportState({
     live: !!live,
     isLeader: !!live?.isLeader,
@@ -842,11 +1051,24 @@ export const StageMode: React.FC<StageModeProps> = ({
     canPause,
     paused: follow.paused,
     ended: songEnded,
+    finished: setFinished,
     leaderHere: live?.leaderHere,
   });
   // No leader on the channel or linked: the strip says "On your own", not "Following" (12-14).
   const v2Mode = live?.followMode === 'following' && !live.isLeader && live.leaderHere === false ? 'own' : live?.followMode;
-  useSwipeNav(lyricsRef, !!live?.v2 && showLyrics && !regiaFull, (d) => stepSong(d, true));
+  /** A finger never moves the whole band in the middle of a song (owner, 12-26): Prev, Next, a pedal and the setlist do. */
+  const songPlays = countUi.counting || trackOn || ((playheadHere || clickRunning) && !songEnded && !follow.paused);
+  const swiped = (d: 1 | -1) => (live?.isLeader && songPlays ? undefined : stepSong(d, true));
+  useSwipeNav(lyricsRef, !!live?.v2 && showLyrics && !regiaFull, swiped);
+  // The Duo folded like a laptop: the same finger on the half the song is on.
+  useSwipeNav(uprightHalf, !!laptopSong && !!live && uprightThere, swiped);
+  useKeepReading(!!laptopSong, `${lyricsRow}|${lyricsSong?.title}|${shownView}`, showLyrics && !songPlays, () => {
+    if (laptopSong) return uprightHalf.current;
+    const body = lyricsRef.current;
+    return body && body.scrollHeight > body.clientHeight + 1 ? body : sectionRef.current;
+  });
+  // From Get ready to the first bar nothing moves, on this screen and on the ones over it.
+  usePedalsRest(countUi.counting);
   // Song only has its own pedals.
   // Live v2 (S3): the leader's pedal while the band plays the song steps its sections.
   usePedals(!!live?.v2 && !songOnly && !regiaFull, (d) => {
@@ -957,10 +1179,12 @@ export const StageMode: React.FC<StageModeProps> = ({
       const ok = Number.isFinite(col) && Number.isFinite(gap) && col >= 260 && right - left - col - gap >= 300;
       setSplit((prev) => (ok ? (prev?.col === col && prev.gap === gap ? prev : { col, gap }) : null));
     };
-    measure();
+    // Also when it gets its real width a moment after opening: read once only, the Duo as a book kept the song across the fold.
+    const stop = watchSize(contentRef.current, measure);
     window.addEventListener('resize', measure);
     window.addEventListener('bwlayout', measure);
     return () => {
+      stop();
       window.removeEventListener('resize', measure);
       window.removeEventListener('bwlayout', measure);
     };
@@ -972,12 +1196,16 @@ export const StageMode: React.FC<StageModeProps> = ({
   // title on one line too, so three songs stay in view under it (release gate 12-03, D5).
   const shortScreen = useShortScreen();
   const regiaPlayer = regiaOn && shortScreen;
-  // The set under way (the show time passed, or the band past the first song): the header
-  // shrinks to one line, "Live · Fri · Show 9:00 PM", and the setlist gets the room (W-13).
-  const showStep = shownSteps.findIndex((s) => s.kind === 'show');
-  const setUnderWay = shownSteps.length > 0 && (current > 0 || (showStep >= 0 && isDone(showStep)));
-  const showTime = showStep >= 0 ? clockLabel(shownSteps[showStep].time) : '';
-  const compactHead = (showLyrics || layoutFull || regiaPlayer || setUnderWay) && !split;
+  const showTime = showStep >= 0 ? clockLabel(shownSteps[showStep].time).replace(/ /g, '\u00a0') : ''; // "9 PM" stays on one line.
+  // 2.0: one line always, the screen belongs to the setlist; only the two-pane split has a column for a big title.
+  // The Duo folded like a laptop, the setlist open: what is read (the gig, its times) on the upright half,
+  // what is tapped (the songs, Play) on the flat one, so no row lies across the fold.
+  const deckList = !!live?.v2 && laptop && !v2Song && !regiaFull;
+  const bigHead = !!split || deckList;
+  const compactHead = !bigHead;
+  const phone = usePhoneScreen();
+  const sideways = useSideways();
+  const leadingLabel = (phone || sideways) && skipOffered ? t('Leading') : t('Leading · the band follows you');
   // A phone or the closed Duo on its side: the Stage manager card scrolls with the song in one column,
   // and the follow scroll takes it off the top. Its head (Turn off, full screen, back to the card) then
   // pins atop the column, during playback and after Stop (release gate 3, D7-follow).
@@ -993,8 +1221,9 @@ export const StageMode: React.FC<StageModeProps> = ({
       const card = root.querySelector<HTMLElement>('[data-regia-card]');
       if (!card) return setRegiaCardOut(false);
       const top = root.getBoundingClientRect().top + (parseFloat(getComputedStyle(root).paddingTop) || 0);
-      // Out once its head row (label, full screen, Turn off: 56 px) has gone past the column's top.
-      setRegiaCardOut(card.getBoundingClientRect().top + 56 <= top);
+      // Out once the column's edge starts to cut its buttons (py-3, 12 px under its top): between there and
+      // the whole head row gone, Turn off was half away and the pinned one not up yet.
+      setRegiaCardOut(card.getBoundingClientRect().top + 12 < top);
     };
     measure();
     root.addEventListener('scroll', measure, { passive: true });
@@ -1020,12 +1249,10 @@ export const StageMode: React.FC<StageModeProps> = ({
     const el = stageRef.current;
     if (!el) return;
     const measure = () => setInNarrowPane(el.getBoundingClientRect().width < 900);
-    measure();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
-    ro?.observe(el);
+    const stop = watchSize(el, measure);
     window.addEventListener('resize', measure);
     return () => {
-      ro?.disconnect();
+      stop();
       window.removeEventListener('resize', measure);
     };
   }, [twoPane, layoutFull]);
@@ -1039,20 +1266,32 @@ export const StageMode: React.FC<StageModeProps> = ({
   const place = [venue, city && city !== venue ? city : ''].filter(Boolean).join(' · ') || null;
   // The stage manager's screen: any song in the view picked; the band's song with its
   // transpose, voice parts and Follow (Big chords while the band plays it).
-  const renderRegiaSong = (song: StageSong, i: number) => {
-    const content = song === lyricsSong ? lyricsContent : { lyrics: normalizeLyrics(song.lyrics), chart: song.chart, digital: song.digital };
-    const songBody = (
+  const renderRegiaSong = (song: StageSong, i: number, columns: 1 | 2) => {
+    const content = song === lyricsSong ? lyricsContent : { lyrics: normalizeLyrics(song.lyrics), chart: song.chart, score: song.score ?? null, digital: song.digital, marks: song.bandMarks };
+    const key = wordsKey(song, i);
+    const body = (
       <SongBody
         song={content}
-        view={bigChords ? 'chords' : songView}
+        view={wordsOnce.has(key) ? 'lyrics' : savedBig ? 'chords' : savedViewOf(song)}
+        songId={song.songId}
+        title={song.title}
         size={lyricsSize.size}
         muted="text-white/60"
         line="border-white/25"
-        className="w-full flex flex-col gap-6 pt-1 pb-6 text-white"
+        className={cn(wordsColumns(columns), 'pb-6')}
         chartClassName="w-full flex flex-col gap-5 pt-1 pb-6 text-white"
       />
     );
-    if (i !== Math.max(0, current) || song !== lyricsSong) return songBody;
+    // "Open the words" here opens this song's words, whichever one is playing.
+    const songBody = <ScoreWordsContext.Provider value={live ? () => wordsOnce.open(key) : null}>{body}</ScoreWordsContext.Provider>;
+    // Not the band's (cued on this screen alone): its chords in the key it is played in here too.
+    // With the count's room above it as every song has: cueing, or sending it, moves no word.
+    if (i !== Math.max(0, current) || song !== lyricsSong)
+      return (
+        <CountInRoomArea songId={song.id} running={false} light={false} accent={accentColor}>
+          <InItsKey song={song}>{songBody}</InItsKey>
+        </CountInRoomArea>
+      );
     return (
       <TransposeProvider semitones={semitones} songKey={lyricsKey}>
         <VoiceAssignmentScope
@@ -1086,9 +1325,102 @@ export const StageMode: React.FC<StageModeProps> = ({
     sideRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [current, showSide]);
 
+  /** Holding a line at a rehearsal: a note for the band there, too. */
+  const bandNoteOn = (song: StageSong | null | undefined) =>
+    notes?.controls && song?.songId ? ({ section, line }: { section: string | null; line: string }) => noteSheets.newNote({ songId: song.songId!, songTitle: song.title, section, line }) : undefined;
+  /** "Mark now, write later": the song on screen, at this second of the rehearsal. */
+  const markNow = () => notes?.controls.mark({ songId: songs[current]?.songId ?? null, songTitle: songs[current]?.title ?? null, markedAtS: notes.elapsed() });
+  // The Regia's file, as heard on this device's screen (the Regia's own device has its card).
+  const track = regia?.nowPlaying;
+  const trackOffset = live?.v2 && track?.state.clock && track.state.clock === live.playhead?.state?.from ? live.playhead.offset : null;
+  const goSong = (d: 1 | -1) => {
+    if (!live) return;
+    if (!live.v2) leaderTo(stepOver(songs, Math.max(0, live.index), d, live.skipped ?? new Set()));
+    live.go(d);
+  };
+  const regiaSync: RegiaSync | undefined = live?.v2
+    ? {
+        // Live's Play for the song shown (release gate 12-03, D3): everyone moves
+        // to it, the count-in and the shared playhead start, the file plays on it.
+        play: (i) => {
+          // (This gig's order, as the button's "Count-in · 120 BPM" reads it.)
+          const song = songs[i] && toCountIn(songs[i]);
+          if (!song?.id || !countUi.canStartFor(song)) return false;
+          if (tooQuick()) return true;
+          if (i !== current) live.select(i);
+          countUi.startFor(song);
+          return true;
+        },
+        stop: live.isLeader ? stopSong : undefined,
+        counting: countUi.counting,
+        // Rehearsals: Pause and Resume, as in Live.
+        pause: canPause && !countUi.counting && !songEnded ? pauseSong : undefined,
+        paused: canPause && follow.paused && live.playhead?.state?.songId ? { songId: live.playhead.state.songId, place: pausedAt ?? '', resume: resumeSong } : undefined,
+        // Both over, the song and its file: nothing to stop, the bar goes on with the next one.
+        songId: live.playhead?.state?.on && !(songEnded && regia?.status === 'ended') ? live.playhead.state.songId ?? null : null,
+      }
+    : undefined;
+  // The lead taken for a Play that waited for it: started as any other, counted in for everyone (useStageRegia).
+  const startWith = regia?.startWith;
+  const startNow = regiaSync?.play;
+  useLayoutEffect(() => {
+    if (!startWith) return;
+    startWith.current = startNow ?? null;
+    return () => {
+      startWith.current = null;
+    };
+  });
+  // Away from the band (peeking, on their own) the bar says how to come back, as for anyone; Stop stays in reach.
+  const regiaRuns = regiaOn && !!live && (live.isLeader || transport.kind === 'following' || transport.kind === 'alone' || !!regia!.silenced);
+  const followRow =
+    regiaOn && live && !live.isLeader && ['following', 'follow', 'back'].includes(transport.kind) ? (
+      <RegiaFollowRow
+        on={transport.kind === 'following'}
+        leaderName={live.leaderName}
+        onChange={live.setFollowing}
+        accent={accentColor}
+      />
+    ) : null;
+  // Something plays, and this phone can end it: the Stop beside the main button, and the one to tap in Options.
+  const songOn = countUi.counting || (!!live?.playhead?.state?.on && !setFinished);
+  const stopRow =
+    regiaOn && canStop(regia!, regiaSync, false) ? { forAll: !!regiaSync?.stop, press: () => stopAll(regia!, regiaSync) }
+    : live?.v2 && live.isLeader && songOn ? { forAll: true, press: stopSong } : null;
+  const optionsTop = stopRow || (followRow && regiaRuns) || regiaRows ? (
+    <>
+      {stopRow && (
+        <StopRow
+          forAll={stopRow.forAll}
+          press={() => {
+            setOptionsOpen(false);
+            stopRow.press();
+          }}
+        />
+      )}
+      {regiaRows}
+      {regiaRuns && followRow}
+    </>
+  ) : null;
   // Live v2: A's labelled transport (the strip, the rail and the Laptop deck).
   const renderV2Transport = (p: { onOptions?: () => void; style?: React.CSSProperties; className?: string }) =>
-    live ? (
+    // Under the stage manager's own screen: its bar is the one.
+    regiaFull ? null : live && regiaRuns ? (
+      // This device plays the band's audio: its Play is the only one on screen (Dec 27, two at once).
+      <RegiaTransport
+        regia={regia!}
+        songs={songs}
+        index={Math.max(0, current)}
+        sync={regiaSync}
+        canPrev={current > 0}
+        canNext={current < songs.length - 1}
+        onPrev={() => goSong(-1)}
+        onNext={() => goSong(1)}
+        onOptions={p.onOptions}
+        style={p.style}
+        accent={accentColor}
+        className={p.className}
+      />
+    ) : live ? (
       <StageV2Transport
         state={transport}
         canPrev={current > 0}
@@ -1096,14 +1428,18 @@ export const StageMode: React.FC<StageModeProps> = ({
         onPrev={() => live.go(-1)}
         onNext={() => live.go(1)}
         onPlay={playSong}
-        onStop={stopSong}
         onPause={pauseSong}
         onResume={resumeSong}
         place={pausedAt}
+        // As on the stage manager's screen: Stop always in the same place, held.
+        beside={live.isLeader ? <StopButton counting={countUi.counting} off={!songOn} onStop={stopSong} main={transport.kind === 'going'} /> : regiaOn ? <RegiaStop regia={regia!} sync={regiaSync} /> : undefined}
+        play={live.isLeader ? { label: t('Play', { context: 'live' }), spoken: t('Play: count in the band, then the song starts') } : undefined}
         onFollow={() => live.setFollowing(true)}
-        onStayOwn={() => (live.stayHere ? live.stayHere() : live.setFollowing(false))}
-        playHint={currentSong?.bpm ? t('Count-in · {bpm} BPM', { bpm: Math.round(firstBarBpm(countInSong ?? currentSong, { marks: true }) ?? currentSong.bpm) }) : undefined}
-        hint={follow.paused && !live.isLeader ? t('Paused') : trackOn ? t('Track + band') : undefined}
+        onStayOwn={() => live.setFollowing(false)}
+        hint={
+          track && track.state.songId === currentSong?.id ? <TrackHint nowPlaying={fileTimed ?? track} clockOffset={trackOffset} /> : follow.paused && !live.isLeader ? t('Paused') : trackOn ? t('Track + band') : undefined
+        }
+        leaderName={live.leaderName}
         onOptions={p.onOptions}
         style={p.style}
         accent={accentColor}
@@ -1111,7 +1447,44 @@ export const StageMode: React.FC<StageModeProps> = ({
       />
     ) : null;
 
+  // The setlist's rows say the same on every screen of the stage: "Up next", how the recording is doing here, how long it is.
+  const upNext = live?.v2 ? setlistLine(songs, Math.max(0, current), live.skipped)?.next?.index ?? -1 : -1;
+  const songSays = (song: StageSong, i: number) => [i === upNext && t('Up next'), regiaOn && rowSays(regia!, song, t)].filter(Boolean).join(' · ') || null;
+  const liveRows: Pick<SetlistRowsProps, 'says' | 'length'> = { says: (song, i) => songSays(song as StageSong, i), length: (song) => (song as StageSong).duration ?? null };
+
+  // Where the bar at the bottom of the setlist goes, in every layout.
+  const footerCell = cn(
+    '[@media(max-height:520px)_and_(min-width:600px)]:col-start-1 [@media(max-height:520px)_and_(min-width:600px)]:row-start-3 [@media(max-height:520px)_and_(min-width:600px)]:self-end',
+    split && 'col-start-1 row-start-3 self-end',
+    split && showSide && 'row-start-4',
+    showSide && !split && '[@media(min-width:900px)_and_(min-height:521px)]:col-start-2 [@media(min-width:900px)_and_(min-height:521px)]:row-start-3',
+  );
+
+  // A score that can't follow says so in Live, with the words one tap away (ScorePane).
+  const openWords = live ? () => wordsOnce.open() : null;
+
+  const leaderStatus = live?.isLeader ? (
+    <LiveStatus
+      // Without signal nobody follows, whatever the channel still believes for a while.
+      on={leadsBand}
+      label={
+        showSave
+          ? saveLabel(live.saveState, t)
+          : leadsBand
+            ? live.removed
+              ? t('Removed from the setlist')
+              : leadingLabel
+            : t('Offline')
+      }
+      room={leadingLabel}
+      accentColor={accentColor}
+    />
+  ) : null;
+  // A phone on its side: said under the gig's name, where there is room. Beside the tabs it took a line of the setlist's.
+  const statusLeft = sideways && skipOffered && views.length > 1 && !!leaderStatus;
+
   return (
+    <ScoreWordsContext.Provider value={openWords}>
     <motion.div
       ref={stageRef}
       role="dialog"
@@ -1138,12 +1511,13 @@ export const StageMode: React.FC<StageModeProps> = ({
           the left, the setlist on the right. */}
       <div
         ref={contentRef}
+        data-live-song-grid={v2Song && !split ? '' : undefined}
         aria-hidden={songOnly && !laptop ? true : undefined}
         className={cn(
           'flex flex-col flex-1 min-h-0 w-full max-w-[640px] mx-auto px-4',
           // Song only covers it: nothing of it to read or tab to underneath.
           songOnly && !laptop && 'invisible',
-          compactHead ? 'gap-3' : 'gap-6',
+          compactHead || deckList ? 'gap-3' : 'gap-6',
           '[@media(max-height:520px)_and_(min-width:600px)]:grid [@media(max-height:520px)_and_(min-width:600px)]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] [@media(max-height:520px)_and_(min-width:600px)]:grid-rows-[auto_auto_1fr] [@media(max-height:520px)_and_(min-width:600px)]:max-w-[1100px] [@media(max-height:520px)_and_(min-width:600px)]:gap-x-6 [@media(max-height:520px)_and_(min-width:600px)]:gap-y-3',
           // Full screen on two panes: the whole width, one column per pane.
           layoutFull && twoPane && 'max-w-none [@media(max-height:520px)_and_(min-width:600px)]:max-w-none',
@@ -1169,8 +1543,18 @@ export const StageMode: React.FC<StageModeProps> = ({
                 : undefined
         }
       >
-        {/* Header (live v2, a song open: the one-line strip instead) */}
-        {v2Layout === 'topDeck' ? (
+        <div
+          data-stage-display={deckList ? '' : undefined}
+          className={deckList ? 'shrink-0 flex flex-col justify-between gap-3 overflow-y-auto overscroll-contain pb-3' : 'contents'}
+          style={
+            deckList
+              ? { height: 'calc(var(--bw-display-h) - var(--safe-top) - 12px)', marginBottom: 'calc(var(--bw-deck-top) - var(--bw-display-h))' }
+              : undefined
+          }
+        >
+        {/* Header (live v2, a song open: the one-line strip instead; in Laptop pose the two halves carry it) */}
+        {laptopSong ? null : v2Layout === 'topDeck' ? (
+          <TransposeProvider semitones={semitones} songKey={lyricsKey}>
           <StageV2TopDeck
             songs={songs}
             index={Math.max(0, current)}
@@ -1185,15 +1569,18 @@ export const StageMode: React.FC<StageModeProps> = ({
             onSelect={(i) => live?.select(i)}
             accent={accentColor}
             chordSource={chordSource}
-            offline={v2Offline}
+            offline={v2Offline} removed={!!live?.removed} facts={v2Facts}
+            onSetlist={() => setView('setlist')}
             className="bw-status-clear-shift"
           />
+          </TransposeProvider>
         ) : v2Layout === 'rail' ? (
           <>
             <div style={{ gridColumn: 2, gridRow: 1 }} className="bw-status-clear-shift">
-              <StageV2TitleRow songs={songs} index={Math.max(0, current)} mode={v2Mode} leader={!!live?.isLeader} onStay={live?.stayHere} accent={accentColor} offline={v2Offline} />
+              <StageV2TitleRow songs={songs} index={Math.max(0, current)} mode={v2Mode} leader={!!live?.isLeader} onStay={live?.stayHere} accent={accentColor} offline={v2Offline} removed={!!live?.removed} facts={v2Facts} onSetlist={() => setView('setlist')} skipped={live?.skipped} />
             </div>
             <div style={{ gridColumn: 1, gridRow: '1 / span 3' }} className="min-h-0 flex flex-col">
+              <TransposeProvider semitones={semitones} songKey={lyricsKey}>
               <StageV2Rail
                 songs={songs}
                 index={Math.max(0, current)}
@@ -1205,8 +1592,10 @@ export const StageMode: React.FC<StageModeProps> = ({
                 onSelect={(i) => live?.select(i)}
                 accent={accentColor}
                 chordSource={chordSource}
+                rows={liveRows}
                 className="flex-1"
               />
+              </TransposeProvider>
             </div>
           </>
         ) : v2Song ? (
@@ -1223,24 +1612,33 @@ export const StageMode: React.FC<StageModeProps> = ({
             follow={follow}
             accent={accentColor}
             offline={v2Offline}
+            removed={!!live?.removed}
+            facts={v2Facts}
+            leader={!!live?.isLeader}
+            leaderName={live?.leaderName}
             className="bw-status-clear-shift"
           />
         ) : (
         <div data-bw-clock-row className={cn('flex items-start justify-between gap-4 shrink-0 bw-status-clear-shift [@media(max-height:520px)_and_(min-width:600px)]:col-start-1 [@media(max-height:520px)_and_(min-width:600px)]:row-start-1', split && 'col-start-1 row-start-1', showSide && !split && '[@media(min-width:900px)_and_(min-height:521px)]:col-span-2')}>
-          <div className="flex flex-col gap-2 min-w-0">
-            <span className="flex items-center gap-2 bw-label-sm text-white">
+          <div className={cn('flex flex-col min-w-0 flex-1', compactHead ? 'gap-1.5' : 'gap-2')}>
+            <span className="flex items-center gap-2 bw-label-sm text-white min-w-0">
               <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: accentColor }} />
-              {setUnderWay && showTime && !split
+              <span className={cn('min-w-0', compactHead && !sideways && 'truncate')}>
+              {appOffline && !barUp
+                ? `${t('Offline')} · ${dateLabel}`
+                : setUnderWay && showTime && !bigHead
                 ? t('Live · {date} · Show {time}', { date: dateLabel, time: showTime })
-                : t('Live · {date}', { date: dateLabel })}
+                : [t('Live · {date}', { date: dateLabel }), compactHead && (venue || city)].filter(Boolean).join(' · ')}
+              </span>
             </span>
-            <FitText as="h1" text={title} sizes={compactHead ? FIT.stageCompact : FIT.stage} maxLines={compactHead ? 1 : 2} className="bw-display-lg text-white" />
+            <FitText as="h1" text={title} sizes={compactHead ? FIT.stageCompact : FIT.stage} maxLines={compactHead ? 1 : 2} wholeWords className="bw-display-lg text-white" />
+            {statusLeft && leaderStatus}
             {(venue || city) && !compactHead && (
               <span className="bw-label-md text-white truncate">
                 {[venue, city && city !== venue ? city : ''].filter(Boolean).join(' · ')}
               </span>
             )}
-            {offlineFrom && !appOffline && (
+            {offlineFrom && packTag && !barUp && (
               <span
                 role="status"
                 className="self-start inline-flex items-center gap-1.5 min-h-6 max-w-full px-2.5 rounded-full border border-white/40 bw-label-xs text-white/80 whitespace-nowrap overflow-hidden text-ellipsis"
@@ -1256,12 +1654,16 @@ export const StageMode: React.FC<StageModeProps> = ({
             // The rail is hidden: Exit full screen and Exit stay on screen
             // here, stacked in the narrow column of the short-and-wide layout.
             <span className="flex items-center gap-2 shrink-0 [@media(max-height:520px)_and_(min-width:600px)]:flex-col">
-              <IconButton label={fullLabel} variant="sheet" icon={fullIcon} onClick={toggleFull} className="border-white/40 text-white" />
+              {hasOptions && <IconButton label={t('Options')} variant="sheet" icon={<OptionsGlyph />} onClick={openStageOptions} className="border-white/40 text-white" />}
+              {/* A phone has it in Options, unless it has to come back from there. */}
+              {(!phone || !hasOptions) && <IconButton label={fullLabel} variant="sheet" icon={fullIcon} onClick={toggleFull} className="border-white/40 text-white" />}
               <IconButton label={exitLabel} variant="sheet" icon={<X />} onClick={handleClose} className="border-white text-white" />
             </span>
           ) : (
             <span className="flex items-center gap-2 shrink-0">
-              <HeaderAction pane label={fullLabel} variant="sheet" icon={fullIcon} onClick={toggleFull} className="border-white/40 text-white" />
+              {hasOptions && <HeaderAction pane label={t('Options')} variant="sheet" icon={<OptionsGlyph />} onClick={openStageOptions} className="border-white/40 text-white" />}
+              {/* A phone has it in Options: the title needs the room. */}
+              {(!phone || !hasOptions) && <HeaderAction pane label={fullLabel} variant="sheet" icon={fullIcon} onClick={toggleFull} className="border-white/40 text-white" />}
               <HeaderAction pane label={exitLabel} variant="sheet" icon={<X />} onClick={handleClose} className="border-white text-white" />
             </span>
           )}
@@ -1278,7 +1680,7 @@ export const StageMode: React.FC<StageModeProps> = ({
             split && 'col-start-1 row-start-2',
             v2Layout && 'hidden',
             // The set under way: the times are behind the band, the setlist needs the room (W-13).
-            setUnderWay && !split && 'hidden',
+            setUnderWay && !bigHead && 'hidden',
             // Split across two panes the times keep their own column.
             showLyrics && !split && 'hidden',
             // The Regia's player needs the room on a short screen (the Duo closed or as a book) and on
@@ -1289,11 +1691,11 @@ export const StageMode: React.FC<StageModeProps> = ({
         >
         <ol
           className={cn(
-            'grid gap-3 shrink-0 [@media(max-height:760px)]:@min-[330px]:gap-2',
-            // Three (a member's, one time not set) stay in one row.
-            shownSteps.length === 3
-              ? 'grid-cols-3'
-              : 'grid-cols-2 [@media(max-height:760px)]:@min-[330px]:grid-cols-[repeat(4,minmax(min-content,1fr))]',
+            'grid shrink-0',
+            // One line under the title; a split's own column keeps the big tiles (2.0).
+            bigHead
+              ? cn('gap-3', shownSteps.length === 3 ? 'grid-cols-3' : 'grid-cols-2')
+              : cn('gap-x-3 gap-y-2', shownSteps.length === 3 ? 'grid-cols-3' : 'grid-cols-2 @min-[300px]:grid-cols-[repeat(4,minmax(min-content,1fr))]'),
           )}
           aria-label={t('Run of show')}
         >
@@ -1303,23 +1705,20 @@ export const StageMode: React.FC<StageModeProps> = ({
             return (
               <li
                 key={s.label}
-                className="flex flex-col gap-1 min-w-0 rounded-[16px] px-4 py-3 border @max-[260px]:px-3 [@media(max-height:760px)]:@min-[330px]:px-2 [@media(max-height:760px)]:@min-[330px]:py-2"
+                aria-current={next ? 'step' : undefined}
+                className={cn('flex flex-col gap-1 min-w-0', bigHead ? 'rounded-[16px] px-4 py-3 border @max-[260px]:px-3' : 'pt-2 border-t-2')}
                 style={{
                   borderColor: next ? accentColor : 'rgba(255,255,255,0.15)',
                   opacity: done && !next ? 0.4 : 1,
                 }}
               >
                 <span className="bw-label-xs text-white">
-                  {next ? t('Next · {label}', { label: s.label }) : s.label}
+                  {bigHead && next ? t('Next · {label}', { label: s.label }) : s.label}
+                  {!bigHead && next && <span className="sr-only"> · {t('Next step')}</span>}
                 </span>
                 {/* No nowrap: "11:30 PM" in a tile narrower than it (the Duo closed on its side) sets PM under the digits, nothing spills. */}
                 <span
-                  className={cn(
-                    'bw-num min-w-0 leading-[1.1]',
-                    shownSteps.length === 3
-                      ? 'text-[clamp(18px,6cqw,28px)]'
-                      : 'text-[clamp(20px,9cqw,32px)] [@media(max-height:760px)]:@min-[330px]:text-[clamp(18px,5.2cqw,28px)]',
-                  )}
+                  className={cn('bw-num min-w-0 leading-[1.1]', bigHead ? (shownSteps.length === 3 ? 'text-[clamp(18px,6cqw,28px)]' : 'text-[clamp(20px,9cqw,32px)]') : 'text-[14px] @min-[480px]:text-[20px]')}
                   style={{ ...MONO, color: next ? accentColor : '#fff' }}
                 >
                   {clockLabel(s.time) || s.display || t('TBD')}
@@ -1330,6 +1729,8 @@ export const StageMode: React.FC<StageModeProps> = ({
         </ol>
         </div>
         )}
+
+        </div>
 
         {/* Setlist beside the song (wide layouts only; a phone held upright keeps the tabs). */}
         {showSide && (
@@ -1363,12 +1764,16 @@ export const StageMode: React.FC<StageModeProps> = ({
                       >
                         {String(i + 1).padStart(2, '0')}
                       </span>
-                      <span
-                        className={cn('flex-1 min-w-0 bw-label-md normal-case truncate', !isCurrent && 'text-white/80', isStruck(song) && 'line-through text-white/40')}
-                        style={isCurrent ? { color: accentColor } : undefined}
-                      >
-                        {song.title}
-                        {isStruck(song) && <span className="sr-only"> · {t('struck off')}</span>}
+                      <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                        <span
+                          className={cn('bw-label-md normal-case line-clamp-2 [overflow-wrap:anywhere]', !isCurrent && 'text-white/80', isStruck(song) && 'line-through text-white/40')}
+                          style={isCurrent ? { color: accentColor } : undefined}
+                        >
+                          {song.title}
+                          {isStruck(song) && <span className="sr-only"> · {t('struck off')}</span>}
+                        </span>
+                        {/* Title, artist, key, as in every song row. */}
+                        {!isStruck(song) && <ArtistKey song={song} className="bw-num text-[12px] font-medium leading-[1.25] text-white/70" style={MONO} />}
                       </span>
                     </button>
                   </li>
@@ -1379,110 +1784,101 @@ export const StageMode: React.FC<StageModeProps> = ({
         )}
 
         {/* Setlist */}
-        <section ref={sectionRef} style={v2Layout === 'rail' ? { gridColumn: 2, gridRow: 2 } : undefined} className={cn('flex flex-col flex-1 min-h-0 gap-1 [@media(max-height:520px)_and_(min-width:600px)]:col-start-2 [@media(max-height:520px)_and_(min-width:600px)]:row-start-1 [@media(max-height:520px)_and_(min-width:600px)]:row-span-3', split && 'col-start-2 row-start-1 row-span-3', split && showSide && 'row-span-4', showSide && !split && '[@media(min-width:900px)_and_(min-height:521px)]:col-start-2 [@media(min-width:900px)_and_(min-height:521px)]:row-start-2',
+        <section ref={sectionRef} data-live-column={showLyrics && !split ? '' : undefined} data-live-words={v2Song ? '' : undefined} style={v2Layout === 'rail' ? { gridColumn: 2, gridRow: 2 } : undefined} className={cn('flex flex-col flex-1 min-h-0 gap-1 [@media(max-height:520px)_and_(min-width:600px)]:col-start-2 [@media(max-height:520px)_and_(min-width:600px)]:row-start-1 [@media(max-height:520px)_and_(min-width:600px)]:row-span-3', split && 'col-start-2 row-start-1 row-span-3', split && showSide && 'row-span-4', showSide && !split && '[@media(min-width:900px)_and_(min-height:521px)]:col-start-2 [@media(min-width:900px)_and_(min-height:521px)]:row-start-2',
           // A phone sideways: the bars above a song's chart or lyrics leave it no
           // height, so the whole column scrolls and the chart gets its full length.
           showLyrics && !split && '[@media(max-height:520px)_and_(min-width:600px)]:overflow-y-auto [@media(max-height:520px)_and_(min-width:600px)]:overscroll-contain [@media(max-height:520px)_and_(min-width:600px)]:-mx-2 [@media(max-height:520px)_and_(min-width:600px)]:px-2')} aria-label={t('Setlist')}>
-          {session && (
-            <RehearsalSessionBar session={session} accentColor={accentColor} onShowSummary={() => setSummaryAsked(true)} className="pb-2" />
-          )}
-          {notes && (
-            <RehearsalNotesBar
-              controls={notes.controls}
-              sheets={noteSheets}
-              accentColor={accentColor}
-              paused={session?.status === 'paused'}
-              onMark={() =>
-                notes.controls.mark({
-                  songId: songs[current]?.songId ?? null,
-                  songTitle: songs[current]?.title ?? null,
-                  markedAtS: notes.elapsed(),
-                })
-              }
-              className="pb-2"
-            />
+          {/* One line before the rehearsal starts: Start, Mark, Notes. Running, the timer has its own. */}
+          {(session || notes) && (
+            <div className={cn('shrink-0 pb-2', startBeside ? 'flex items-center gap-2 min-w-0' : 'flex flex-col gap-2 empty:hidden')}>
+              {session && (
+                <RehearsalSessionBar session={session} accentColor={accentColor} onShowSummary={() => setSummaryAsked(true)} className={cn(startBeside && 'flex-1 min-w-0')} />
+              )}
+              {notes && (
+                <RehearsalNotesBar
+                  controls={notes.controls}
+                  sheets={noteSheets}
+                  accentColor={accentColor}
+                  paused={session?.status === 'paused'}
+                  compact={startBeside}
+                  onMark={markNow}
+                />
+              )}
+            </div>
           )}
           {regiaPinnable && regiaCardOut && regia && (
             <RegiaPinned
               regia={regiaTimed ?? regia}
               title={songs.find((s) => !!s.id && s.id === regia.loadedId)?.title ?? null}
-              onShowCard={() => sectionRef.current?.querySelector('[data-regia-card]')?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
+              onShowCard={() => sectionRef.current?.querySelector('[data-regia-card]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })}
               onFullScreen={() => setRegiaFullPref(true)}
               accent={accentColor}
             />
           )}
+          {live && <QuietLiveRow over={regiaFull || (smallCard && !!regia?.on && !!regiaBar)} className="pb-2" regia={regia} started={showOn} />}
           {regiaBar && !regiaInOptions && !regiaInDeck && regiaBar}
-          {regia?.nowPlaying && live && (
+          {/* (Live v2, a song open: in the transport instead, so the track's start moves no word.) */}
+          {regia?.nowPlaying && live && !v2Song && (
             <NowPlayingStrip
               nowPlaying={fileTimed ?? regia.nowPlaying}
               inView={regia.nowPlaying.state.songId === songs[Math.max(0, current)]?.id}
               onGo={!live.isLeader ? () => live.setFollowing(true) : undefined}
               accent={accentColor}
               className="pb-1"
-              clockOffset={
-                live.v2 && regia.nowPlaying.state.clock && regia.nowPlaying.state.clock === live.playhead?.state?.from ? live.playhead.offset : null
-              }
+              clockOffset={trackOffset}
             />
           )}
           {/* The tabs never shrink under the pills: when both don't fit (a member's
               "Waiting for leader" by Count-in on a phone), the pills take a line of their own.
               Live v2 with a song open: the strip and the transport say all this. */}
           {!v2Song && (
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 shrink-0 pb-2 min-h-11">
+          <div className={cn('flex items-center justify-between gap-y-1 shrink-0 pb-2 [@media(max-height:520px)]:pb-1 min-h-11', statusLeft ? 'gap-x-2' : 'flex-wrap gap-x-3')}>
             {views.length > 1 ? (
-              <span className="flex items-center gap-1 shrink-0" role="tablist" aria-label={t('Setlist')}>
-                {views.map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    role="tab"
-                    aria-selected={view === v}
-                    onClick={() => {
-                      haptic.tap();
-                      setView(v);
-                    }}
-                    className={cn(
-                      'min-h-11 px-2 bw-label-sm whitespace-nowrap border-b-2',
-                      view === v ? 'text-white border-white' : 'text-white/50 border-transparent',
-                    )}
-                  >
-                    {v === 'setlist' ? t('Setlist') : songViewLabel(songView, t)}
-                    {/* With tabs there is no room for the "· 1 struck off" line: a short count on the tab. */}
-                    {v === 'setlist' && !songsLoading && struckCount > 0 && (
-                      <>
-                        <span aria-hidden className="ml-1.5 bw-num text-[12px] text-white/60" style={MONO}>−{struckCount}</span>
-                        <span className="sr-only"> · {struckText}</span>
-                      </>
-                    )}
-                  </button>
-                ))}
-              </span>
+              // The app's own tabs, on black. A phone: a line of their own, the words beside them under it.
+              // Wider: both halves as wide as the longer name needs, so none is cut and the words still fit beside them.
+              <div className={cn('dark', phone ? 'basis-full' : 'shrink-0')}>
+                <SegmentedTabs
+                  className={phone ? undefined : 'inline-grid grid-flow-col auto-cols-fr'}
+                  label={t('Setlist')}
+                  value={view}
+                  onChange={(v) => {
+                    haptic.tap();
+                    setView(v);
+                  }}
+                  tabs={views.map((v) => ({
+                    value: v,
+                    // Live v2: how the song is read is picked in Options; here it is just the way back to it.
+                    label:
+                      v === 'setlist' ? (
+                        <>
+                          {t('Setlist')}
+                          {/* With tabs there is no room for the "· 1 struck off" line: a short count on the tab. */}
+                          {!songsLoading && struckCount > 0 && (
+                            <>
+                              <span aria-hidden className="ml-1.5 bw-num text-[12px] opacity-70" style={MONO}>−{struckCount}</span>
+                              <span className="sr-only"> · {struckText}</span>
+                            </>
+                          )}
+                        </>
+                      ) : overSong ? t('Song') : songViewLabel(shownView ?? songView, t),
+                  }))}
+                />
+              </div>
             ) : (
               <span className="flex items-baseline gap-3 min-w-0">
                 <span className="bw-label-sm text-white shrink-0">{t('Setlist')}</span>
                 <span className="bw-num text-[14px] font-medium text-white/70 whitespace-nowrap truncate" style={MONO}>
                   {songsLoading ? '…' : songs.length === 1 ? t('{count} song', { count: songs.length }) : t('{count} songs', { count: songs.length })}
-                  {!songsLoading && struckCount > 0 ? ` · ${struckText}` : ''}
+                  {/* A phone: the short count, so the line stays one line and the list stays where it is. */}
+                  {!songsLoading && struckCount > 0 && (phone ? <><span aria-hidden> −{struckCount}</span><span className="sr-only"> · {struckText}</span></> : ` · ${struckText}`)}
                 </span>
               </span>
             )}
             {live && songs.length > 0 && (
-              <span className="flex items-center justify-end gap-2 min-w-0 max-w-full ml-auto">
-                {/* Count-in options (this phone's vibration and sound; the band's direction; Count in anyway). */}
-                {live.countIn && <CountInSheetButton onPress={() => setCountSheet(true)} />}
-                {live.isLeader ? (
-                  <LiveStatus
-                    on={live.connected || live.bluetooth === 'leading'}
-                    label={
-                      showSave
-                        ? saveLabel(live.saveState, t)
-                        : live.connected || live.bluetooth === 'leading'
-                          ? t('Leading · the band follows you')
-                          : t('Offline')
-                    }
-                    accentColor={accentColor}
-                  />
-                ) : live.followMode === 'peeking' && live.peekUntil && live.stayHere ? (
+              <span className={cn('flex items-center gap-2 min-w-0 max-w-full ml-auto', phone && views.length > 1 ? 'w-full justify-between' : 'justify-end')}>
+                {statusLeft ? null : live.isLeader ? (
+                  leaderStatus
+                ) : overSong ? null : live.followMode === 'peeking' && live.peekUntil && live.stayHere ? (
                   <StagePeekPill
                     until={live.peekUntil}
                     accentColor={accentColor}
@@ -1512,6 +1908,19 @@ export const StageMode: React.FC<StageModeProps> = ({
                     </span>
                   </button>
                 )}
+                {skipOffered && (
+                  <button
+                    type="button"
+                    aria-pressed={skipNow}
+                    onClick={() => {
+                      haptic.tap();
+                      setSkipping((v) => !v);
+                    }}
+                    className={cn('min-h-11 px-3 rounded-full border bw-label-xs', statusLeft ? 'min-w-0 leading-[1.2] text-center' : 'whitespace-nowrap shrink-0', skipNow ? 'bg-white text-black border-white' : 'border-white/40 text-white')}
+                  >
+                    {skipNow ? t('Cancel') : t('Skip a song')}
+                  </button>
+                )}
                 {live.canTakeLead && live.takeLead && (
                   <button
                     type="button"
@@ -1533,8 +1942,9 @@ export const StageMode: React.FC<StageModeProps> = ({
           {live && songs.length > 0 && (
             <StageBleNoticeLine
               className="shrink-0 pb-2"
+              hold={v2Song}
               status={live.bluetooth}
-              online={live.connected}
+              online={live.connected && !appOffline}
               isLeader={live.isLeader}
               followers={live.bluetoothFollowers}
               unsigned={live.bluetoothUnsigned}
@@ -1544,34 +1954,39 @@ export const StageMode: React.FC<StageModeProps> = ({
           )}
           {resumeLine}
           {showLyrics && lyricsSong ? (
-            <div className={cn('flex flex-col flex-1 min-h-0', !split && '[@media(max-height:520px)_and_(min-width:600px)]:flex-none')} role="tabpanel" aria-label={showChords ? t('Chords · {title}', { title: lyricsSong.title }) : t('Lyrics · {title}', { title: lyricsSong.title })}>
+            <div data-live-song className={cn('flex flex-col flex-1 min-h-0', !split && '[@media(max-height:520px)_and_(min-width:600px)]:flex-none')} role="tabpanel" aria-label={showChords ? t('Chords · {title}', { title: lyricsSong.title }) : t('Lyrics · {title}', { title: lyricsSong.title })}>
               {!v2Song && (
               <>
               <div className="flex items-center gap-3 shrink-0 pb-2">
                 <span className="bw-num text-[16px] font-medium shrink-0" style={{ ...MONO, color: accentColor }}>
                   {String(Math.max(0, current) + 1).padStart(2, '0')}
                 </span>
-                <span className="flex-1 min-w-0 bw-h2 normal-case leading-[1.15] truncate" style={{ color: accentColor }} aria-live="polite">
+                <span className="flex-1 min-w-0 bw-h2 normal-case leading-[1.15] line-clamp-2 [overflow-wrap:anywhere]" style={{ color: accentColor }} aria-live="polite">
                   {lyricsSong.title}
                 </span>
-                <button
-                  type="button"
-                  disabled={lyricsSize.min}
-                  onClick={() => lyricsSize.step(-1)}
-                  aria-label={t('Smaller text')}
-                  className="w-11 h-11 flex items-center justify-center rounded-full border border-white/30 shrink-0 disabled:opacity-30"
-                >
-                  <Minus className="w-5 h-5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={lyricsSize.max}
-                  onClick={() => lyricsSize.step(1)}
-                  aria-label={t('Bigger text')}
-                  className="w-11 h-11 flex items-center justify-center rounded-full border border-white/30 shrink-0 disabled:opacity-30"
-                >
-                  <Plus className="w-5 h-5" />
-                </button>
+                {/* Text size, where there is text. */}
+                {shownView && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={lyricsSize.min}
+                      onClick={() => lyricsSize.step(-1)}
+                      aria-label={t('Smaller text')}
+                      className="w-11 h-11 flex items-center justify-center rounded-full border border-white/30 shrink-0 disabled:opacity-30"
+                    >
+                      <Minus className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={lyricsSize.max}
+                      onClick={() => lyricsSize.step(1)}
+                      aria-label={t('Bigger text')}
+                      className="w-11 h-11 flex items-center justify-center rounded-full border border-white/30 shrink-0 disabled:opacity-30"
+                    >
+                      <Plus className="w-5 h-5" />
+                    </button>
+                  </>
+                )}
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 pb-2">
                 <SongViewTabs
@@ -1586,7 +2001,7 @@ export const StageMode: React.FC<StageModeProps> = ({
                   className="min-w-0 -ml-1 overflow-x-auto scrollbar-hide"
                 />
                 <FollowTempoSwitch follow={follow} accent={accentColor} canEditSong={live ? !!live.isLeader || !!live.canReorder : true} />
-                {lyricsHasChords && <TransposeControl tone="stage" semitones={semitones} onChange={setSemitones} songKey={lyricsKey} className="ml-auto" />}
+                {lyricsHasChords && <TransposeControl tone="stage" semitones={myShift} onChange={setMyShift} songKey={keyHere} own={lyricsSong?.ownKey} className="ml-auto" />}
               </div>
               </>
               )}
@@ -1600,6 +2015,7 @@ export const StageMode: React.FC<StageModeProps> = ({
                   skipped={live.skipped}
                   onExit={handleClose}
                   accent={accentColor}
+                  sounding={sounding}
                   className="shrink-0 mb-3 sticky top-0 z-[2]"
                 />
               )}
@@ -1615,15 +2031,7 @@ export const StageMode: React.FC<StageModeProps> = ({
                   className="shrink-0 mb-2"
                 />
               )}
-              <PersonalLayerScope
-                song={mine}
-                stage
-                onBandNote={
-                  notes?.controls && lyricsSong?.songId
-                    ? ({ section, line }) => noteSheets.newNote({ songId: lyricsSong.songId!, songTitle: lyricsSong.title, section, line })
-                    : undefined
-                }
-              >
+              <MyNotesScope song={mine} still={follow.running} onBandNote={bandNoteOn(lyricsSong)}>
               {mine && !laptopSong && <MyNotesBar className="shrink-0 pb-2" parts={v2Song ? 'content' : 'all'} />}
               {/* Inside the scope: My notes' buttons live in Options (the sheet portals to body). */}
               {v2Song && (
@@ -1638,19 +2046,7 @@ export const StageMode: React.FC<StageModeProps> = ({
                       </>
                     ) : null
                   }
-                  regia={
-                    regiaInOptions ? regiaBar : regia?.on && live && songs.length > 0 ? (
-                      <RegiaOptionsEntry
-                        regia={regia}
-                        onFullScreen={() => {
-                          setOptionsOpen(false);
-                          setRegiaFullPref(true);
-                        }}
-                        accent={accentColor}
-                      />
-                    ) : null
-                  }
-                  regiaFirst={!regiaInOptions && !!regia?.on}
+                  regia={optionsTop}
                   leaderTools={<V2LeaderTools follow={follow} accent={accentColor} />}
                   song={lyricsContent}
                   view={(bigChords ? 'big' : shownView ?? songView) as V2View}
@@ -1660,9 +2056,10 @@ export const StageMode: React.FC<StageModeProps> = ({
                   }}
                   bigChords={follow.chords && follow.canFollow && lyricsHasChordsAny}
                   size={{ value: lyricsSize.size, min: lyricsSize.min, max: lyricsSize.max, step: lyricsSize.step }}
-                  transpose={lyricsHasChordsAny ? { semitones, set: setSemitones, label: lyricsKey ? accidentals(lyricsKey) : null } : null}
+                  transpose={lyricsHasChordsAny ? { semitones: myShift, set: setMyShift, label: v2Key ? accidentals(v2Key) : null, by: v2Key ? setShift(v2Key, printedKey) : myShift } : null}
                   follow={follow}
-                  connection={{ internet: !!live?.connected, bluetooth: live?.bluetooth === 'leading' || live?.bluetooth === 'connected' }}
+                  connection={{ internet: !!live?.connected && !appOffline, bluetooth: live?.bluetooth === 'leading' || bleLinked(live?.bluetooth) }}
+                  connectionSays={live && <StageBleNoticeLine className="py-2" status={live.bluetooth} online={live.connected && !appOffline} isLeader={live.isLeader} followers={live.bluetoothFollowers} unsigned={live.bluetoothUnsigned} onFix={live.fixBluetooth} accentColor={accentColor} />}
                   onClick={click ? () => {
                     setOptionsOpen(false);
                     pressClick();
@@ -1672,7 +2069,7 @@ export const StageMode: React.FC<StageModeProps> = ({
                     setCountSheet(true);
                   } : null}
                   full={{ on: full, toggle: toggleFullV2 }}
-                  arrangement={arrangementUi ? { words: followSong?.backingTrack ? t('As the recording') : arrangementUi.words, open: () => setArrOpen(true) } : null}
+                  arrangement={arrangementRow(arrangementUi)}
                   onExit={() => {
                     setOptionsOpen(false);
                     handleClose();
@@ -1680,39 +2077,18 @@ export const StageMode: React.FC<StageModeProps> = ({
                   accent={accentColor}
                 />
               )}
-              {v2Song && arrangementUi && followSong && (
-                <ArrangementSheet
-                  open={arrOpen}
-                  onClose={() => setArrOpen(false)}
-                  songTitle={followSong.title}
-                  sections={arrangementUi.written}
-                  order={arrangementUi.order}
-                  songHas={followSong.arrangement != null}
-                  gigHas={followSong.setlistArrangement != null}
-                  trackHas={arrangementUi.track}
-                  backingTrack={!!followSong.backingTrack}
-                  gigScope={!rehearsal && !!followSong.id}
-                  onSave={async (scope, value) => {
-                    const res = await saveArrangement({ scope, rowId: followSong.id, songId: followSong.songId, value });
-                    if (!res.error) {
-                      const key = scope === 'gig' ? followSong.id : followSong.songId;
-                      if (key) setArrSaved((prev) => ({ ...prev, [scope]: { ...prev[scope], [key]: value } }));
-                    }
-                    return res;
-                  }}
-                />
-              )}
+              {/* Around both: in Laptop pose the song drawn on the upright half has its singers too. */}
+              <VoiceAssignmentScope
+                songId={lyricsSong?.songId}
+                setlistSongId={rehearsal ? undefined : lyricsSong?.id}
+                songTitle={lyricsSong?.title}
+                lyrics={lyricsContent.lyrics}
+                songParts={lyricsSong?.vocalParts}
+                setlistParts={lyricsSong?.setlistVocalParts}
+                live
+              >
               <TransposeProvider semitones={semitones} songKey={lyricsKey}>
               <div ref={lyricsRef} data-stage-song-body className={cn('flex-1 min-h-0 overflow-y-auto overscroll-contain -mx-4 px-4 pb-6', !split && '[@media(max-height:520px)_and_(min-width:600px)]:flex-none [@media(max-height:520px)_and_(min-width:600px)]:overflow-visible')}>
-                <VoiceAssignmentScope
-                  songId={lyricsSong?.songId}
-                  setlistSongId={rehearsal ? undefined : lyricsSong?.id}
-                  songTitle={lyricsSong?.title}
-                  lyrics={lyricsContent.lyrics}
-                  songParts={lyricsSong?.vocalParts}
-                  setlistParts={lyricsSong?.setlistVocalParts}
-                  live
-                >
                 <FollowArea follow={follow} accent={accentColor}>
                 {v2Song && bigChords && follow.active ? (
                   <FollowChordReadout follow={follow} accent={accentColor} size="big" className="pt-6" />
@@ -1725,12 +2101,11 @@ export const StageMode: React.FC<StageModeProps> = ({
                   size={lyricsSize.size}
                   muted="text-white/60"
                   line="border-white/25"
-                  className={lyricCols === 2 ? 'w-full block columns-2 gap-x-12 pt-1 text-white [&>*]:break-inside-avoid [&>*]:mb-6' : 'w-full flex flex-col gap-6 pt-1 text-white'}
+                  className={wordsColumns(lyricCols)}
                   chartClassName="w-full flex flex-col gap-5 pt-1 text-white"
                 />
                 )}
                 </FollowArea>
-                </VoiceAssignmentScope>
               </div>
               </TransposeProvider>
               {/* Live v2, Duo in Laptop pose (part D): the song on the upright half, B's deck on the flat half.
@@ -1746,11 +2121,11 @@ export const StageMode: React.FC<StageModeProps> = ({
                   display={
                     <div className="bw-fold-pad flex flex-col gap-3 px-4 pt-3 pb-6 text-white">
                       {/* Pinned: the display half scrolls to the lit line, the title stays in sight. */}
-                      <StageV2TitleRow songs={songs} index={Math.max(0, current)} mode={v2Mode} leader={!!live.isLeader} onStay={live.stayHere} accent={accentColor} offline={v2Offline} className="sticky top-0 z-[2] bg-black -mt-3 pt-3 pb-2" />
+                      <StageV2TitleRow songs={songs} index={Math.max(0, current)} mode={v2Mode} leader={!!live.isLeader} onStay={live.stayHere} accent={accentColor} offline={v2Offline} removed={!!live?.removed} facts={v2Facts} onSetlist={() => setView('setlist')} skipped={live.skipped} className="sticky top-0 z-[2] bg-black -mt-3 pt-3 pb-2" />
                       {mine && <MyNotesBar className="shrink-0" parts="content" />}
                       <TransposeProvider semitones={semitones} songKey={lyricsKey}>
                         <FollowArea follow={follow} accent={accentColor}>
-                          <div data-v2-laptop-song>
+                          <div ref={uprightRef} data-v2-laptop-song>
                             <SongBody
                               song={lyricsContent}
                               view={songView}
@@ -1768,24 +2143,38 @@ export const StageMode: React.FC<StageModeProps> = ({
                     </div>
                   }
                   deck={
-                    <StageV2LaptopDeck songs={songs} index={Math.max(0, current)} skipped={live.skipped} follow={follow} me={v2Me} crew={crew} accent={accentColor} chordSource={chordSource} regia={regiaInDeck ? regiaBar : null}>
+                    <TransposeProvider semitones={semitones} songKey={lyricsKey}>
+                    <StageV2LaptopDeck songs={songs} index={Math.max(0, current)} skipped={live.skipped} follow={follow} me={v2Me} crew={crew} accent={accentColor} chordSource={chordSource} regia={regiaInDeck ? regiaBar : null} bar={renderV2Transport({ onOptions: () => setOptionsOpen(true) })}>
                       {resumeLine}
                       {/* The rehearsal's Pause, End and Summary (case 245): Live's timer bar is under the fold split. */}
-                      {session && <RehearsalDeckControls session={session} onShowSummary={() => setSummaryAsked(true)} />}
-                      {renderV2Transport({ onOptions: () => setOptionsOpen(true) })}
+                      {session && <RehearsalDeckControls session={session} clock onShowSummary={() => setSummaryAsked(true)} />}
+                      {/* Mark while the band plays, in one tap, as the floor wedge had it: the bar with it lies under the two halves. */}
+                      {notes && (
+                        <WedgeNotesPad
+                          controls={notes.controls}
+                          sheets={noteSheets}
+                          song={currentSong ? { songId: currentSong.songId, title: currentSong.title, lyrics: currentSong.lyrics } : null}
+                          onMark={markNow}
+                        />
+                      )}
                     </StageV2LaptopDeck>
+                    </TransposeProvider>
                   }
                 />
               )}
-              </PersonalLayerScope>
+              </VoiceAssignmentScope>
+              </MyNotesScope>
             </div>
           ) : (
           <div
             ref={listRef}
             className={cn(
               'flex-1 min-h-0 overflow-y-auto overscroll-contain -mx-4 px-4',
-              // Under the Regia's player: always three rows (53 px each); the player's messages scroll instead.
-              regiaOn && songs.length > 0 && 'min-h-[160px]',
+              // A phone sideways: the rows go on to the bottom of the screen, where nothing else is.
+              sideways && !split && 'bw-list-to-edge',
+              // Under the Regia's player, on a phone upright: always three rows (title, then artist and key: 73 px each,
+              // 61 where rowPad tightens them). The Duo like a laptop: what the deck has left, never under Next.
+              regiaOn && songs.length > 0 && (deckList ? 'min-h-0' : 'min-h-[160px] [@media(max-height:520px)]:min-h-0 [@media(min-height:661px)]:min-h-[184px] [@media(min-height:741px)]:min-h-[220px]'),
             )}
           >
             {songs.length === 0 && !songsLoading && songsError ? (
@@ -1811,13 +2200,14 @@ export const StageMode: React.FC<StageModeProps> = ({
             ) : (
               <SortableSongList
                 songs={stageRows}
-                canReorder={!!live?.canReorder}
+                canReorder={!!live?.canReorder && !skipNow}
                 onMove={(from, to) => {
                   live?.move(from, to);
                 }}
                 label={t('Setlist')}
                 tone="stage"
                 rowClassName="rounded-none pl-0 border-b border-white/15 last:border-b-0"
+                rowPad={regiaOn ? '[@media(max-height:740px)]:py-1.5' : undefined}
                 isCurrent={(_, i) => i === current}
                 rowAction={
                   regiaOn
@@ -1825,29 +2215,12 @@ export const StageMode: React.FC<StageModeProps> = ({
                         const struck = isStruck(row.song);
                         return (
                           <span className="flex items-center gap-2">
-                            {row.song.audio && !struck && (
-                              <RegiaRowPlay
-                                title={row.song.title}
-                                playing={regia!.status === 'playing' && regia!.loadedId === row.song.id}
-                                audio={row.song.audio ? regia!.audio[row.song.audio] : undefined}
-                                onPlay={() => void regia!.play(i)}
-                                accent={accentColor}
-                              />
-                            )}
-                            {canStrike && live?.toggleSkip && (
-                              <button
-                                type="button"
-                                aria-pressed={struck}
-                                onClick={() => {
-                                  haptic.tap();
-                                  live.toggleSkip?.(i);
-                                }}
-                                aria-label={struck ? t('Bring back {title}', { title: row.song.title }) : t('Strike {title} off tonight', { title: row.song.title })}
-                                className={cn('w-11 h-11 flex items-center justify-center rounded-full border', struck ? 'border-white/60 text-white' : 'border-white/25 text-white/60')}
-                              >
-                                {struck ? <Plus className="w-5 h-5" /> : <Minus className="w-5 h-5" />}
-                              </button>
-                            )}
+                            {struck ? null : rowFailure(regia!, row.song) ? (
+                              <RegiaRowWhy title={row.song.title} onWhy={() => setWhy(rowFailure(regia!, row.song))} accent={accentColor} />
+                            ) : row.song.audio && !regiaBusy(regia!, row.song, i === current, regiaSync) ? (
+                              <RegiaRowPlay title={row.song.title} audio={regia!.audio[row.song.audio]} onPlay={() => playForAll(regia!, regiaSync, i)} accent={accentColor} />
+                            ) : null}
+                            {skipButton(row.song, i)}
                           </span>
                         );
                       }
@@ -1871,32 +2244,15 @@ export const StageMode: React.FC<StageModeProps> = ({
                           </button>
                         );
                       }
-                    : canStrike && live?.toggleSkip
-                    ? (row, i) => {
-                        const struck = isStruck(row.song);
-                        return (
-                          <button
-                            type="button"
-                            aria-pressed={struck}
-                            onClick={() => {
-                              haptic.tap();
-                              live.toggleSkip?.(i);
-                            }}
-                            aria-label={struck ? t('Bring back {title}', { title: row.song.title }) : t('Strike {title} off tonight', { title: row.song.title })}
-                            className={cn(
-                              'w-11 h-11 flex items-center justify-center rounded-full border',
-                              struck ? 'border-white/60 text-white' : 'border-white/25 text-white/60',
-                            )}
-                          >
-                            {struck ? <Plus className="w-5 h-5" /> : <Minus className="w-5 h-5" />}
-                          </button>
-                        );
-                      }
+                    : canStrike
+                    ? (row, i) => skipButton(row.song, i)
                     : undefined
                 }
                 onRowClick={
                   live
-                    ? (_, i) => {
+                    ? (row, i) => {
+                        // Picking a song to skip, a tap on its name means that song: it never moves the band.
+                        if (skipNow) return skipSong(row.song, i);
                         haptic.tap();
                         leaderTo(i);
                         live.select(i);
@@ -1904,12 +2260,15 @@ export const StageMode: React.FC<StageModeProps> = ({
                     : undefined
                 }
                 rowLabel={(row, i) =>
-                  i === current ? t('Now playing: {title}', { title: row.song.title }) : t('Go to {title}', { title: row.song.title })
+                  skipNow
+                    ? isStruck(row.song) ? t('Bring back {title}', { title: row.song.title }) : t('Skip {title} tonight', { title: row.song.title })
+                    : i === current ? t('Now playing: {title}', { title: row.song.title }) : t('Go to {title}', { title: row.song.title })
                 }
                 renderRow={(row, { index, overlay }) => {
                   const isCurrent = index === current;
                   const struck = isStruck(row.song);
-                  const meta = [row.song.key, row.song.duration].filter(Boolean).join(' · ');
+                  const { duration } = row.song;
+                  const says = songSays(row.song, index);
                   return (
                     <>
                       <span
@@ -1918,19 +2277,34 @@ export const StageMode: React.FC<StageModeProps> = ({
                       >
                         {String(index + 1).padStart(2, '0')}
                       </span>
-                      <span
-                        className={cn('flex-1 min-w-0 bw-h2 normal-case leading-[1.15] truncate', struck && 'line-through decoration-2 text-white/40')}
-                        style={isCurrent ? { color: accentColor } : undefined}
-                      >
-                        {row.song.title}
-                        {struck && <span className="sr-only"> · {t('struck off')}</span>}
-                      </span>
-                      {/* The Regia's ▶ takes the room of the key and length on a phone. */}
-                      {meta && !overlay && !struck && !regiaOn && (
-                        <span className="bw-num text-[14px] font-medium text-white/70 shrink-0" style={MONO}>
-                          {meta}
+                      <span className="flex-1 min-w-0 flex flex-col gap-1">
+                        <span
+                          className={cn('min-w-0 flex items-baseline justify-between gap-3 bw-h2 normal-case leading-[1.1] [overflow-wrap:anywhere]', struck && 'line-through decoration-2 text-white/40')}
+                          style={isCurrent ? { color: accentColor } : undefined}
+                        >
+                          <span className="min-w-0">
+                            {row.song.title}
+                            {struck && <span className="sr-only"> · {t('struck off')}</span>}
+                          </span>
+                          {/* On the title's first line, in every row: one column to read down. */}
+                          {duration && !overlay && !struck && (
+                            <span data-row-length className="bw-num text-[14px] font-medium text-white/70 shrink-0" style={MONO}>
+                              {duration}
+                            </span>
+                          )}
                         </span>
-                      )}
+                        {/* Title, artist, key: the order of every song row (Dec 26); what there is to say before them (as the stage manager's). */}
+                        {!overlay && !struck && (
+                            <span className="min-w-0 flex flex-col">
+                              {says && (
+                                <span className="bw-body-sm leading-[1.25] font-semibold text-white" style={index === upNext ? { color: accentColor } : undefined}>
+                                  {says}
+                                </span>
+                              )}
+                              <ArtistKey song={row.song} className="bw-num text-[14px] font-medium leading-[1.25] text-white/70" style={MONO} />
+                            </span>
+                        )}
+                      </span>
                     </>
                   );
                 }}
@@ -1940,7 +2314,23 @@ export const StageMode: React.FC<StageModeProps> = ({
           )}
         </section>
 
-        {undoShown && (
+        {skipUndo && !showLyrics && (
+          <button
+            type="button"
+            data-skip-undo
+            onClick={() => {
+              haptic.tap();
+              const at = songs.findIndex((x) => skipKey(x) === skipUndo.key);
+              if (at >= 0 && isStruck(songs[at]) === skipUndo.skipped) live?.toggleSkip?.(at);
+              setSkipUndo(null);
+            }}
+            aria-label={t(skipUndo.skipped ? '{title} skipped tonight, for everyone · Undo' : '{title} is back, for everyone · Undo', { title: skipUndo.title })}
+            className={UNDO_BAR}
+          >
+            <UndoWords accent={accentColor} text={t(skipUndo.skipped ? '{title} skipped tonight, for everyone · Undo' : '{title} is back, for everyone · Undo', { title: skipUndo.title })} />
+          </button>
+        )}
+        {undoShown && !skipUndo && (
           <button
             type="button"
             data-swipe-undo
@@ -1949,9 +2339,10 @@ export const StageMode: React.FC<StageModeProps> = ({
               live?.select(undoShown.from);
               setSwipeUndo(null);
             }}
-            className="self-center shrink-0 min-h-14 px-5 rounded-full border border-white/30 text-white bw-button-sm"
+            aria-label={t(bandFollows ? 'Moved the band to {title} · Undo' : '{title}, only on this device · Undo', { title: songs[undoShown.to]?.title ?? '' })}
+            className={UNDO_BAR}
           >
-            {t(bandFollows ? 'Moved the band to {title} · Undo' : '{title}, only on this device · Undo', { title: songs[undoShown.to]?.title ?? '' })}
+            <UndoWords accent={accentColor} text={t(bandFollows ? 'Moved the band to {title} · Undo' : '{title}, only on this device · Undo', { title: songs[undoShown.to]?.title ?? '' })} />
           </button>
         )}
         {/* Live v2, a song open: A's labelled transport (Prev · state · Next).
@@ -1963,9 +2354,14 @@ export const StageMode: React.FC<StageModeProps> = ({
             className: '[@media(max-height:520px)_and_(min-width:600px)]:col-start-1 [@media(max-height:520px)_and_(min-width:600px)]:row-start-3 [@media(max-height:520px)_and_(min-width:600px)]:self-end',
           })
         )}
+        {!v2Song && live && songs.length > 0 && (overSong || regiaOn) && renderV2Transport({ className: footerCell })}
+        {/* Without Live v2 the count isn't part of Play. */}
+        {regiaOn && live && !live.v2 && countButton}
         {/* Song steps: the leader's reach the whole band. */}
-        {live && songs.length > 0 && !v2Song && (
-          <div className={cn('grid gap-3 shrink-0', click && countButton ? 'grid-cols-[1fr_auto_auto_1fr]' : click || countButton ? 'grid-cols-[1fr_auto_1fr]' : 'grid-cols-2', ' [@media(max-height:520px)_and_(min-width:600px)]:col-start-1 [@media(max-height:520px)_and_(min-width:600px)]:row-start-3 [@media(max-height:520px)_and_(min-width:600px)]:self-end', split && 'col-start-1 row-start-3 self-end', split && showSide && 'row-start-4', showSide && !split && '[@media(min-width:900px)_and_(min-height:521px)]:col-start-2 [@media(min-width:900px)_and_(min-height:521px)]:row-start-3')}>
+        {live && songs.length > 0 && !v2Song && !overSong && !regiaOn && (
+          <div className={cn('@container shrink-0', footerCell)}>
+          {/* Narrow (a 360 phone, the Duo closed): Previous is its arrow and Next, the one pressed all night, takes the room. */}
+          <div className={cn('grid gap-3', click && countButton ? 'grid-cols-[1fr_auto_auto_1fr] @max-[352px]:grid-cols-[48px_auto_auto_1fr] @max-[352px]:gap-2' : click || countButton ? 'grid-cols-[1fr_auto_1fr]' : 'grid-cols-2')}>
             <button
               type="button"
               disabled={current <= 0}
@@ -1978,7 +2374,7 @@ export const StageMode: React.FC<StageModeProps> = ({
               className="flex items-center justify-center gap-2 min-h-14 rounded-[20px] bg-white/10 text-white bw-button-sm disabled:opacity-40"
             >
               {/* Closed Duo on its side: the left column is too narrow for the words. */}
-              <ChevronLeft className="w-6 h-6 shrink-0" /> <span className="[@media(max-height:520px)_and_(min-width:600px)_and_(max-width:760px)]:sr-only">{t('Prev')}</span>
+              <ChevronLeft className="w-6 h-6 shrink-0" /> <span className={cn('[@media(max-height:520px)_and_(min-width:600px)_and_(max-width:760px)]:sr-only', click && countButton && '@max-[352px]:sr-only')}>{t('Prev')}</span>
             </button>
             {click && (
               <StageClickButton
@@ -2005,6 +2401,7 @@ export const StageMode: React.FC<StageModeProps> = ({
             >
               <span className="[@media(max-height:520px)_and_(min-width:600px)_and_(max-width:760px)]:sr-only">{t('Next')}</span> <ChevronRight className="w-6 h-6 shrink-0" />
             </button>
+          </div>
           </div>
         )}
       </div>
@@ -2053,6 +2450,8 @@ export const StageMode: React.FC<StageModeProps> = ({
         />
         </VoiceAssignmentScope>
       )}
+      {/* Live v2: the song keeps clear of the count from the start, so Play moves no word (on its side the count lies beside them). */}
+      {live?.v2 && live.countIn && !sideways && !regiaFull && showLyrics && !!lyricsSong?.bpm && hasSomethingToRead(lyricsSong) && <CountInAhead />}
       {live?.countIn?.state?.on && (
         <StageCountInOverlay
           key={live.countIn.state.seq}
@@ -2063,15 +2462,72 @@ export const StageMode: React.FC<StageModeProps> = ({
           canStop={live.countIn.mine}
           onStop={countUi.stop}
           // No lyrics or chart to read, or the floor wedge showing "Chorus in 4" instead of them.
-          roomy={(!!countSong && !hasText(countSong)) || (laptop && !live.v2 && !regiaFull && (follow.active || !showLyrics))}
-          over={songOnly && !laptop && !regiaFull ? '.bw-song-only > div' : undefined}
+          roomy={(!!countSong && !hasSomethingToRead(countSong)) || (laptop && !live.v2 && !regiaFull && (follow.active || !showLyrics))}
+          // The stage manager's screen: the same places on its own copy of them.
+          over={regiaFull ? (laptop ? undefined : sideways ? '[data-regia-full] [data-v2-strip]' : v2Layout === 'rail' ? '[data-regia-title]' : undefined) : songOnly && !laptop ? '.bw-song-only > div' : live.v2 && sideways && !laptop ? '[data-v2-strip]' : v2Layout === 'rail' ? '[data-v2-title-row]' : undefined}
+          aside={!songOnly}
           firstChord={countFirst}
+        />
+      )}
+      {hasOptions && (
+        <StageOptionsSheet
+          open={optionsOpen}
+          onClose={() => setOptionsOpen(false)}
+          onCountIn={
+            live?.countIn
+              ? () => {
+                  setOptionsOpen(false);
+                  setCountSheet(true);
+                }
+              : undefined
+          }
+          countAnyway={
+            countForce
+              ? {
+                  reason: countForce.reason,
+                  start: () => {
+                    setOptionsOpen(false);
+                    countForce.start();
+                  },
+                }
+              : null
+          }
+          beat={
+            (overSong || regiaOn) && click
+              ? {
+                  on: clickRunning && !clickHidden,
+                  bpm: currentSong?.bpm,
+                  press: () => {
+                    setOptionsOpen(false);
+                    pressClick();
+                  },
+                }
+              : null
+          }
+          regia={optionsTop}
+          full={
+            phone
+              ? {
+                  on: full,
+                  toggle: () => {
+                    setOptionsOpen(false);
+                    toggleFull();
+                  },
+                }
+              : null
+          }
+          onExit={() => {
+            setOptionsOpen(false);
+            handleClose();
+          }}
+          accent={accentColor}
         />
       )}
       <CountInSheet
         open={countSheet}
         onClose={() => setCountSheet(false)}
         force={countForce}
+        counts={countStyle}
         style={live?.isLeader && (live.canEdit ?? true) && bandId ? { value: countStyle, set: setCountStyle, failed: countStyleFailed } : null}
       />
       <AnimatePresence>
@@ -2106,6 +2562,11 @@ export const StageMode: React.FC<StageModeProps> = ({
         onConfirm={takeLeadNow}
         onCancel={cancelTake}
       />
+      {live?.removed && (
+        <span role="status" className="sr-only">
+          {t('{title} was removed from the setlist', { title: live.removed })}
+        </span>
+      )}
       {takenShown && (
         <div
           role="status"
@@ -2122,7 +2583,7 @@ export const StageMode: React.FC<StageModeProps> = ({
         zIndex={188}
         footer={
           <div className="flex flex-col gap-2">
-            <PillButton onClick={stayInLive}>{t('Stay in Live')}</PillButton>
+            <PillButton spoken={t('Stay in Live')} onClick={stayInLive}>{t('Stay')}</PillButton>
             <PillButton variant="outline" onClick={stopAndExit}>
               {t('Stop and exit')}
             </PillButton>
@@ -2154,42 +2615,84 @@ export const StageMode: React.FC<StageModeProps> = ({
         <StageRegiaFull
           regia={regiaTimed!}
           songs={songs}
+          rowKey={live.rowKey}
           current={Math.max(0, current)}
           skipped={live.skipped}
           place={place}
           offline={v2Offline ?? (live.connected ? null : t('Offline'))}
-          view={songView}
-          onView={setSongView}
+          viewOf={savedViewOf}
+          onView={(v, song) => {
+            wordsOnce.end();
+            pickView(v, song.digital, song.score ?? null);
+          }}
           bigAvailable={!!live.v2 && follow.chords && follow.canFollow && lyricsHasChordsAny}
           big={bigChords}
           onBig={setBigChords}
           renderSong={renderRegiaSong}
+          wordsFor={(song, i) => wordsOnce.has(wordsKey(song, i))}
           canAddSongs={live.canReorder && !!bandId}
           onAddSong={() => setExtraOpen(true)}
           onExit={() => setRegiaFullPref(false)}
-          admin={live.canEdit ?? true}
           accent={accentColor}
-          sync={
-            live.v2
-              ? {
-                  // Live's Play for the song shown (release gate 12-03, D3): everyone moves
-                  // to it, the count-in and the shared playhead start, the file plays on it.
-                  play: (i) => {
-                    const song = songs[i];
-                    if (!song?.id || !countUi.canStartFor(song)) return false;
-                    if (tooQuick()) return true;
-                    if (i !== current) live.select(i);
-                    countUi.startFor(song);
-                    return true;
-                  },
-                  stop: stopSong,
-                  // Rehearsals: Pause and Resume, as in Live.
-                  pause: canPause && !countUi.counting && !songEnded ? pauseSong : undefined,
-                  paused: canPause && follow.paused && live.playhead?.state?.songId ? { songId: live.playhead.state.songId, place: pausedAt ?? '', resume: resumeSong } : undefined,
-                  songId: live.playhead?.state?.on ? live.playhead.state.songId ?? null : null,
-                }
-              : undefined
-          }
+          removed={!!live.removed}
+          follow={follow}
+          chordSource={chordSource}
+          crew={crew}
+          me={v2Me}
+          bandKey={{ semitones, songKey: lyricsKey }}
+          countHint={countHint}
+          options={{
+            size: { value: lyricsSize.size, min: lyricsSize.min, max: lyricsSize.max, step: lyricsSize.step },
+            connection: { internet: live.connected && !appOffline, bluetooth: live.bluetooth === 'leading' || bleLinked(live.bluetooth) },
+            connectionSays: <StageBleNoticeLine className="py-2" status={live.bluetooth} online={live.connected && !appOffline} isLeader={live.isLeader} followers={live.bluetoothFollowers} unsigned={live.bluetoothUnsigned} onFix={live.fixBluetooth} accentColor={accentColor} />,
+            onClick: click ? pressClick : null,
+            onCountIn: live.countIn ? () => setCountSheet(true) : null,
+            leaderTools: live.v2 ? <V2LeaderTools follow={follow} accent={accentColor} /> : undefined,
+            // In the apps this screen is always the whole one; in a browser its bars are still there.
+            full: canBrowserFullScreen() ? { on: full, toggle: toggleFullV2 } : null,
+          }}
+          arrangementFor={(song) => arrangementRow(song.id && song.id === followSong?.id ? arrangementUi : arrangementOf(sheetSong(song)))}
+          withNotes={bandId ? (song, node) => (
+            <SongNotesScope song={song} bandId={bandId} still={follow.running} onBandNote={bandNoteOn(song)}>
+              {node}
+            </SongNotesScope>
+          ) : undefined}
+          role={live.isLeader ? null : v2Mode === 'own' ? t('On your own') : v2Mode === 'peeking' ? t('Looking') : live.leaderName ? t('Following {name}', { name: live.leaderName }) : t('Following')}
+          followRow={followRow}
+          away={regiaRuns ? null : { state: transport, onFollow: () => live.setFollowing(true), onStayOwn: () => live.setFollowing(false), leaderName: live.leaderName }}
+          sync={regiaSync}
+        />
+      )}
+      {arrSheet && (
+        <ArrangementSheet
+          open={arrOpen}
+          onClose={() => setArrOpen(false)}
+          songTitle={arrSheet.song.title}
+          sections={arrSheet.written}
+          order={arrSheet.order}
+          songHas={arrSheet.song.arrangement != null}
+          gigHas={arrSheet.song.setlistArrangement != null}
+          trackHas={arrSheet.track}
+          backingTrack={!!arrSheet.song.backingTrack}
+          gigScope={!rehearsal && !!arrSheet.song.id}
+          onSave={async (scope, value) => {
+            const res = await saveArrangement({ scope, rowId: arrSheet.song.id, songId: arrSheet.song.songId, value });
+            if (!res.error) {
+              const key = scope === 'gig' ? arrSheet.song.id : arrSheet.song.songId;
+              if (key) setArrSaved((prev) => ({ ...prev, [scope]: { ...prev[scope], [key]: value } }));
+            }
+            return res;
+          }}
+        />
+      )}
+      {regiaOn && why && !regiaFull && (
+        <RegiaSheet
+          failed={[why]}
+          onRetry={() => {
+            setWhy(null);
+            void regia!.retry();
+          }}
+          onClose={() => setWhy(null)}
         />
       )}
       {regiaOn && (
@@ -2234,11 +2737,30 @@ export const StageMode: React.FC<StageModeProps> = ({
         />
       )}
     </motion.div>
+    </ScoreWordsContext.Provider>
   );
 };
 
-/** Something to read while the song is counted in: lyrics, a chart or a score. */
-const hasText = (s: StageSong | undefined) => !!s && (!!s.lyrics?.trim() || !!s.chart || !!s.score);
+/** The words, in one column or two (Live and the stage manager's screen). */
+const wordsColumns = (columns: number) =>
+  columns === 2 ? 'w-full block columns-2 gap-x-12 pt-1 text-white [&>*]:break-inside-avoid [&>*]:mb-6' : 'w-full flex flex-col gap-6 pt-1 text-white';
+
+/** "September skipped tonight, for everyone" and, at its end, what the tap does: Undo. */
+const UNDO_BAR = 'self-center shrink-0 min-h-14 max-w-full px-5 py-2 rounded-[28px] border border-white/30 text-white flex items-center justify-between gap-5 text-left';
+const UndoWords: React.FC<{ text: string; accent: string }> = ({ text, accent }) => {
+  const at = text.lastIndexOf(' · ');
+  return (
+    <>
+      <span role="status" className="bw-body-sm min-w-0 [overflow-wrap:anywhere]">
+        {text.slice(0, at)}
+      </span>
+      <span className="bw-button-sm shrink-0" style={{ color: accent }}>
+        {text.slice(at + 3)}
+      </span>
+    </>
+  );
+};
+
 
 const saveLabel = (state: StageSaveState, t: ReturnType<typeof useT>) =>
   state === 'saving'
@@ -2251,17 +2773,40 @@ const saveLabel = (state: StageSaveState, t: ReturnType<typeof useT>) =>
           ? t('Saved')
           : t('Live');
 
-/** Leader's live dot and status. */
-const LiveStatus: React.FC<{ on: boolean; label: string; accentColor: string }> = ({ on, label, accentColor }) => (
+/**
+ * Leader's live dot and status. `room`: the words it shows most of the time. A shorter "Offline" or
+ * "Saved" keeps their room, or the row would go back beside the tabs and the song would move up a line.
+ */
+const LiveStatus: React.FC<{ on: boolean; label: string; room: string; accentColor: string }> = ({ on, label, room, accentColor }) => (
   <span className="flex items-center gap-2 bw-label-xs text-white/80 whitespace-nowrap min-w-0" role="status">
     <span
       aria-hidden
       className="w-2 h-2 rounded-full shrink-0"
       style={on ? { backgroundColor: accentColor } : { border: '1px solid rgba(255,255,255,0.6)' }}
     />
-    <span className="truncate">{label}</span>
+    <span data-room={room} className="grid min-w-0 after:content-[attr(data-room)] after:invisible after:h-0 after:overflow-hidden">
+      <span className="truncate">{label}</span>
+    </span>
   </span>
 );
+
+/** How long "Superstition skipped tonight · Undo" stays: longer than a song step's, it is read in the dark. */
+const SKIP_UNDO_MS = 8000;
+
+/** A phone held upright: Full screen is in Options there. */
+const PHONE_SCREEN = '(max-width: 599px)';
+function usePhoneScreen(): boolean {
+  return React.useSyncExternalStore(
+    (onChange) => {
+      if (typeof window === 'undefined' || !window.matchMedia) return () => {};
+      const q = window.matchMedia(PHONE_SCREEN);
+      q.addEventListener('change', onChange);
+      return () => q.removeEventListener('change', onChange);
+    },
+    () => (typeof window !== 'undefined' && !!window.matchMedia ? window.matchMedia(PHONE_SCREEN).matches : false),
+    () => false,
+  );
+}
 
 /** A screen too short for the big Stage title over the Regia's player (the Duo closed is 678 px, an iPhone SE 667). */
 const SHORT_SCREEN = '(max-height: 860px)';
@@ -2277,3 +2822,24 @@ function useShortScreen(): boolean {
     () => false,
   );
 }
+
+/**
+ * My notes on a song: what I wrote and what I drew on it with my pencil, to be read, on this device only. The same in
+ * Live and on the stage manager's screen. A song I never drew on has no layer over it; while the band plays nothing comes in or goes.
+ */
+const MyNotesScope: React.FC<{ song: React.ComponentProps<typeof PersonalLayerScope>['song']; still: boolean; onBandNote?: React.ComponentProps<typeof PersonalLayerScope>['onBandNote']; children: React.ReactNode }> = ({ song, still, onBandNote, children }) => {
+  const marked = useMyMarks(song?.id).length > 0;
+  const was = useRef({ song: song?.id, marked });
+  if (!still || was.current.song !== song?.id) was.current = { song: song?.id, marked };
+  const has = was.current.marked;
+  const marks = useMemo(() => (has ? <MyMarks still={still} /> : undefined), [has, still]);
+  return (
+    <PersonalLayerScope song={song} stage onBandNote={onBandNote}>
+      <SongOverScope over={marks}>{children}</SongOverScope>
+    </PersonalLayerScope>
+  );
+};
+const SongNotesScope: React.FC<{ song: StageSong; bandId: string; still: boolean; onBandNote?: React.ComponentProps<typeof PersonalLayerScope>['onBandNote']; children: React.ReactNode }> = ({ song, bandId, ...rest }) => {
+  const mine = useMemo(() => (song.songId ? { id: song.songId, band_id: bandId, title: song.title, lyrics: normalizeLyrics(song.lyrics) } : null), [song.songId, song.title, song.lyrics, bandId]);
+  return <MyNotesScope song={mine} {...rest} />;
+};

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
 const cachedMock = vi.fn();
@@ -186,6 +186,31 @@ describe('useStageRegia (stage manager mode)', () => {
   // Codex audit 12-17 (03 #1): the stage manager on standby (an admin leads) kept the Regia's
   // Play: song B's file went to the mixer while the band stayed on song A (the select was only a
   // peek on that phone). Playing moves the band, so it needs the lead: asked first, played once led.
+  it('the lead taken for a Play without the count-in: still without it', async () => {
+    const { result, select, rerender } = setup({ leads: false });
+    act(() => result.current.turnOn());
+    const startWith = vi.fn((_i: number) => true);
+    result.current.startWith.current = startWith;
+    await act(async () => void (await result.current.play(1, true)));
+    await act(async () => rerender({ leads: true }));
+    expect(startWith).not.toHaveBeenCalled();
+    await waitFor(() => expect(select).toHaveBeenCalledWith(1));
+  });
+
+  it('the lead taken: what waited starts as Live starts a song, and by its row, wherever it is now', async () => {
+    const { result, select, players, rerender } = setup({ leads: false });
+    act(() => result.current.turnOn());
+    const startWith = vi.fn((_i: number) => true);
+    result.current.startWith.current = startWith;
+    await act(async () => void (await result.current.play(1)));
+    expect(result.current.leadAsk).toBe(1);
+    await act(async () => rerender({ leads: true, songs: [SONGS[1], SONGS[0], ...SONGS.slice(2)] }));
+    expect(startWith).toHaveBeenCalledTimes(1);
+    expect(startWith).toHaveBeenCalledWith(0);
+    expect(select).not.toHaveBeenCalled();
+    expect(players[0]?.play ?? vi.fn()).not.toHaveBeenCalled();
+  });
+
   it('on standby, Play asks for the lead first, plays nothing, and plays once this phone leads', async () => {
     const { result, select, players, rerender } = setup({ leads: false });
     act(() => result.current.turnOn());
@@ -287,6 +312,19 @@ describe('useStageRegia (stage manager mode)', () => {
     expect(result.current.readiness.ready).toBe(2);
   });
 
+  it('nothing comes down from the link (a weak signal): the recording before it plays, asked for by the song itself', async () => {
+    playableMock.mockImplementation(async (ref: string, _song: string, noAnswer?: boolean) => (noAnswer ? { url: 'local:before', local: true } : { url: `https://x/${ref}`, local: false }));
+    const { result, players } = setup();
+    act(() => result.current.turnOn());
+    players[0].load = vi.fn(async (url: string) => (players[0].loaded.push(url), url === 'local:before'));
+    await act(async () => {
+      await result.current.play(1);
+    });
+    expect(players[0].loaded).toEqual(['https://x/sb://song-files/b/audio/2.mp3', 'local:before']);
+    expect(playableMock.mock.calls.map((c) => c.slice(1))).toEqual([['s2'], ['s2', true]]);
+    expect(result.current.error).toBeNull();
+  });
+
   it('Play on a song whose link gives no audio: it says which song, why and what to do', async () => {
     downloadMock.mockImplementation(async (ref: string) => (ref.endsWith('2.mp3') ? { ok: false, reason: 'link' } : { ok: true }));
     playableMock.mockImplementation(async (ref: string) => ({ url: `https://x/${ref}`, local: false }));
@@ -300,6 +338,108 @@ describe('useStageRegia (stage manager mode)', () => {
     expect(result.current.error).toEqual({ kind: 'load', title: 'Azzurro', reason: 'link' });
     // The card shows the song that failed, not the one before it.
     expect(result.current.loadedId).toBe('r2');
+  });
+
+  it('what went wrong is said until the band goes on', async () => {
+    const { result, rerender } = setup();
+    act(() => result.current.turnOn());
+    rerender({ currentId: 'r3' });
+    await act(async () => {
+      await result.current.play(2);
+    });
+    expect(result.current.error).toEqual({ kind: 'no-audio', title: 'Senza audio' });
+    rerender({ currentId: 'r3' });
+    expect(result.current.error).not.toBeNull();
+    rerender({ currentId: 'r1' });
+    expect(result.current.error).toBeNull();
+  });
+
+  it('…or until it is no longer so: its audio is here, or the signal is back', async () => {
+    const { result, rerender } = setup();
+    act(() => result.current.turnOn());
+    rerender({ currentId: 'r3' });
+    await act(async () => {
+      await result.current.play(2);
+    });
+    rerender({ currentId: 'r3', songs: [SONGS[0], SONGS[1], { ...SONGS[2], audio: 'sb://song-files/b/audio/3.mp3' }] });
+    expect(result.current.error).toBeNull();
+  });
+
+  describe('a recording the band replaced, and the new one doesn’t come', () => {
+    const OLD = { url: 'local:before', local: true, previous: true };
+    const link = (ref: string) => ({ url: `https://x/${ref}`, local: false });
+    const start = async (over: Parameters<typeof setup>[0] = {}) => {
+      const all = setup(over);
+      act(() => all.result.current.turnOn());
+      await waitFor(() => expect(all.result.current.checking).toBe(false));
+      return all;
+    };
+    beforeEach(() => void downloadMock.mockResolvedValue({ ok: false, reason: 'link' }));
+    afterEach(() => void vi.useRealTimers());
+
+    it('the server refuses it: the one before plays, and the card knows why', async () => {
+      playableMock.mockImplementation(async (ref: string, _song: string, noAnswer?: boolean) => (noAnswer ? OLD : link(ref)));
+      const { result, players } = await start();
+      players[0].load = vi.fn(async (url: string) => (url === OLD.url ? (players[0].set({ status: 'ready' }), true) : false));
+      await act(async () => void (await result.current.play(0)));
+      expect(result.current.error).toBeNull();
+      expect(result.current.previous).toBe('refused');
+      expect(result.current.status).toBe('playing');
+      // The next song has its own: nothing to say about it.
+      playableMock.mockImplementation(async (ref: string) => ({ url: `local:${ref}`, local: true }));
+      players[0].load = vi.fn(async () => (players[0].set({ status: 'ready' }), true));
+      await act(async () => void (await result.current.play(1)));
+      expect(result.current.previous).toBeNull();
+    });
+
+    it('it hangs: 4 seconds in all, then the one before; the late answer never takes over', async () => {
+      let answer!: (v: unknown) => void;
+      playableMock.mockImplementation((_ref: string, _song: string, noAnswer?: boolean) => (noAnswer ? Promise.resolve(OLD) : new Promise((r) => (answer = r))));
+      const { result, players } = await start();
+      vi.useFakeTimers();
+      let playing!: Promise<void>;
+      act(() => void (playing = result.current.play(0)));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3900)));
+      expect(players[0].loaded).toEqual([]);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(200)));
+      await act(async () => void (await playing));
+      expect(players[0].loaded).toEqual([OLD.url]);
+      expect(result.current.previous).toBe('slow');
+      await act(async () => {
+        answer(link('late'));
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(players[0].loaded).toEqual([OLD.url]);
+      expect(result.current).toMatchObject({ status: 'playing', previous: 'slow', error: null });
+    });
+
+    it('it hangs and there is none before it: after 10 seconds it says so, and Try again asks again', async () => {
+      playableMock.mockImplementation((_ref: string, _song: string, noAnswer?: boolean) => (noAnswer ? Promise.resolve(null) : Promise.resolve(link('hangs'))));
+      const { result, players } = await start();
+      const real = players[0].load;
+      players[0].load = vi.fn(() => (players[0].set({ status: 'loading' }), new Promise<boolean>(() => {})));
+      vi.useFakeTimers();
+      let playing!: Promise<void>;
+      act(() => void (playing = result.current.play(0)));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(9900)));
+      expect(result.current).toMatchObject({ error: null, status: 'loading' });
+      await act(async () => void (await vi.advanceTimersByTimeAsync(200)));
+      await act(async () => void (await playing));
+      expect(result.current.error).toEqual({ kind: 'load', title: 'Volare', reason: 'slow' });
+      expect(result.current.status).toBe('idle');
+      players[0].load = real;
+      await act(async () => void (await result.current.tryAgain()));
+      expect(result.current).toMatchObject({ error: null, status: 'playing', loadedId: 'r1' });
+    });
+
+    it('no internet: the one before plays, and it says that', async () => {
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      playableMock.mockResolvedValue(OLD);
+      const { result } = await start();
+      await act(async () => void (await result.current.play(0)));
+      expect(result.current.previous).toBe('offline');
+      online.mockRestore();
+    });
   });
 
   it('Play on a song still downloading (no copy yet, streaming refused): says to wait, not that the link is wrong', async () => {
@@ -337,6 +477,23 @@ describe('useStageRegia (stage manager mode)', () => {
     });
     expect(result.current.error).toEqual({ kind: 'no-audio', title: '50’s Medley' });
     expect(result.current.nextPlayable).toBe(1);
+  });
+
+  // Dec 26: with the song it played removed from the setlist, Play next went back to the first one.
+  it('the song playing is removed: Play next starts from its old place, and from the band’s song once it is gone', async () => {
+    const songs: RegiaSong[] = [1, 2, 3, 4].map((n) => ({ id: `r${n}`, songId: `s${n}`, title: `Song ${n}`, audio: `sb://song-files/b/audio/${n}.mp3` }));
+    const { result, rerender } = setup();
+    rerender({ songs, currentId: 'r2' });
+    act(() => result.current.turnOn());
+    await act(async () => {
+      await result.current.play(1);
+    });
+    expect(result.current.status).toBe('playing');
+    // Removed by someone: useStageLive keeps it in its place while the band is on it.
+    expect([result.current.nextPlayable, result.current.nextIndex]).toEqual([2, 2]);
+    // The band moves on by hand, so it is gone; its track goes on: next is the song they are on.
+    rerender({ songs: [songs[0], songs[2], songs[3]], currentId: 'r3' });
+    expect([result.current.nextPlayable, result.current.nextIndex]).toEqual([1, 1]);
   });
 
   it('another admin turning it on takes it over: the audio here stops', async () => {
@@ -398,6 +555,8 @@ describe('useStageRegia (stage manager mode)', () => {
     // The new row's id comes back from the save, then everyone jumps.
     expect(jumpTo).toHaveBeenCalledWith('r9', ['r1', 'r9', 'r2', 'r3'], expect.any(Array));
     expect(players[0].loaded).toEqual(['local:sb://song-files/b/audio/9.mp3']);
+    // Asked for by the song, not by its new row: its previous recording is known by song.
+    expect(playableMock).toHaveBeenLastCalledWith('sb://song-files/b/audio/9.mp3', 's9');
   });
 
   it('a song off the setlist: the save fails, nothing jumps or plays', async () => {
@@ -583,5 +742,18 @@ describe('useStageRegia (stage manager mode)', () => {
     expect(result.current.outputWarning).toBe('bluetooth');
     rerender({ open: false });
     expect(playbackMock).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe('a file taken off the device elsewhere', () => {
+  it('while the stage manager is on: it is no longer counted as here', async () => {
+    cachedMock.mockResolvedValue(new Set([SONGS[0].audio, SONGS[1].audio]));
+    const { result } = setup();
+    act(() => result.current.turnOn());
+    await waitFor(() => expect(result.current.cached.size).toBe(2));
+    cachedMock.mockResolvedValue(new Set([SONGS[1].audio]));
+    act(() => void window.dispatchEvent(new Event('bw:saved-audio')));
+    await waitFor(() => expect([...result.current.cached]).toEqual([SONGS[1].audio]));
+    expect(result.current.audio[SONGS[0].audio!]).toBeUndefined();
   });
 });

@@ -258,6 +258,21 @@ describe('the counts', () => {
     expect(computeOwnerStats(input, NOW).live_week).toEqual({ total: 2, rehearsals: 1, gigs: 1, since: '2026-11-23' });
   });
 
+  it('Live this week: a gig that repeats counts on its nights, not on its first one', () => {
+    const input = empty();
+    input.bands = [{ id: 'b', name: 'Real Band', created_at: '2026-01-01T00:00:00Z' }];
+    const weekly = (id: string, event_date: string, rule: object = {}, more: object = {}) =>
+      ({ id, band_id: 'b', event_date, event_type: 'gig', status: 'confirmed', is_recurring: true, recurrence_rule: { frequency: 'weekly', interval: 1, ...rule }, ...more });
+    input.weekGigs = [
+      weekly('thursdays', '2026-10-01'),
+      weekly('called-off', '2026-10-01', { skip_dates: ['2026-11-26'] }),
+      weekly('ended', '2026-10-01', { until: '2026-11-19' }),
+      weekly('cancelled', '2026-10-01', {}, { status: 'cancelled' }),
+    ];
+    input.livePackEventIds = input.weekGigs.map((g) => g.id);
+    expect(computeOwnerStats(input, NOW).live_week).toEqual({ total: 1, rehearsals: 0, gigs: 1, since: '2026-11-23' });
+  });
+
   it('beta seats and waitlist pass through; unknown sources stay null and are named', () => {
     const input = empty();
     input.capacity = { cap: 300, taken: 138, state: 'open' };
@@ -1150,7 +1165,7 @@ describe('the owner\'s extra numbers (12-08): platforms, bands, clients, gig pag
   describe('plans', () => {
     it('paying, trial and granted bands; Pro and Bandleader among the paying; test bands left out', () => {
       const input = empty();
-      input.bands = bands();
+      input.bands = [...bands(), ...['x1', 'x2', 'x3'].map((id) => ({ id, name: `Band ${id}`, created_at: '2026-10-01T15:00:00Z' }))];
       input.bandPlans = [
         { band_id: 'real1', plan: 'pro', source: 'apple', status: 'active' },
         { band_id: 'real2', plan: 'bandleader', source: 'paddle', status: 'past_due' },
@@ -1307,6 +1322,41 @@ describe('which bands are alive (12-08, widget A)', () => {
     const s = computeOwnerStats(input, NOW);
     expect(s.band_sizes?.find((b) => b.name === 'Quiet Trio')?.state).toBe('active');
     expect(s.multi_member_bands.active_7d).toBe(2);
+  });
+
+  it('what happens in a place that is not a band (My songs, 325) is nobody’s band being active', () => {
+    const input = base();
+    const before = computeOwnerStats(input, NOW);
+    // Setlists of My songs are read with the bands' own; its id is not among the bands.
+    input.activity.push({ band_id: 'my-songs-of-a', at: '2026-11-28T15:00:00Z' });
+    input.eventBandIds = ['busy', 'my-songs-of-a'];
+    const s = computeOwnerStats(input, NOW);
+    expect(s.active_bands_7d).toBe(1);
+    expect(s.active_bands_7d).toBe(before.active_bands_7d);
+    expect(s.totals.bands_active_7d).toBe(1);
+    expect(s.founding.candidates).toBe(1);
+  });
+
+  it('bands not read: whatever counts them is unknown, never a zero, and the source is named', () => {
+    const input = base();
+    input.bands = [];
+    input.errors = ['bands'];
+    input.bandPlans = [{ band_id: 'busy', plan: 'pro', source: 'paddle', status: 'active' }];
+    input.billing = [{ band_id: 'busy', payer_user_id: 'a', plan: 'pro', status: 'active', provider: 'paddle', sku: 'pro_month', founding: false, sandbox: false }];
+    const s = computeOwnerStats(input, NOW);
+    expect(s.errors).toEqual(['bands']);
+    expect(s.active_bands_7d).toBeNull();
+    expect(s.bands).toMatchObject({ today: null, yesterday: null, yesterday_by_now: null, d7: null, d30: null, series14: [] });
+    expect(s.activation_48h.activated).toBeNull();
+    expect(s.live_week).toMatchObject({ total: null, rehearsals: null, gigs: null });
+    expect(s.invites_pending).toBeNull();
+    expect(s.founding).toEqual({ candidates: null, granted: null });
+    expect(s.client_events).toMatchObject({ events: null, bands: null, over_free: null });
+    expect(s.public_gigs).toEqual({ pages: null, public: null, new_7d: null, views_24h: null });
+    expect(s.plans).toEqual({ paying: null, past_due: null, trialing: null, granted: null, pro: null, bandleader: null, mrr_usd: null });
+    expect(s.users.paying).toBeNull();
+    expect(s.excluded.bands).toBeNull();
+    expect(s.signups.d30).toBe(0); // people are counted on their own
   });
 
   it('when an activity source could not be read, no state and no active count (never a wrong "quiet")', () => {

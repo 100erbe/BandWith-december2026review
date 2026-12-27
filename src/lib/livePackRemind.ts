@@ -3,8 +3,9 @@
  *
  * The server's bw_live_pack_remind (migrations 170 + 198) answers false, with
  * no reason, when the gig is not between its today and 7 days from it
- * (bw_live_pack_window_events: `event_date BETWEEN current_date AND
- * current_date + 7`, the database's day, UTC) and for a second reminder to the
+ * (bw_live_pack_window_events: up to 7 days after the later of the band's day
+ * and the database's, UTC; since 339 the next night of a rehearsal that
+ * repeats, which is the date its page is opened on) and for a second reminder to the
  * same member for the same gig within 6 hours. The app works out the same
  * rule so it never offers a button that can only fail.
  *
@@ -36,12 +37,13 @@ export type RemindState =
   /** The gig's day has passed (for the server): nothing to remind. */
   | { kind: 'closed' };
 
-export function remindState({ eventDate, now = new Date(), last }: { eventDate?: string | null; now?: Date; last?: string | null }): RemindState {
+export function remindState({ eventDate, now = new Date(), last, after }: { eventDate?: string | null; now?: Date; last?: string | null; /** A night of the same series that comes before this one. */ after?: string | null }): RemindState {
   const date = /^\d{4}-\d{2}-\d{2}/.exec(eventDate || '')?.[0];
   if (date && !Number.isNaN(dayMs(date))) {
     // The server's today: the database's current_date (UTC).
     const today = isoDay(now.getTime());
-    const from = remindOpensOn(date);
+    const next = after && !Number.isNaN(dayMs(after)) ? isoDay(dayMs(after) + DAY_MS) : '';
+    const from = next > remindOpensOn(date) ? next : remindOpensOn(date);
     if (today < from) return { kind: 'early', from };
     if (today > date) return { kind: 'closed' };
   }

@@ -62,10 +62,12 @@ const songs: StageSong[] = [
     songId: 's3',
     title: 'Valerie',
     key: 'Eb',
+    ownKey: 'E',
     bpm: 112,
     lyrics: 'Rain on the rooftop, late',
     startCue: { who: { instrument: 'Drums' }, how: 'drum_fill', bars: 1 },
-    setlistStartCue: { first: 'Eb' },
+    // As the song is written, like its chords: said in the key of this setlist.
+    setlistStartCue: { first: 'E' },
   },
 ];
 
@@ -129,6 +131,9 @@ describe('Stage mode, live v2: setlist awareness (plan L5)', () => {
     expect(card.textContent).not.toContain('Valerie');
     expect(card).toHaveAttribute('aria-label', 'Up next: Valerie');
     expect(card.textContent).toContain('112 BPM');
+    // This setlist plays it a semitone down.
+    expect(card.querySelector('[data-moved="-1"]')!.textContent).toContain('E♭ \u22121');
+    expect(card.textContent).toContain('Key E♭');
     expect(card.textContent).toContain('You start: drum fill · on E♭ · 1 bar');
     expect(card.querySelector('[data-cue-mine]')).not.toBeNull();
     cleanup();
@@ -157,6 +162,46 @@ describe('Stage mode, live v2: setlist awareness (plan L5)', () => {
     // Not the last song: no end card when it is over.
     stage(live(playing(30_000), true));
     expect(document.querySelector('[data-v2-set-end]')).toBeNull();
+  });
+
+  it('who leads, at the end of the setlist: nothing to stop, one action; while its track still sounds, Stop first and a plain Exit Live', () => {
+    const skipped = new Set(['r2', 'r3']);
+    const show = (regia?: any) =>
+      render(<StageMode title="Friday at the Bowery" dateLabel="Fri 27 Nov" steps={[]} songs={songs} live={{ ...live(playing(30_000), true, skipped), isLeader: true }} regia={regia} crew={crew} currentUserId="u-me" onClose={vi.fn()} />);
+    const exit = () => within(document.querySelector('[data-v2-set-end]') as HTMLElement).getByRole('button', { name: 'Exit Live' });
+    show();
+    openSong();
+    expect(document.querySelector('[data-v2-transport] [data-state]')).toHaveAttribute('data-state', 'leading');
+    expect(screen.getByRole('button', { name: 'Stop · Hold to stop' })).toBeDisabled();
+    expect(exit().style.backgroundColor).not.toBe('');
+    cleanup();
+    show({ on: false, status: 'idle', nowPlaying: { receivedAt: Date.now(), state: { seq: 1, from: 'desk', on: true, name: 'Dana', songId: 'r1', title: 'Canal Street', playing: true, positionMs: 30_000, durationMs: 60_000 } } });
+    openSong();
+    expect(document.querySelector('[data-v2-transport] [data-state]')).toHaveAttribute('data-state', 'going');
+    expect(screen.getByRole('button', { name: 'Stop · Hold to stop' })).toBeEnabled();
+    expect(exit().style.backgroundColor).toBe('');
+  });
+
+  it('the setlist: title, artist and key under it, the length at the right, “Up next” in words, the app’s own tabs', () => {
+    const long = [{ ...songs[0], artist: 'June Calloway and the Harbor Lights', key: 'G', duration: '4:30' }, ...songs.slice(1)];
+    render(<StageMode title="Friday at the Bowery" dateLabel="Fri 27 Nov" steps={[]} songs={long} live={live(null, true)} crew={crew} currentUserId="u-me" onClose={vi.fn()} />);
+    if (!screen.queryByRole('tab', { name: 'Setlist' })) fireEvent.click(screen.getByRole('button', { name: /Open the setlist$/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Setlist' }));
+    const length = document.querySelector('[data-row-length]')!;
+    expect(length).toHaveTextContent('4:30');
+    const line = document.querySelector('[data-artist-key]')!;
+    // One place in every row, as in the stage manager's list: on the title's first line, at the right.
+    expect(length.parentElement).toHaveTextContent(songs[0].title);
+    expect(length.parentElement).toHaveClass('items-baseline', 'justify-between');
+    expect(length.parentElement).not.toContainElement(line as HTMLElement);
+    expect(length.closest('li')!.querySelectorAll('[data-row-length]')).toHaveLength(1);
+    expect(screen.getAllByText('Up next')).toHaveLength(1);
+    expect(screen.getByText('Up next').closest('li')).toHaveTextContent(songs[1].title);
+    expect(document.querySelector('[data-bw-stage] li [class*="line-clamp"]')).toBeNull();
+    expect(line).not.toHaveTextContent('4:30');
+    expect(line.querySelector('.inline-block')).toHaveTextContent('Lights · G');
+    expect(screen.getByRole('tab', { name: 'Setlist' })).toHaveClass('bg-surface-inverse');
+    expect(screen.getByRole('tablist', { name: 'Setlist' }).closest('.dark')).not.toBeNull();
   });
 
   it('off (live_v2 false): no line, no card', () => {

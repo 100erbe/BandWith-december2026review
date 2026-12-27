@@ -76,7 +76,7 @@ export function inviteErrorMessage(code: InviteErrorCode, email?: string): strin
       return t('Someone else already asked to join with this invite. Ask your band admin for your own.');
     case 'join_request_not_found':
       // Run-4 #7: its invitation was cancelled (deleted with its requests).
-      return t('This request ended: its invite was used or cancelled.');
+      return t('This request ended: its invite was used or canceled.');
     case 'not_band_admin':
       return t('Only the band’s admins can answer this request.');
     case 'not_authenticated':
@@ -101,6 +101,8 @@ function toInviteError(error: { message?: string } | null | undefined): InviteEr
   ];
   const knownCode = known.find((c) => msg.includes(c));
   if (knownCode) return new InviteError(knownCode);
+  // The session ended meanwhile: since 342 the server refuses a visitor before the function answers.
+  if (/permission denied for function/i.test(msg)) return new InviteError('not_authenticated');
   // Someone in the band is deleting their account (180): wait a few minutes.
   const deleting = deletionRefusalMessage(error);
   if (deleting) return new InviteError('server', deleting);

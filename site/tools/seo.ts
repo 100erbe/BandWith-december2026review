@@ -17,15 +17,18 @@ import { PAGES, SITE_ROOT, englishPage } from './pages';
 import { LANGS, NATIVE, SITE_ORIGIN, pathIn, type Lang } from '../src/i18n/langs';
 import { CHANNELS } from '../src/content/features';
 import { DEFINITION } from '../src/content/answers';
+import { APP_STORE_URL } from '../../src/lib/storeBanner';
 import { operatingSystems } from '../src/content/store';
-import { PLAY_URL, APP_URL, ACADEMY_HOME, shot } from '../src/content/site';
-import { CHAPTERS, FILM_END, FILM_YT } from '../src/content/homeData';
+import { PLAY_URL, APP_URL, ACADEMY_HOME } from '../src/content/site';
+import { V2, STORE_NAME, V2_FEATURES, dayIn, featuresEverywhere, inBothStores, v2News, whereV2 } from '../src/content/release';
 import { FIGURES } from '../src/content/pricing';
 import { APPS } from '../src/content/guides/compareData';
 
 /** Indexed pages (English source files); each one also exists under /it/ and /es/. */
 export const INDEXED: string[] = Object.values(PAGES);
 export const NOT_FOUND = '404.html';
+/** "What's new in BandWith 2.0": the release's own page. */
+export const WHATS_NEW = 'whats-new/index.html';
 /** The public page of a gig shared from the app, served for every /g/<code>: one file, never indexed, no language copies. */
 export const GIG_PAGE = 'g/index.html';
 /** The site's sitemap, one file at two addresses. Search Console kept saying "Couldn't fetch" for the
@@ -45,7 +48,7 @@ export const SAME_AS: string[] = [
   'https://www.tiktok.com/@getbandwith',
 ];
 /** The app's own store pages: the same app, somewhere else. */
-export const APP_SAME_AS: string[] = [PLAY_URL];
+export const APP_SAME_AS: string[] = [APP_STORE_URL, PLAY_URL];
 
 /** The day Pro and Bandleader start (the pricing page says it in words). */
 export const PLANS_START = '2027-01-01';
@@ -54,7 +57,10 @@ export const GUIDES_PUBLISHED = '2026-12-23';
 /** The ones that came after the first five. */
 /** The day the pages of this round go online: change it here. */
 export const ROUND_PUBLISHED = '2026-12-24';
+/** The day 2.0 and its site go online: one place for the whole site (content/release.ts). */
+export const V2_PUBLISHED = V2.day;
 export const PUBLISHED: Record<string, string> = {
+  [WHATS_NEW]: V2_PUBLISHED, 'free-tools/index.html': V2_PUBLISHED, 'guides/index.html': V2_PUBLISHED, 'sheet-music-app/index.html': V2_PUBLISHED, 'guides/transpose-a-song/index.html': V2_PUBLISHED,
   'stage-plot-maker/index.html': '2026-12-24',
   ...Object.fromEntries(['setlist-maker', 'templates', 'templates/tech-rider', 'templates/band-contract', 'templates/band-invoice', 'guides/how-to-start-a-band', 'compare/onsong', 'bring-your-band'].map((p) => [`${p}/index.html`, ROUND_PUBLISHED])),
 };
@@ -62,6 +68,7 @@ export const PUBLISHED: Record<string, string> = {
 export const TOOLS: Record<string, { name: string; category: string }> = {
   'stage-plot-maker/index.html': { name: 'Stage plot maker', category: 'MusicApplication' }, 'setlist-maker/index.html': { name: 'Setlist maker', category: 'MusicApplication' },
   'templates/tech-rider/index.html': { name: 'Tech rider template', category: 'MusicApplication' },
+  'guides/transpose-a-song/index.html': { name: 'Chord transposer', category: 'MusicApplication' },
   'templates/band-contract/index.html': { name: 'Band contract template', category: 'BusinessApplication' }, 'templates/band-invoice/index.html': { name: 'Band invoice template', category: 'BusinessApplication' },
 };
 
@@ -69,10 +76,6 @@ export const TOOLS: Record<string, { name: string; category: string }> = {
 const SERVICES: Record<string, string> = { 'bring-your-band/index.html': 'We type your song list' };
 
 /** The pages whose Q&A carries FAQPage markup (every question marked up on one URL only). */
-/** The film on Home (videos/film/one-gig.mp4, 3:04; the same v7 cut went up on YouTube on 12-14). */
-const FILM_DATE = '2026-12-14T22:00:00-05:00';
-const FILM_DURATION = 'PT3M4S';
-
 export const FAQ_SCHEMA: string[] = ['faq/index.html', 'get/index.html'];
 
 /** The offer's availability: BandWith is official and open to everyone (12-11), no cap. */
@@ -89,6 +92,9 @@ const pathOf = (rel: string) => '/' + rel.replace(/index\.html$/, '');
 const urlOf = (rel: string, lang: Lang) => SITE_ORIGIN + pathIn(pathOf(rel), lang);
 const ORG = `${SITE_ORIGIN}/#organization`;
 const WEBSITE = `${SITE_ORIGIN}/#website`;
+export const PAGE_LD_APP = `${SITE_ORIGIN}/#app`;
+/** The web app's node in the graph. */
+export const WEB_APP = `${SITE_ORIGIN}/#web-app`;
 const APP = `${SITE_ORIGIN}/#app`;
 /** The languages of the app and the Academy (the site: en, it, es). */
 const APP_LANGS = ['en', 'it', 'es', 'fr', 'de', 'pt'];
@@ -161,7 +167,7 @@ export function applySeo(doc: Document, enRel: string, lang: Lang, tr: (s: strin
   };
   const free = { '@type': 'Offer', ...(enRel === 'pricing/index.html' ? { name: 'Free' } : {}), price: '0', priceCurrency: 'USD', availability: OFFER_AVAILABILITY, url: SITE_ORIGIN + pathIn('/get/', lang) };
   const app = {
-    '@type': 'SoftwareApplication', '@id': APP, name: 'BandWith', url: home,
+    '@type': ['SoftwareApplication', 'MobileApplication'], '@id': APP, name: 'BandWith', alternateName: tr(STORE_NAME), url: home,
     description: tr(DEFINITION),
     applicationCategory: 'BusinessApplication',
     // The Apple systems only while the App Store has the app: the same switch the page reads (content/store.ts).
@@ -170,11 +176,23 @@ export function applySeo(doc: Document, enRel: string, lang: Lang, tr: (s: strin
     inLanguage: APP_LANGS,
     isAccessibleForFree: true,
     offers: enRel === 'pricing/index.html' ? [free, ...paidOffers(url)] : free,
-    downloadUrl: [PLAY_URL, APP_URL],
-    featureList: CHANNELS.map((c) => tr(c.name)),
+    // The mobile app is 2.0 once both stores give 2.0; the web app (below) from the day of the release.
+    ...(inBothStores() ? { softwareVersion: V2.version, datePublished: V2.day } : {}), releaseNotes: urlOf(WHATS_NEW, lang),
+    installUrl: [APP_STORE_URL, PLAY_URL],
+    downloadUrl: [APP_STORE_URL, PLAY_URL, APP_URL],
+    featureList: featuresEverywhere().map(tr),
     sameAs: APP_SAME_AS,
-    screenshot: ['gig-workspace-admin', 'calendar-month', 'live-v2-screen'].map((id) => `${SITE_ORIGIN}${shot(id)}`),
+    // The pictures the home shows (public/shots/app: English and Italian).
+    screenshot: ['home', 'gig', 'live'].map((name) => `${SITE_ORIGIN}/shots/app/${name}.${lang === 'it' ? 'it' : 'en'}.webp`),
     publisher: { '@id': ORG },
+  };
+
+  // The same app in a browser: 2.0 from the day the site says so.
+  const web = {
+    '@type': 'WebApplication', '@id': WEB_APP, name: 'BandWith', url: APP_URL, isPartOf: { '@id': APP },
+    applicationCategory: 'BusinessApplication', operatingSystem: 'Any', browserRequirements: 'Requires JavaScript',
+    softwareVersion: V2.version, datePublished: V2.day, releaseNotes: urlOf(WHATS_NEW, lang), inLanguage: APP_LANGS,
+    isAccessibleForFree: true, offers: free, featureList: V2_FEATURES.map(tr), publisher: { '@id': ORG },
   };
 
   // FAQPage once per question on the whole site: /faq/ (it shows every question of content/answers.ts)
@@ -187,11 +205,11 @@ export function applySeo(doc: Document, enRel: string, lang: Lang, tr: (s: strin
   }).filter((x) => x.q && x.a);
 
   const page: Record<string, unknown> = {
-    '@type': shown.length ? ['WebPage', 'FAQPage'] : 'WebPage', '@id': `${url}#webpage`, url, name: title,
+    '@type': shown.length ? ['WebPage', 'FAQPage'] : HUBS.includes(enRel) ? 'CollectionPage' : 'WebPage', '@id': `${url}#webpage`, url, name: title,
     description, inLanguage: lang, isPartOf: { '@id': WEBSITE }, about: { '@id': APP },
     primaryImageOfPage: { '@type': 'ImageObject', url: image, width: 1200, height: 630 },
   };
-  const nodes: Record<string, unknown>[] = [org, website, app, page];
+  const nodes: Record<string, unknown>[] = [org, website, app, web, page];
 
   const crumb = crumbName(enRel, title, tr);
   if (crumb) {
@@ -206,11 +224,13 @@ export function applySeo(doc: Document, enRel: string, lang: Lang, tr: (s: strin
   }
   // The pages that answer a search: who wrote them and when.
   if (GUIDE_FILES[enRel] && !SERVICES[enRel]) {
+    // Never changed before it was published: a page is written some days before it goes online.
+    const published = PUBLISHED[enRel] ?? GUIDES_PUBLISHED;
     if (shown.length) throw new Error(`${enRel}: one main entity per page, the article or the questions`);
     page.mainEntity = { '@id': `${url}#article` };
     nodes.push({
       '@type': 'Article', '@id': `${url}#article`, headline: norm(doc.querySelector('h1')?.textContent),
-      description, inLanguage: lang, image, datePublished: PUBLISHED[enRel] ?? GUIDES_PUBLISHED, dateModified: gitLastmod(enRel, lang),
+      description, inLanguage: lang, image, datePublished: published, dateModified: pageDate(enRel),
       author: { '@id': ORG }, publisher: { '@id': ORG }, mainEntityOfPage: { '@id': `${url}#webpage` },
       ...(enRel === 'compare/index.html' ? { mainEntity: { '@id': `${url}#apps` } } : {}),
       ...(TOOLS[enRel] ? { mainEntity: { '@id': `${url}#tool` } } : {}),
@@ -231,29 +251,21 @@ export function applySeo(doc: Document, enRel: string, lang: Lang, tr: (s: strin
       operatingSystem: 'Any', browserRequirements: 'Requires JavaScript', isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, publisher: { '@id': ORG },
     });
   }
+  // The lists behind "Free tools" and "Guides": the pages they lead to, in their order.
+  if (HUBS.includes(enRel)) {
+    const items = [...doc.querySelectorAll('[data-hub] a')];
+    page.mainEntity = { '@id': `${url}#list` };
+    nodes.push({
+      '@type': 'ItemList', '@id': `${url}#list`, numberOfItems: items.length,
+      itemListElement: items.map((a, i) => ({ '@type': 'ListItem', position: i + 1, name: norm(a.querySelector('b')?.textContent), url: SITE_ORIGIN + a.getAttribute('href') })),
+    });
+  }
   // The comparison: the apps in the order of its table. Names and official sites only, no scores.
   if (enRel === 'compare/index.html') {
     const list = APPS;
     nodes.push({
       '@type': 'ItemList', '@id': `${url}#apps`, itemListOrder: 'https://schema.org/ItemListOrderAscending', numberOfItems: list.length,
       itemListElement: list.map((a, i) => ({ '@type': 'ListItem', position: i + 1, name: a.name, url: a.url ?? `${SITE_ORIGIN}/` })),
-    });
-  }
-  // The film on Home: the site's own file (the same cut as on YouTube), with its six chapters.
-  const vid = doc.querySelector('#film video');
-  if (vid) {
-    page.video = { '@id': `${url}#film` };
-    nodes.push({
-      '@type': 'VideoObject', '@id': `${url}#film`, name: norm(doc.querySelector('#film h2')?.textContent),
-      description: vid.getAttribute('aria-label'), inLanguage: 'en',
-      thumbnailUrl: [`${SITE_ORIGIN}/videos/film/one-gig-1600.jpg`, `${SITE_ORIGIN}/videos/film/one-gig-800.jpg`],
-      uploadDate: FILM_DATE, duration: FILM_DURATION,
-      contentUrl: `${SITE_ORIGIN}/videos/film/one-gig.mp4`, embedUrl: `https://www.youtube.com/embed/${FILM_YT}`,
-      publisher: { '@id': ORG },
-      hasPart: CHAPTERS.map(([t, name], i) => ({
-        '@type': 'Clip', name: tr(name), startOffset: t, endOffset: CHAPTERS[i + 1]?.[0] ?? FILM_END,
-        url: `${url}?t=${t}#film`,
-      })),
     });
   }
   if (shown.length) {
@@ -282,13 +294,15 @@ function paidOffers(url: string) {
  * Short names of the pages that are not channels (breadcrumbs, llms.txt): their
  * <title> is written for search results, too long for a breadcrumb.
  */
-const PAGE_NAMES: Record<string, string> = { 'app/index.html': 'The app', 'community/index.html': 'Community', 'agencies/index.html': 'Agencies', 'get/index.html': 'Get the app', 'faq/index.html': 'Questions & answers', 'pricing/index.html': 'Pricing',
+const PAGE_NAMES: Record<string, string> = { ...Object.fromEntries(Object.entries(TOOLS).map(([page, t]) => [page, t.name])),
+  'app/index.html': 'Features', 'community/index.html': 'Community', 'agencies/index.html': 'Agencies', 'get/index.html': 'Get the app', 'faq/index.html': 'Questions & answers', 'pricing/index.html': 'Pricing',
   // The pages that answer a search (content/guides/).
   'band-management-app/index.html': 'Band management app', 'compare/index.html': 'Compare apps', 'compare/bandhelper/index.html': 'BandWith vs BandHelper',
   'guides/split-band-pay/index.html': 'How to split band pay', 'guides/how-many-songs-in-a-setlist/index.html': 'How many songs in a setlist',
-  'templates/index.html': 'Free templates',
-  'guides/how-to-start-a-band/index.html': 'How to start a band', 'compare/onsong/index.html': 'An alternative to OnSong', 'bring-your-band/index.html': 'Bring your band',
-  ...Object.fromEntries(Object.entries(TOOLS).map(([page, t]) => [page, t.name])) };
+  'templates/index.html': 'Free templates', 'free-tools/index.html': 'Free tools', 'guides/index.html': 'Guides',
+  'guides/how-to-start-a-band/index.html': 'How to start a band', 'sheet-music-app/index.html': 'Sheet music app', 'guides/transpose-a-song/index.html': 'How to transpose a song',
+  'compare/onsong/index.html': 'An alternative to OnSong', 'bring-your-band/index.html': 'Bring your band', 'whats-new/index.html': 'What’s new in 2.0',
+ };
 
 /** The second breadcrumb step: the channel's name, or the page's short name (Get, FAQ). Home has none. */
 function crumbName(enRel: string, title: string, tr: (s: string) => string): string | null {
@@ -318,30 +332,46 @@ const GUIDE_FILES: Record<string, string[]> = {
   'templates/index.html': ['templates'], 'templates/tech-rider/index.html': ['techRider', 'templateParts'], 'templates/band-contract/index.html': ['bandContract', 'templateParts'], 'templates/band-invoice/index.html': ['bandInvoice', 'templateParts'],
   'guides/how-to-start-a-band/index.html': ['startABand', 'startABandList'], 'compare/onsong/index.html': ['compareOnsong'],
   'bring-your-band/index.html': ['bringYourBand', 'templateParts'],
+  'whats-new/index.html': ['whatsNew'], 'sheet-music-app/index.html': ['sheetMusicApp'], 'guides/transpose-a-song/index.html': ['transposeASong'],
 };
 
-/** The last commit that touched a page's sources (YYYY-MM-DD), or today outside git. */
-export function gitLastmod(rel: string, lang: Lang): string {
+/** The two lists behind "Free tools" and "Guides" in the menu (content/guides/hubs.ts): a CollectionPage, not an article. */
+export const HUBS: string[] = ['free-tools/index.html', 'guides/index.html'];
+
+/** Where the words of every other page live (content/). */
+const PAGE_FILES: Record<string, string[]> = {
+  'index.html': ['home', 'homeData', 'homeAcademy', 'answers'], 'app/index.html': ['featurePage', 'features'], 'faq/index.html': ['answers'],
+  'pricing/index.html': ['pricing', 'pricingRender'], 'community/index.html': ['community'], 'agencies/index.html': ['agencies'],
+};
+
+/** What a page says and shows, as files of site/: its own page and its words. Not the header and the footer: a new menu is not a new page. */
+export function pageSources(rel: string): string[] {
   const slug = /^features\/([a-z-]+)\//.exec(rel)?.[1];
-  const files = [
-    rel, 'partials', 'src/content/answers.ts', 'src/content/features.ts',
-    ...(slug ? [`src/content/pages/${slug}.ts`] : []),
-    ...(GUIDE_FILES[rel] ?? []).map((f) => `src/content/guides/${f}.ts`),
-    ...(lang === 'en' ? [] : [`src/i18n/dict/${GUIDE_FILES[rel] ? 'guides.' : ''}${lang}.json`]),
-  ];
-  try {
-    const out = execFileSync('git', ['log', '-1', '--format=%cs', '--', ...files], { cwd: SITE_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(out)) return out;
-  } catch { /* not a git checkout */ }
-  return new Date().toISOString().slice(0, 10);
+  const files = slug ? [`pages/${slug}`, 'answers'] : HUBS.includes(rel) ? ['guides/hubs'] : GUIDE_FILES[rel]?.map((f) => `guides/${f}`) ?? PAGE_FILES[rel] ?? [];
+  return [rel, ...files.map((f) => `src/content/${f}.ts`)];
 }
 
-export function sitemapXml(lastmod: (rel: string, lang: Lang) => string = gitLastmod): string {
-  const urls = INDEXED.flatMap((rel) => LANGS.map((lang) => {
+/**
+ * The day a page last changed for whoever reads it (YYYY-MM-DD), the same in every language: the last commit that touched its
+ * sources, or today outside git. What was written after the site last went online comes out with 2.0, so it carries that day.
+ */
+export function pageDate(rel: string): string {
+  let day = new Date().toISOString().slice(0, 10);
+  try {
+    const out = execFileSync('git', ['log', '-1', '--format=%cs', '--', ...pageSources(rel)], { cwd: SITE_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(out)) day = out;
+  } catch { /* not a git checkout */ }
+  if (day > ROUND_PUBLISHED && day < V2_PUBLISHED) day = V2_PUBLISHED;
+  const published = PUBLISHED[rel] ?? (GUIDE_FILES[rel] ? GUIDES_PUBLISHED : '');
+  return day > published ? day : published;
+}
+
+export function sitemapXml(lastmod: (rel: string) => string = pageDate): string {
+  const urls = INDEXED.flatMap((rel) => { const day = lastmod(rel); return LANGS.map((lang) => {
     const alts = [...LANGS.map((l) => [l, urlOf(rel, l)]), ['x-default', urlOf(rel, 'en')]]
       .map(([l, href]) => `    <xhtml:link rel="alternate" hreflang="${l}" href="${href}"/>`).join('\n');
-    return `  <url>\n    <loc>${urlOf(rel, lang)}</loc>\n    <lastmod>${lastmod(rel, lang)}</lastmod>\n${alts}\n  </url>`;
-  }));
+    return `  <url>\n    <loc>${urlOf(rel, lang)}</loc>\n    <lastmod>${day}</lastmod>\n${alts}\n  </url>`;
+  }); });
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' +
@@ -362,21 +392,45 @@ function pageName(rel: string, title: string) {
   return ch ? ch.name : PAGE_NAMES[rel] ?? title.replace(/\s*·\s*BandWith$/, '');
 }
 
+/** Where to get the app, near the top of llms.txt and llms-full.txt: the two stores and the web app (as APP_SAME_AS in the JSON-LD). */
+const GET_THE_APP = `Get BandWith: [App Store](${APP_STORE_URL}) for iPhone and iPad, [Google Play](${PLAY_URL}) for Android phones and tablets, or the web app at ${APP_URL} in any browser. One account for all three.`;
+
+/** What a reader of llms.txt asks next: the version and its day, what changed, what it costs, which languages. */
+const theFacts = () => [
+  '## Facts',
+  '',
+  `- Name in the stores: ${STORE_NAME}`,
+  `- Version: ${V2.version}, on the web since ${dayIn(V2.day, 'en')}. ${whereV2()}`,
+  '- Runs on: iPhone, iPad, Android phones and tablets, any web browser',
+  `- Price: the Free plan costs $0, has every tool and doesn’t expire. From ${dayIn(PLANS_START, 'en')} its limits are 1 new client event a month, 1 admin and 1 GB of storage per band; Pro and Bandleader are optional. One admin pays for the band: members and subs never pay. Amounts: ${SITE_ORIGIN}/pricing/`,
+  '- Languages of the app and of the guide: English, Italian, Spanish, French, German, Portuguese. This site: English, Italian, Spanish',
+  '',
+  `## What’s new in BandWith 2.0`,
+  '',
+  ...v2News().map((x) => `- ${x}`),
+  `- The whole list: ${SITE_ORIGIN}/whats-new/`,
+];
+
 /** llms.txt (llmstxt.org): what BandWith is and where each topic lives, in Markdown. */
+/** Previews of what is not in the app yet: last, under their own heading. */
+export const NOT_BUILT: string[] = ['community/index.html', 'agencies/index.html'];
 export function llmsTxt(): string {
   const line = (rel: string) => {
     const { title, description } = headOf(rel);
     return `- [${pageName(rel, title)}](${SITE_ORIGIN}${pathOf(rel)}): ${description}`;
   };
   const features = INDEXED.filter((r) => r.startsWith('features/'));
-  const other = INDEXED.filter((r) => !r.startsWith('features/'));
+  const other = INDEXED.filter((r) => !r.startsWith('features/') && !NOT_BUILT.includes(r));
   return [
     '# BandWith',
     '',
     `> ${DEFINITION}`,
     '',
+    GET_THE_APP,
+    '',
+    ...theFacts(),
+    '',
     'BandWith is free to start: the Free plan stays free, and Pro and Bandleader are paid plans for bands that work with clients (' + SITE_ORIGIN + '/pricing/). Roles decide what each person sees: admins run the deal (client, quote, contract, every fee), members see their gigs and their own fee, subs see only the requests sent to them. The server enforces it.',
-    `The app is at ${APP_URL}.`,
     '',
     '## Pages',
     '',
@@ -399,6 +453,10 @@ export function llmsTxt(): string {
     '',
     `- [Full text](${SITE_ORIGIN}/llms-full.txt): every page of this site as plain text, with all the questions and answers.`,
     `- [Sitemap](${SITE_ORIGIN}/sitemap.xml)`,
+    '',
+    "## What's next (not in the app yet)",
+    '',
+    ...NOT_BUILT.map(line),
     '',
   ].join('\n');
 }
@@ -472,9 +530,14 @@ export function llmsFullTxt(pages: { rel: string; html: string }[]): string {
     '',
     `> ${DEFINITION}`,
     '',
+    GET_THE_APP,
+    '',
+    ...theFacts(),
+    '',
     `Every page of ${SITE_ORIGIN}, in English, as plain text. The same pages exist in Italian (${SITE_ORIGIN}/it/) and Spanish (${SITE_ORIGIN}/es/).`,
   ];
-  for (const { rel, html } of pages) {
+  const last = (p: { rel: string }) => Number(NOT_BUILT.includes(p.rel));
+  for (const { rel, html } of [...pages].sort((a, b) => last(a) - last(b))) {
     const doc = new JSDOM(html).window.document;
     const main = doc.querySelector('main');
     if (!main) continue;

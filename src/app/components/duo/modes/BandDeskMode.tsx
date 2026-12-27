@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { EventMark, type EventKind } from '@/app/components/bw';
-import { ChevronRight, Plus } from '@/app/components/icons';
+import { ChevronRight, MapPin, Plus } from '@/app/components/icons';
 import { cn } from '@/app/components/ui/utils';
 import { money } from '@/lib/currency';
 import { haptic } from '@/lib/haptics';
@@ -10,6 +10,7 @@ import { setStatusBarTone, toneForForeground } from '@/lib/systemBars';
 import type { EventItem } from '@/app/data/events';
 import { FoldSplit } from '../FoldSplit';
 import { DeckButton, DeckHeading, ModeEmpty, dayLabel, clockText, daysFromToday, relativeDays } from './shared';
+import { watchSize } from '@/lib/watchSize';
 
 /**
  * Band desk (Home in Laptop pose). Display: the next gig as a poster (the
@@ -30,7 +31,7 @@ export interface DeskGig {
   loadIn?: string | null;
   soundcheck?: string | null;
   start?: string | null;
-  /** Names of the musicians on the gig. */
+  /** Names, where no `facts` are given. */
   lineup?: string[];
   /** Shown to admins only. */
   fee?: number | string | null;
@@ -68,14 +69,20 @@ export interface DeskActionItem {
 export interface BandDeskModeProps {
   nextGig: DeskGig | null;
   isAdmin: boolean;
+  /** Under the poster's times: who is in and what is missing, or my answer and fee (Home's DeskFacts). */
+  facts?: React.ReactNode;
+  /** Directions to the place on the poster. */
+  onDirections?: () => void;
   /** Older desk list; ignored when `turn` is given. */
   actionItems?: DeskActionItem[];
   /**
    * Home's own "Your turn" list (UX audit 12-15 A-2): the same rows and
-   * actions in every posture, so nothing (a "Received" to confirm, a "Got it")
+   * actions in every posture, so nothing (a "Received" to confirm, a "Close")
    * is lost when the phone is half folded.
    */
   turn?: React.ReactNode;
+  /** What else Home has (coming up, drafts, the tools): every pose reaches everything. */
+  rest?: React.ReactNode;
   /** The Gig button opens a personal gig (members, solo): it says so (A-4). */
   gigIsPersonal?: boolean;
   /** The Rehearsal button proposes one to the admins (members): it says so (A-4). */
@@ -96,11 +103,13 @@ export interface BandDeskModeProps {
   zIndex?: number;
 }
 
-export const GigPoster: React.FC<{ gig: DeskGig | null; isAdmin: boolean; loading?: boolean; onOpen?: () => void }> = ({
+export const GigPoster: React.FC<{ gig: DeskGig | null; isAdmin: boolean; loading?: boolean; onOpen?: () => void; facts?: React.ReactNode; onDirections?: () => void }> = ({
   gig,
   isAdmin,
   loading,
   onOpen,
+  facts,
+  onDirections,
 }) => {
   const t = useT();
   // The clock and Wi-Fi sit on the poster: they take its text's tone. A full-screen page over Home
@@ -112,11 +121,10 @@ export const GigPoster: React.FC<{ gig: DeskGig | null; isAdmin: boolean; loadin
   const hasGig = !!gig;
   useEffect(() => {
     const el = posterRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const seen = new ResizeObserver(() => setAside(el.getClientRects().length === 0));
-    seen.observe(el);
+    if (!el) return;
+    const stop = watchSize(el, () => setAside(el.getClientRects().length === 0));
     return () => {
-      seen.disconnect();
+      stop();
       setAside(false);
     };
   }, [hasGig]);
@@ -164,7 +172,7 @@ export const GigPoster: React.FC<{ gig: DeskGig | null; isAdmin: boolean; loadin
           {place && <span className="opacity-85"> · {place}</span>}
         </p>
         {times.length > 0 && (
-          <dl className="grid gap-3" style={{ gridTemplateColumns: `repeat(${times.length}, minmax(0, 1fr))` }}>
+          <dl data-desk-times="" className="grid gap-3" style={{ gridTemplateColumns: `repeat(${times.length}, minmax(0, 1fr))` }}>
             {times.map((time) => (
               <div key={time.label} className="flex flex-col gap-1">
                 <dt className="bw-label-sm uppercase opacity-85">{time.label}</dt>
@@ -174,14 +182,26 @@ export const GigPoster: React.FC<{ gig: DeskGig | null; isAdmin: boolean; loadin
           </dl>
         )}
         <div className="mt-auto flex items-end justify-between gap-4">
-          <p className="bw-body-sm min-w-0 [overflow-wrap:anywhere]">
-            {gig.lineup && gig.lineup.length > 0 ? gig.lineup.join(' · ') : <span className="opacity-60">{t('Line-up not set')}</span>}
-          </p>
+          <div className="min-w-0 flex-1">{facts ?? (gig.lineup && gig.lineup.length > 0 && <p className="bw-body-lg [overflow-wrap:anywhere]">{gig.lineup.join(' · ')}</p>)}</div>
           {fee && (
             <p className="flex flex-col items-end shrink-0">
               <span className="bw-label-sm uppercase opacity-85">{t('Fee')}</span>
               <span className="bw-value-md">{fee}</span>
             </p>
+          )}
+          {onDirections && place && (
+            // Above the poster's own tap, which opens the date.
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                onDirections();
+              }}
+              className="relative z-[1] shrink-0 min-h-12 px-5 rounded-full inline-flex items-center gap-2 bw-label-sm border-[1.5px] border-current active:scale-[var(--press-scale,0.97)] transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+            >
+              <MapPin className="w-4 h-4" aria-hidden />
+              {t('Directions')}
+            </button>
           )}
         </div>
       </div>
@@ -203,8 +223,11 @@ export const GigPoster: React.FC<{ gig: DeskGig | null; isAdmin: boolean; loadin
 export const BandDeskMode: React.FC<BandDeskModeProps> = ({
   nextGig,
   isAdmin,
+  facts,
+  onDirections,
   actionItems = [],
   turn,
+  rest,
   gigIsPersonal,
   rehearsalIsProposal,
   loading,
@@ -221,7 +244,7 @@ export const BandDeskMode: React.FC<BandDeskModeProps> = ({
   const items = [...actionItems].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent));
   const creates: { label: string; aria: string; kind: EventKind | null; run?: () => void }[] = [
     gigIsPersonal
-      ? { label: t('Personal gig'), aria: t('Add personal gig'), kind: 'personal' as const, run: onCreateGig }
+      ? { label: t('Personal gig'), aria: t('New personal gig'), kind: 'personal' as const, run: onCreateGig }
       : { label: t('Gig'), aria: t('New gig'), kind: 'gig' as const, run: onCreateGig },
     rehearsalIsProposal
       ? { label: t('Propose'), aria: t('Propose rehearsal'), kind: 'rehearsal' as const, run: onCreateRehearsal }
@@ -300,6 +323,7 @@ export const BandDeskMode: React.FC<BandDeskModeProps> = ({
             {t('View Analytics')}
           </DeckButton>
         )}
+        {rest && <div className="flex flex-col gap-8 pt-4">{rest}</div>}
       </div>
       {children && (
         // Navigation sits on the Deck's bottom edge.
@@ -315,7 +339,7 @@ export const BandDeskMode: React.FC<BandDeskModeProps> = ({
       zIndex={zIndex}
       displayLabel={t('Next gig')}
       deckLabel={t('Band desk')}
-      display={<GigPoster gig={nextGig} isAdmin={isAdmin} loading={loading} onOpen={onOpenGig} />}
+      display={<GigPoster gig={nextGig} isAdmin={isAdmin} loading={loading} onOpen={onOpenGig} facts={facts} onDirections={onDirections} />}
       deck={deck}
     />
   );

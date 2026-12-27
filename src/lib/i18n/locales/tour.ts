@@ -28,10 +28,10 @@ const rows: Record<string, Record<Locale, string>> = {
   },
   'Missing answers, payouts due and your next gig, at a glance.': {
     it: 'Risposte mancanti, pagamenti da fare e il prossimo gig, a colpo d’occhio.',
-    es: 'Respuestas que faltan, pagos pendientes y tu próximo concierto, de un vistazo.',
+    es: 'Respuestas que faltan, pagos por hacer y tu próximo concierto, de un vistazo.',
     fr: 'Réponses manquantes, paiements à faire et ton prochain concert, en un coup d’œil.',
     de: 'Fehlende Antworten, offene Auszahlungen und dein nächster Gig auf einen Blick.',
-    pt: 'Respostas que faltam, pagamentos pendentes e seu próximo show, num relance.',
+    pt: 'Respostas que faltam, pagamentos a fazer e seu próximo show, num relance.',
   },
   'Every date, every answer': {
     it: 'Ogni data, ogni risposta',
@@ -150,9 +150,9 @@ const rows: Record<string, Record<Locale, string>> = {
     pt: 'As bandas que chamam você enviam os pedidos aqui. O ? em cada tela abre o guia dela.',
   },
   'Set up your band or join one with an invite. Your sub gigs stay in the menu.': {
-    it: 'Crea la tua band o entra in una con un invito. Le date da sostituto restano nel menu.',
-    es: 'Crea tu banda o únete a una con una invitación. Tus bolos como sustituto siguen en el menú.',
-    fr: 'Crée ton groupe ou rejoins-en un avec une invitation. Tes dates de remplaçant restent dans le menu.',
+    it: 'Crea la tua band o entra in una con un invito. I gig da sostituto restano nel menu.',
+    es: 'Crea tu banda o únete a una con una invitación. Tus conciertos como sustituto siguen en el menú.',
+    fr: 'Crée ton groupe ou rejoins-en un avec une invitation. Tes remplacements restent dans le menu.',
     de: 'Richte deine Band ein oder tritt einer per Einladung bei. Deine Vertretungs-Gigs bleiben im Menü.',
     pt: 'Crie sua banda ou entre numa com um convite. Seus shows como substituto ficam no menu.',
   },

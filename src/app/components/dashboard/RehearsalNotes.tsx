@@ -3,6 +3,7 @@ import { BwSheet, PillButton, Selector, FormError } from '@/app/components/bw';
 import { Check, Flag, Pencil, Plus, StickyNote, Trash2 } from '@/app/components/icons';
 import { haptic } from '@/lib/haptics';
 import { useT } from '@/lib/i18n';
+import { NoteText } from '@/app/components/ui/Accidentals';
 import { cn } from '@/app/components/ui/utils';
 import { formatClock } from '@/lib/rehearsalSession';
 import { sectionLabel } from '@/lib/songFormat';
@@ -33,6 +34,7 @@ import type { EarlierNotes } from './FromLastTime';
 import { scheduleDelete } from '@/lib/deferredDelete';
 import { hideNote } from '@/app/components/event/hiddenNotes';
 import { openReport } from '@/lib/moderation';
+import { EmptyState } from '@/app/components/ui/EmptyState';
 
 type T = ReturnType<typeof useT>;
 
@@ -93,7 +95,7 @@ const forLabel = (n: RehearsalNote, members: NoteMember[], t: T) => {
 
 const stateLabel = (n: RehearsalNote, userId: string | undefined, t: T) => {
   const s = myNoteState(n, userId);
-  if (s === 'ok') return t('OK', { context: 'note' });
+  if (s === 'ok') return t('Done', { context: 'note' });
   if (s === 'practised') return t('Practiced');
   if (s === 'marked') return t('To write');
   return t('Open', { context: 'note' });
@@ -227,6 +229,7 @@ export const NoteEditorSheet: React.FC<{
   // deleted for the band when the Undo time is up.
   const remove = () => {
     const id = draft.id;
+    const was = controls.noteSeen?.(id);
     haptic.tap();
     hideNote(id);
     onClose();
@@ -234,8 +237,9 @@ export const NoteEditorSheet: React.FC<{
       key: `rehearsal-note:${id}`,
       label: noteHeadline(note ?? draft, t, lyrics),
       message: t('Note deleted'),
+      keep: { kind: 'tap', key: `rehearsal-note:${id}`, type: 'rehearsalNoteDelete', payload: { id, ...(was?.length ? { was } : {}) } },
       run: async () => {
-        const gone = await controls.remove(id);
+        const gone = await (was?.length ? controls.remove(id, was) : controls.remove(id));
         // The waiting delete hides it from here on; refused, it shows again (review 12-21 M2).
         setTimeout(() => hideNote(id, false), 1000);
         // Neither kept nor sent: the note is still there (final audit M7).
@@ -284,7 +288,7 @@ export const NoteEditorSheet: React.FC<{
     >
       {/* Being sent: what is typed now would not go with it. */}
       <fieldset disabled={busy} className="contents">
-      <div className="dark flex flex-col gap-5">
+      <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-2">
           <span className="bw-label-sm text-muted-foreground">{t('Song')}</span>
           <div className="flex flex-wrap gap-2" role="group" aria-label={t('Song')}>
@@ -450,11 +454,11 @@ export const NoteItem: React.FC<{
   return (
     <li className={cn('flex flex-col gap-2 py-3 border-b last:border-b-0', dark ? 'border-white/15' : 'border-border')} aria-label={headline}>
       <span className="flex items-baseline justify-between gap-3">
-        <span className="bw-label-md min-w-0">{headline}</span>
+        <span className={cn('bw-label-md min-w-0', !note.preset && 'normal-case')}><NoteText text={headline} /></span>
         <span className={cn('bw-label-xs shrink-0', dark ? 'text-white/70' : 'text-muted-foreground')}>{stateLabel(note, me, t)}</span>
       </span>
       {note.body && note.status !== 'marked' && !!note.preset && (
-        <span className={cn('bw-body-sm whitespace-pre-wrap', dark ? 'text-white/85' : 'text-foreground')}>{note.body}</span>
+        <span className={cn('bw-body-sm whitespace-pre-wrap', dark ? 'text-white/85' : 'text-foreground')}><NoteText text={note.body} /></span>
       )}
       <span className={cn('bw-body-sm', dark ? 'text-white/60' : 'text-muted-foreground')}>{forLabel(note, members, t)}</span>
       <span className="flex flex-wrap gap-2">
@@ -479,14 +483,14 @@ export const NoteItem: React.FC<{
         {canMarkOk(note, me, controls.isAdmin) && (
           <button
             type="button"
-            aria-pressed={note.status === 'ok'}
-            className={cn(pill, note.status === 'ok' && on)}
+            aria-label={note.status === 'ok' ? undefined : t('Done: closes this note for the whole band')}
+            className={pill}
             onClick={() => {
               haptic.confirm();
               controls.ok(note.id, note.status !== 'ok');
             }}
           >
-            <Check className="w-4 h-4" aria-hidden /> {t('OK', { context: 'note' })}
+            {note.status === 'ok' ? t('Undo') : <><Check className="w-4 h-4" aria-hidden /> {t('Done', { context: 'note' })}</>}
           </button>
         )}
         {note.status !== 'marked' && canEditNote(note, me, controls.isAdmin) && (
@@ -665,13 +669,13 @@ export const NotesListSheet: React.FC<{
         </PillButton>
       }
     >
-      <div className="dark flex flex-col gap-3">
-        <RejectedNotes controls={controls} dark />
+      <div className="flex flex-col gap-3">
+        <RejectedNotes controls={controls} />
         {notes.length === 0 && controls.loadFailed ? (
           // Dec 20 feedback 249: not read is not "No notes yet".
           <LoadFailed compact message={t('Couldn’t load the notes')} onRetry={controls.retry} />
         ) : notes.length === 0 ? (
-          <p className="bw-body-md text-muted-foreground">{t('No notes yet. Tap Mark while you play, write it at the pause.')}</p>
+          <EmptyState>{t('No notes yet. Tap Mark while you play, write it at the pause.')}</EmptyState>
         ) : (
           <NoteGroups notes={notes} songs={songs} controls={controls} members={members} onEdit={onEdit} />
         )}
@@ -758,8 +762,10 @@ export const RehearsalNotesBar: React.FC<{
   onMark: () => unknown;
   accentColor: string;
   paused?: boolean;
+  /** Beside "Start rehearsal", on its line: what it says is on its own two buttons. */
+  compact?: boolean;
   className?: string;
-}> = ({ controls, sheets, onMark, accentColor, paused, className }) => {
+}> = ({ controls, sheets, onMark, accentColor, paused, compact, className }) => {
   const t = useT();
   const [flash, setFlash] = useState(false);
   useEffect(() => {
@@ -768,7 +774,9 @@ export const RehearsalNotesBar: React.FC<{
     return () => window.clearTimeout(id);
   }, [flash]);
   const toWrite = marksToWrite(controls).length;
-  const pill = 'flex items-center justify-center gap-2 min-h-11 px-4 rounded-full bw-label-sm whitespace-nowrap';
+  const pill = cn('flex items-center justify-center gap-2 rounded-full bw-label-sm whitespace-nowrap', compact ? 'min-h-12 px-3' : 'min-h-11 px-4');
+  const status = notSavedStatus(controls, t);
+  const count = toWrite > 0 ? t('To write: {count}', { count: toWrite }) : t('Notes · {count}', { count: controls.notes.length });
   return (
     <section aria-label={t('Rehearsal notes')} className={cn('flex items-center gap-2 shrink-0 min-w-0', className)}>
       <button
@@ -779,10 +787,11 @@ export const RehearsalNotesBar: React.FC<{
         }}
         className={cn(pill, 'border border-white text-white')}
       >
-        <Plus className="w-4 h-4" aria-hidden /> {t('Mark', { context: 'note' })}
+        {compact && flash ? <Check className="w-4 h-4" aria-hidden /> : <Plus className="w-4 h-4" aria-hidden />} {t('Mark', { context: 'note' })}
       </button>
       <button
         type="button"
+        aria-label={compact ? [count, status].filter(Boolean).join(' · ') : undefined}
         onClick={() => {
           haptic.tap();
           sheets.setListOpen(true);
@@ -791,10 +800,10 @@ export const RehearsalNotesBar: React.FC<{
         style={paused && toWrite > 0 ? { backgroundColor: accentColor } : undefined}
       >
         <StickyNote className="w-4 h-4" aria-hidden />
-        {toWrite > 0 ? t('To write: {count}', { count: toWrite }) : t('Notes · {count}', { count: controls.notes.length })}
+        {!compact ? count : controls.rejected?.length ? t('Not saved') : toWrite > 0 ? toWrite : controls.notes.length}
       </button>
-      <span className="bw-label-xs text-white/70 truncate min-w-0" role="status" aria-live="polite">
-        {flash ? t('Marked') : notSavedStatus(controls, t)}
+      <span className={compact ? 'sr-only' : 'bw-label-xs text-white/70 truncate min-w-0'} role="status" aria-live="polite">
+        {flash ? t('Marked') : status}
       </span>
     </section>
   );

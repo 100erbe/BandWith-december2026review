@@ -248,8 +248,11 @@ describe('the spot a notification lights', () => {
     ['setlist_updated', { setlist_id: 'l1', added: '2' }, { kind: 'setlist', id: 'l1', added: 2 }],
     ['quote_accepted', { quote_id: 'q1' }, { kind: 'quote', id: 'answer' }],
     ['quote_viewed', { quote_id: 'q1' }, { kind: 'quote', id: 'viewed' }],
+    ['quote_message', { quote_id: 'q1', kind: 'gig_apart' }, { kind: 'quote', id: 'match' }],
     ['member_joined', { member_user_id: 'u1' }, { kind: 'member', id: 'u1' }],
     // Nothing to light: the screen itself is the answer, or the id is missing.
+    ['song_added', { song_id: 's1', count: 1 }, { kind: 'song', id: 's1' }], // 337: one new song; several open the list
+    ['song_added', { song_ids: ['s1', 's2'], count: 2 }, undefined],
     ['song_added', { suggested: true }, undefined],
     ['event_reminder', ev, undefined],
     ['event_cancelled', ev, undefined],
@@ -266,7 +269,7 @@ describe('the spot a notification lights', () => {
 
   it('to-dos on several events (308) open Home, where all of them are', () => {
     const target = notificationTarget('task_assigned', { task_id: 't1', task_ids: ['t1', 't2'], count: 2 });
-    expect(target).toEqual({ screen: 'home', todos: true });
+    expect(target).toEqual({ screen: 'home', todos: true, focus: { kind: 'todo', parts: ['t1', 't2'] } });
     expect(notificationTargetLabel(target!)).toBe('Go to Home');
     // The date on hold keeps its own words.
     expect(notificationTargetLabel(notificationTarget('date_hold', { event_id: 'e1' })!)).toBe('Answer on Home');

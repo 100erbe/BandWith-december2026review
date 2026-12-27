@@ -6,7 +6,7 @@ import {
   User,
   Eye,
   EyeOff,
-  ArrowUpRight,
+  ArrowRight,
   CheckCircle2,
   GoogleBrandIcon,
   AppleBrandIcon,
@@ -16,10 +16,14 @@ import { Capacitor } from '@capacitor/core';
 import { authErrorKind, authErrorMessage } from '@/lib/authErrors';
 import { useOnboarding } from '@/lib/OnboardingContext';
 import { FormError, Kicker, OrDivider, PillButton, PillField } from '@/app/components/bw/Form';
-import { WizardTop, wizardStep } from './OnboardingChrome';
+import { WizardTop, wizardStep, CLOCK_CLEAR_END } from './OnboardingChrome';
 import { ConfirmEmailCode } from './ConfirmEmailCode';
+import { loadPendingSignup } from '@/lib/pendingSignup';
 import { AcceptTerms } from './AcceptTerms';
 import { useT } from '@/lib/i18n';
+
+/** As the server asks, and as on Set new password. */
+const MIN_LENGTH = 8;
 
 interface AccountCreationProps {
   onBack: () => void;
@@ -40,7 +44,7 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
 }) => {
   const t = useT();
   const { signIn, signUp, signInWithGoogle, signInWithApple, authError, clearAuthError } = useAuth();
-  const { setAccountData, path } = useOnboarding();
+  const { setAccountData, path, inviteToken } = useOnboarding();
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -48,7 +52,12 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
     return () => { mountedRef.current = false; };
   }, []);
 
-  const [email, setEmail] = useState(prefilledEmail || '');
+  /** The phone closed the app while the code was awaited: straight to its page again. */
+  const [waiting] = useState(() => {
+    const entry = loadPendingSignup();
+    return entry?.from === 'sign-up' ? entry.email : null;
+  });
+  const [email, setEmail] = useState(waiting ?? (prefilledEmail || ''));
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -56,9 +65,14 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   /** Email confirmation is on: the account exists once this address is confirmed. */
-  const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
+  const [confirmEmail, setConfirmEmail] = useState<string | null>(waiting);
   /** Joining with an address that already has an account, and the password didn't match. */
   const [wrongPassword, setWrongPassword] = useState(false);
+  /** What is missing, said under its own field (the browser had its own bubble for it, in its own words). */
+  const [missing, setMissing] = useState<{ name?: string; email?: string; password?: string }>({});
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   // A sign-in that came back to the app and failed (Google / Apple, expired link).
   useEffect(() => {
@@ -96,6 +110,18 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
     setError(null);
     setSuccess(null);
     setWrongPassword(false);
+    const left = {
+      ...(!isJoiner && !fullName.trim() && { name: t('Enter your name.') }),
+      ...(!/^\S+@\S+$/.test(email.trim()) && { email: t('Enter a valid email address.') }),
+      ...(password.length < MIN_LENGTH && { password: t('Use at least {count} characters.', { count: MIN_LENGTH }) }),
+    };
+    setMissing(left);
+    // The first one to fill in is where the keyboard goes, and the page with it.
+    const first = left.name ? nameRef : left.email ? emailRef : left.password ? passwordRef : null;
+    if (first) {
+      first.current?.focus();
+      return;
+    }
     setLoading(true);
 
     try {
@@ -173,6 +199,8 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
     return (
       <ConfirmEmailCode
         email={confirmEmail}
+        from="sign-up"
+        keep={{ path, invite: inviteToken ?? null }}
         step={step}
         total={total}
         onBack={() => { setConfirmEmail(null); setError(null); }}
@@ -200,7 +228,7 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
           <WizardTop onBack={onBack} step={step} total={total} />
         </div>
         <div className="flex flex-col px-4 pt-2 gap-5">
-          <Kicker overline={t('Account')} title={isJoiner ? t('Join band') : t('Create account')} />
+          <Kicker overline={t('Account')} title={isJoiner ? t('Join a band') : t('Create account')} className={CLOCK_CLEAR_END} />
           <p className="text-[16px] leading-[1.45] tracking-[-0.003em] text-muted-foreground -mt-1">
             {isJoiner ? t('One step to join the crew.') : t('Your account first. Then start a band or join yours.')}
           </p>
@@ -238,7 +266,7 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
         <OrDivider label={t('or with email')} />
 
         {/* Form (submitted by the pinned footer CTA via form="account-creation-form") */}
-        <form id="account-creation-form" onSubmit={handleSubmit} className="flex flex-col gap-5">
+        <form id="account-creation-form" onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
           <AnimatePresence initial={false}>
             {error && (
               <motion.div
@@ -272,10 +300,15 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
 
           {!isJoiner && (
             <PillField
+              ref={nameRef}
               label={t('Full name')}
               type="text"
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              error={missing.name}
+              onChange={(e) => {
+                setFullName(e.target.value);
+                setMissing((m) => ({ ...m, name: undefined }));
+              }}
               placeholder={t('Your name')}
               autoComplete="name"
               autoCapitalize="words"
@@ -285,10 +318,15 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
           )}
 
           <PillField
+            ref={emailRef}
             label={t('Email')}
             type="email"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            error={missing.email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setMissing((m) => ({ ...m, email: undefined }));
+            }}
             placeholder="you@email.com"
             autoComplete="email"
             autoCapitalize="none"
@@ -300,16 +338,21 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
           />
 
           <PillField
+            ref={passwordRef}
             label={t('Password')}
             type={showPassword ? 'text' : 'password'}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            error={missing.password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              setMissing((m) => ({ ...m, password: undefined }));
+            }}
             placeholder={t('Password')}
             autoComplete={isJoiner ? 'current-password' : 'new-password'}
             icon={<Lock className="w-5 h-5" strokeWidth={1.75} />}
             hint={t('Min 8 characters')}
             required
-            minLength={8}
+            minLength={MIN_LENGTH}
             trailing={
               <button
                 type="button"
@@ -328,7 +371,7 @@ export const AccountCreation: React.FC<AccountCreationProps> = ({
             type="submit"
             form="account-creation-form"
             loading={loading}
-            trailingIcon={<ArrowUpRight className="w-5 h-5" />}
+            icon={<ArrowRight className="w-5 h-5" />}
           >
             {t('Continue')}
           </PillButton>

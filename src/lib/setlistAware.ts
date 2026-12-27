@@ -11,7 +11,10 @@
  * Pure: no React, no clock, no words (the screen translates the parts).
  */
 import { sharesInstrument } from './instruments';
+import { isChordToken } from './lyrics';
 import type { PlayheadPosition, Timeline } from './playhead';
+import { setShift } from './songPage/setKeys';
+import { foldSemitones, prefersFlats, transposeChord } from './transpose';
 
 // ── the start cue ─────────────────────────────────────────────────────────
 
@@ -22,7 +25,7 @@ export interface StartCue {
   /** Who starts: a band member (user id) and / or an instrument ("Drums"). */
   who?: { userId?: string; instrument?: string };
   how?: CueHow;
-  /** The first chord or note ("Em7", "E"). */
+  /** The first chord or note ("Em7", "E"), in the song's own key, as its words and chart are written: the setlist's cue too. */
   first?: string;
   /** Bars, then beats, the starter plays before the band joins. */
   bars?: number;
@@ -86,6 +89,45 @@ export function resolveStartCue(song: unknown, override: unknown): StartCue | nu
     else if (parsed[f] !== undefined) (out as Record<string, unknown>)[f] = parsed[f];
   }
   return isEmpty(out) ? null : out;
+}
+
+/** The chords in a few words moved, whatever stands between them ("E, G", "E,G", "E-G", "(E)", "E | G"); the words stay. */
+function moveChords(text: string, by: number, flats: boolean): string {
+  const plain = (x: string) => x.replace(/♭/g, 'b').replace(/♯/g, '#');
+  const isChord = (x: string) => isChordToken(plain(x));
+  const moved = (x: string) => (isChord(x) ? transposeChord(plain(x), by, flats) : x);
+  const words = (run: string) =>
+    isChord(run)
+      ? moved(run)
+      : run
+          .split(/([,;:.|·>\u2192–—()[\]]+)/)
+          .map((piece) => {
+            // "E-G", but not "E-Bow": a hyphen or a slash may be inside a name.
+            const parts = piece.split(/([-/+]+)/);
+            return isChord(piece) || parts.some((x, i) => i % 2 === 0 && !isChord(x)) ? moved(piece) : parts.map(moved).join('');
+          })
+          .join('');
+  // "D.C.", "D.S.", "N.C.", also after "intro:": signs of the score, not chords. A chord at the end of a sentence is one.
+  return text.replace(/\S+/g, (run) =>
+    run
+      .split(/(\b[A-Z]\.[A-Z]\b\.?)/)
+      .map((x, i) => (i % 2 ? x : words(x)))
+      .join(''),
+  );
+}
+
+/**
+ * The cue as it is played in this setlist: its chord follows the setlist's key (330) and `mine`, this reader's own
+ * on top, with the song's chords. Both cues, the song's and the setlist's, are kept in the song's own key, so a
+ * setlist moved to another key later still says the right chord. Every screen that names a cue goes through here.
+ */
+export function playedCue(song: { key?: string | null; ownKey?: string | null; startCue?: unknown; setlistStartCue?: unknown }, mine = 0): StartCue | null {
+  const cue = resolveStartCue(song.startCue, song.setlistStartCue);
+  const own = song.ownKey ?? song.key;
+  const by = foldSemitones(setShift(song.key, own) + mine);
+  if (!cue?.first || !by) return cue;
+  const flats = prefersFlats(own, by);
+  return { ...cue, first: moveChords(cue.first, by, flats) };
 }
 
 /** The first chord played (prefills "first chord or note"). */

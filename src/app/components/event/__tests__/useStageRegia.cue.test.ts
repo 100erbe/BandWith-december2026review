@@ -221,6 +221,44 @@ describe('useStageRegia v2: the file follows the shared playhead', () => {
     expect(p.snapshot().status).toBe('playing');
   });
 
+  // Second read, Dec 26: removed by mistake and added again while the band plays it.
+  it('its song put back in the setlist on a new row: the file goes on, not loaded nor started again', async () => {
+    const { result, rerender, players, send } = setup();
+    act(() => result.current.turnOn());
+    const zero = clock() - 10_000;
+    rerender({ cue: cueAt(zero) });
+    const p = withSeek(players[0]);
+    await advance(100);
+    expect(p.snapshot().status).toBe('playing');
+    const rows = { songs: [{ ...SONGS[0], id: 'r9' }, ...SONGS.slice(1)], currentId: 'r9', putBack: { from: 'r1', to: 'r9' } };
+    rerender({ ...rows, cue: cueAt(zero, 'r9') });
+    await advance(1_000);
+    expect(p.play).toHaveBeenCalledTimes(1);
+    expect(p.loaded).toHaveLength(1);
+    expect(p.stop).not.toHaveBeenCalled();
+    expect(result.current.loadedId).toBe('r9');
+    expect(send.mock.calls.slice(-1)[0][0]).toMatchObject({ songId: 'r9', playing: true });
+    // The playhead stops: so does the file.
+    rerender({ ...rows, cue: null });
+    await advance(0);
+    expect(p.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('put back while its file still waits for the count: it starts once, on its beat', async () => {
+    const { result, rerender, players } = setup();
+    act(() => result.current.turnOn());
+    const zero = clock() + 500;
+    rerender({ cue: cueAt(zero) });
+    const p = withSeek(players[0]);
+    await advance(100);
+    rerender({ songs: [{ ...SONGS[0], id: 'r9' }, ...SONGS.slice(1)], currentId: 'r9', putBack: { from: 'r1', to: 'r9' }, cue: cueAt(zero, 'r9') });
+    await advance(399);
+    expect(p.play).not.toHaveBeenCalled();
+    await advance(1_000);
+    expect(p.play).toHaveBeenCalledTimes(1);
+    expect(p.loaded).toHaveLength(1);
+  });
+
   it('turned off and on again while the song plays: the file comes back in at its place', async () => {
     const { result, rerender, players } = setup();
     act(() => result.current.turnOn());
@@ -283,6 +321,59 @@ describe('useStageRegia v2: the file follows the shared playhead', () => {
     await advance(0);
     expect(seeks(p)).toEqual([10_000, 14_000]);
     expect(p.play).toHaveBeenCalledTimes(1);
+  });
+
+  // Its bar 1 and its tempo are the new recording's: the old file, started with the count, plays off the band.
+  it('only the previous recording is here: it never starts with the count, by hand it plays; once the new one comes, that one follows', async () => {
+    const OLD = { url: 'local:before', local: true, previous: true };
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    playableMock.mockResolvedValue(OLD);
+    const { result, rerender, players } = setup();
+    act(() => result.current.turnOn());
+    const zero = clock() + 500;
+    rerender({ cue: cueAt(zero) });
+    const p = withSeek(players[0]);
+    await advance(6_000);
+    expect(p.play).not.toHaveBeenCalled();
+    expect(result.current).toMatchObject({ previous: 'offline', previousHeld: true, error: null, loadedId: 'r1' });
+    // By hand: from its top, and a Sync here doesn't move it.
+    await act(async () => void (await result.current.toggle()));
+    expect(p.play).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ previous: 'offline', previousHeld: false });
+    rerender({ cue: cueAt(zero - 4_000) });
+    await advance(0);
+    expect(seeks(p)).toEqual([]);
+    // Counted in again from the top while it plays: silent once more.
+    rerender({ cue: cueAt(clock() + 500) });
+    await advance(2_000);
+    expect(p.snapshot().status).not.toBe('playing');
+    expect(p.play).toHaveBeenCalledTimes(1);
+    expect(result.current.previousHeld).toBe(true);
+    // Stopped, back online, played again: the new one, on the playhead.
+    rerender({ cue: null });
+    await advance(0);
+    online.mockRestore();
+    playableMock.mockImplementation(async (ref: string) => ({ url: `local:${ref}`, local: true }));
+    rerender({ cue: cueAt(clock() + 100) });
+    await advance(200);
+    expect(p.loaded.slice(-1)[0]).toContain('1.mp3');
+    expect(p.play).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ previous: null, previousHeld: false });
+  });
+
+  it('held, then the row’s own Play: it plays, and the card doesn’t say it is held any more', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    playableMock.mockResolvedValue({ url: 'local:before', local: true, previous: true });
+    const { result, rerender, players } = setup();
+    act(() => result.current.turnOn());
+    rerender({ cue: cueAt(clock() + 500) });
+    const p = withSeek(players[0]);
+    await advance(6_000);
+    expect(result.current).toMatchObject({ previous: 'offline', previousHeld: true });
+    await act(async () => void (await result.current.play(0)));
+    expect(p.play).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ previous: 'offline', previousHeld: false, status: 'playing' });
+    online.mockRestore();
   });
 
   it('the playhead stops: the file stops', async () => {

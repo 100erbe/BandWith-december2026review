@@ -1,13 +1,12 @@
 /**
  * Try a rehearsal poll: Sara's phone (the visitor, a member) and Leo's (the
  * admin who published it), built in HTML so every control works. Labels follow
- * the app (RehearsalPollCard, RehearsalPollVoteSheet) and the Academy articles
- * vote-in-a-rehearsal-poll and lock-in-a-poll-date. A locked-in date reaches the
- * band in the bell, with no push.
+ * the app (PollRow in the calendar, RehearsalPollVoteSheet) and the Academy articles
+ * vote-in-a-rehearsal-poll and lock-in-a-poll-date. A locked-in date reaches
+ * everyone on the rehearsal in the bell and as a push; who voted for it is already
+ * going, the others answer (rehearsalPolls.ts).
  */
 
-import { deviceOf } from '../../core/device';
-import { platformLink } from '../../core/platformLink';
 import { demoComplete } from '../../core/track';
 import { LANG } from '../../i18n/runtime';
 import { clock12 } from '../../core/time';
@@ -51,6 +50,8 @@ export function tally(sara: number[], saraNone: boolean, arrived: string[]) {
   return { rows, top, voted, answered: voted + (saraNone ? 1 : 0) };
 }
 
+/** The place is typed by the visitor: its signs are written as text wherever it shows. */
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const ico = (id: string) => `<svg class="ico" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const fresh = () => ({
   stage: 'push' as 'push' | 'vote' | 'leo' | 'done',
@@ -58,7 +59,7 @@ const fresh = () => ({
   sheet: false, bell: false, details: false, opened: false,
   sara: [] as number[], saraNone: false, arrived: [] as string[],
   locking: -1, locked: -1, place: PLACE, unread: 1,
-  notes: [{ t: 'Vote on Rehearsal Times', b: `New availability poll: “${TITLE}”.`, ico: 'bell' }],
+  notes: [{ t: `Vote on “${TITLE}”`, b: 'New availability poll. Tap to select your available dates!', ico: 'bell' }],
 });
 
 export function initRehearsalsPollsDemo(root: HTMLElement | null, reduce: boolean) {
@@ -67,14 +68,7 @@ export function initRehearsalsPollsDemo(root: HTMLElement | null, reduce: boolea
   const saraEl = root.querySelector<HTMLElement>('[data-rp-phone="sara"]');
   const leoEl = root.querySelector<HTMLElement>('[data-rp-phone="leo"]');
   if (!floor || !saraEl || !leoEl) return;
-  // The way on after the date is locked in: this device's beta, or the web sign-up, in the page's language.
   const next = root.querySelector<HTMLElement>('[data-rp-next]');
-  const go = root.querySelector<HTMLAnchorElement>('[data-rp-go]');
-  if (go) {
-    const link = platformLink(deviceOf(navigator.userAgent, navigator.maxTouchPoints || 0), LANG, 'site-poll');
-    go.href = link.href;
-    go.dataset.platform = link.platform;
-  }
   const saraHome = saraEl.querySelector<HTMLElement>('[data-rp-home]')!;
   const leoHome = leoEl.querySelector<HTMLElement>('[data-rp-home]')!;
   const sheet = saraEl.querySelector<HTMLElement>('[data-rp-sheet]')!;
@@ -131,8 +125,8 @@ export function initRehearsalsPollsDemo(root: HTMLElement | null, reduce: boolea
       const top = t.top.includes(i);
       const who = t.rows[i].map((v) => `<i class="${v.you && !admin ? 'you' : ''}" title="${v.name}">${v.you && !admin ? 'You' : v.ini}</i>`).join('');
       const fix = admin && s.locking === i && s.locked < 0
-        ? `<div class="rpo__fix${freshOnce.has('fix') ? ' is-fresh' : ''}"><label class="rfield"><span>Rehearsal location</span><span class="rfield__in">${ico('map-pin')}<input type="text" data-k="place" data-place value="${s.place.replace(/"/g, '&quot;')}" placeholder="Location / practice studio" /></span></label>` +
-          `<button type="button" class="rbtn rbtn--lime" data-act="confirm" data-k="confirm">${ico('check')}Confirm &amp; create event</button></div>`
+        ? `<div class="rpo__fix${freshOnce.has('fix') ? ' is-fresh' : ''}"><label class="rfield"><span>Rehearsal location</span><span class="rfield__in">${ico('map-pin')}<input type="text" data-k="place" data-place value="${esc(s.place)}" placeholder="Location / practice studio" /></span></label>` +
+          `<button type="button" class="rbtn rbtn--lime" data-act="confirm" data-k="confirm">${ico('check')}Confirm rehearsal</button></div>`
         : '';
       return `<li class="rpo${top ? ' is-top' : ''}" data-opt="${i}"><div class="rpo__row"><span class="rpo__tx"><span class="rpo__d">${x.app}${top ? '<em class="rtag rtag--lime">Top pick</em>' : ''}</span>` +
         `<span class="rpo__s">7:00 – 10:00 PM · ${t.rows[i].length}/${BAND} available</span></span>` +
@@ -151,36 +145,41 @@ export function initRehearsalsPollsDemo(root: HTMLElement | null, reduce: boolea
   }
   function confirmed(admin: boolean) {
     const x = SLOTS[s.locked];
-    return `<article class="rpc rpc--ok${freshOnce.has('ok') ? ' is-fresh' : ''}"><p class="rpc__k"><span><i class="rpc__dot rpc__dot--blue"></i>Rehearsal · Confirmed</span>${admin ? '<em class="rtag rtag--lime">Going</em>' : ''}</p>` +
-      `<h3 class="rpc__t">${TITLE}</h3><p class="rpc__when">${ico('calendar')}${x.app} · 7:00 – 10:00 PM</p><p class="rpc__when">${ico('map-pin')}${s.place || 'Band Practice Space'}</p>` +
-      `<p class="rpc__s">${admin ? 'Created from the poll: the room cost and focus songs came along. The poll is closed.' : 'Answer GOING or CAN’T on the rehearsal page.'}</p></article>`;
+    // Who voted for the date is on the rehearsal as going; the others answer on Home.
+    const going = admin || s.sara.includes(s.locked);
+    return `<article class="rpc rpc--ok${freshOnce.has('ok') ? ' is-fresh' : ''}"><p class="rpc__k"><span><i class="rpc__dot rpc__dot--blue"></i>Rehearsal · Confirmed</span>${going ? '<em class="rtag rtag--lime">Going</em>' : ''}</p>` +
+      `<h3 class="rpc__t">${TITLE}</h3><p class="rpc__when">${ico('calendar')}${x.app} · 7:00 – 10:00 PM</p><p class="rpc__when">${ico('map-pin')}${esc(s.place) || 'Band Practice Space'}</p>` +
+      `<p class="rpc__s">${admin ? 'Created from the poll: the room cost and the songs came along. The poll is closed.' : going ? 'You voted for this date, so you’re already marked as going.' : 'You didn’t vote for this date: Home asks you, I’m in or I can’t.'}</p></article>`;
   }
+  /** The poll in the calendar, as the app's PollRow: what it is, its name, the next step on the button. */
   function card(admin: boolean) {
     const t = tally(s.sara, s.saraNone, s.arrived);
-    const badge = admin ? 'Voted' : s.sara.length ? 'Voted' : s.saraNone ? 'None work' : 'Vote now';
-    const picks = admin ? OTHERS[0].picks : s.sara;
-    return `<p class="rpp__sec">Rehearsal scheduling (1)</p><article class="rpc"><p class="rpc__k"><span><i class="rpc__dot"></i>Poll · Active</span><em class="rtag rtag--lime">${badge}</em></p>` +
-      `<h3 class="rpc__t">${TITLE}</h3><p class="rpc__s">${NOTE} — ${t.answered} of ${BAND} answered</p>` +
-      pads(admin ? 'leo' : 'card', picks, t.rows, !admin) +
-      (admin ? `<button type="button" class="rpc__more" data-act="details" data-k="details" aria-expanded="${s.details}">${s.details ? 'Hide details' : 'Details · Lock in'}${ico('chevron-down')}</button>` +
-        (s.details ? `<div class="rpc__list${freshOnce.has('list') ? ' is-fresh' : ''}"><p class="rpc__lab">Your availability</p>${options(true)}</div>` : '') : '') +
+    const mine = s.saraNone ? 'None of these dates' : s.sara.length ? `You picked ${listJoin(s.sara.map((i) => SLOTS[i].app))}` : '';
+    const lines = [admin ? `Top pick ${t.top.length ? SLOTS[t.top[0]].app : ''}` : mine, `${t.answered} of ${BAND} answered`].filter(Boolean);
+    const btn = admin
+      ? `<button type="button" class="rpill rpill--lime" data-act="details" data-k="details" aria-expanded="${s.details}">Lock in</button>`
+      : `<button type="button" class="rpill${mine ? '' : ' rpill--lime'}" data-act="open" data-k="open">${mine ? 'Change' : 'Vote'}</button>`;
+    return `<p class="rpp__sec">Calendar</p><article class="rpc"><div class="rpc__row"><div><p class="rpc__k"><span><i class="rpc__dot rpc__dot--blue"></i>Rehearsal poll</span></p>` +
+      `<h3 class="rpc__t">${TITLE}</h3>${lines.map((l) => `<p class="rpc__s">${l}</p>`).join('')}</div>${btn}</div>` +
+      (admin && s.details ? `<div class="rpc__list${freshOnce.has('list') ? ' is-fresh' : ''}"><p class="rpc__lab">Your availability</p>${pads('leo', OTHERS[0].picks, t.rows, false)}` +
+        `<p class="rpc__lab">Responses · Lock in a date</p>${options(true)}</div>` : '') +
       `</article>`;
   }
   function voteSheet() {
     const t = tally(s.sara, s.saraNone, s.arrived);
-    const tag = s.sara.length ? 'Voted' : s.saraNone ? 'None work' : 'Active';
+    const tag = s.sara.length ? 'Voted' : s.saraNone ? 'None of these dates' : '';
     const resp = t.rows.some((r) => r.length) ? `<p class="rps__lab">Responses</p>${options(false)}` : '';
     return `<div class="rps__body"><p class="rps__k"><i class="rpc__dot"></i>Rehearsal poll · Active</p>` +
       `<button type="button" class="rps__x" data-act="close" data-k="close" aria-label="Close">${ico('x')}</button>` +
-      `<h3 class="rps__t">${TITLE}</h3><p class="rps__meta"><em class="rtag rtag--lime">${tag}</em>Vote by ${VOTE_BY}, 6:00 PM · ${t.voted} of ${BAND} voted</p>` +
+      `<h3 class="rps__t">${TITLE}</h3><p class="rps__meta">${tag ? `<em class="rtag">${tag}</em>` : ''}Vote by ${VOTE_BY}, 6:00 PM · ${t.answered} of ${BAND} answered</p>` +
       `<p class="rps__note">${NOTE}</p><p class="rps__place">${ico('map-pin')}${PLACE} · $12 each</p>` +
       `<p class="rps__lab">Select the dates that work for you</p>${pads('sheet', s.sara, t.rows, true)}${resp}</div>` +
-      `<div class="rps__cta"><button type="button" class="rbtn rbtn--ghost" data-act="none" data-k="none">None work</button><button type="button" class="rbtn rbtn--lime" data-act="done" data-k="done">Done</button></div>`;
+      `<div class="rps__cta"><button type="button" class="rbtn rbtn--ghost" data-act="none" data-k="none">None of these dates</button><button type="button" class="rbtn rbtn--lime" data-act="done" data-k="done">Done</button></div>`;
   }
   function bellSheet() {
     return `<div class="rps__body"><p class="rps__k">${ico('bell')}Notifications</p><button type="button" class="rps__x" data-act="bell" data-k="bellx" aria-label="Close notifications">${ico('x')}</button>` +
       `<ul class="rpn">${s.notes.map((n, i) => `<li class="${i === 0 && s.notes.length > 1 ? 'is-new' : ''}"><span class="rpn__ico">${ico(n.ico)}</span><span><b>${n.t}</b><span>${n.b}</span></span></li>`).join('')}</ul>` +
-      `<p class="rpn__foot">${s.notes.length > 1 ? 'In the bell only: a locked-in date sends no push.' : ''}</p></div>`;
+      `<p class="rpn__foot">${s.notes.length > 1 ? 'It’s a push too: everyone on the rehearsal gets it.' : ''}</p></div>`;
   }
 
   function reveal(home: HTMLElement, sel: string) {
@@ -231,11 +230,11 @@ export function initRehearsalsPollsDemo(root: HTMLElement | null, reduce: boolea
     if (s.stage === 'push') return 'A push just landed on Sara’s phone. Tap it to vote.';
     if (s.stage === 'vote') return s.sara.length
       ? `Top pick so far: ${tops}. Tap Done when you’re set, or change your dates.`
-      : 'Tap the dates you can make. Tap one again to take it back, or None work if nothing fits.';
+      : 'Tap the dates you can make. Tap one again to take it back, or None of these dates if nothing fits.';
     if (s.stage === 'leo') return s.locking >= 0
-      ? 'Check the place, then Confirm & create event.'
+      ? 'Check the place, then Confirm rehearsal.'
       : `Now you hold Leo’s phone. Tap Lock in next to the Top pick${t.top.length > 1 ? ` (${tops} are tied: his call)` : ''}.`;
-    return 'Locked in. The band finds it in the bell: no push for this one.';
+    return 'Locked in. Everyone on the rehearsal gets a push, and it stays in the bell.';
   }
 
   function paintHold() {
@@ -266,9 +265,9 @@ export function initRehearsalsPollsDemo(root: HTMLElement | null, reduce: boolea
   function act(a: string, i: number) {
     const t0 = tally(s.sara, s.saraNone, s.arrived);
     switch (a) {
-      case 'push':
+      case 'push': case 'open':
         s.stage = 'vote'; s.sheet = true; s.unread = 0; s.hold = 'sara';
-        say('Sara opens the push · the vote sheet: Rehearsal availability');
+        say(a === 'push' ? 'Sara opens the push · the vote sheet: Rehearsal availability' : 'Sara opens the poll from the calendar');
         if (!s.opened) {
           s.opened = true;
           OTHERS.filter((v) => v.at).forEach((v) => later(v.at!, () => {
@@ -292,7 +291,7 @@ export function initRehearsalsPollsDemo(root: HTMLElement | null, reduce: boolea
       }
       case 'none':
         s.sara = []; s.saraNone = true; s.sheet = false;
-        say('Sara · None work · her votes are cleared, Leo sees “No date works for Sara”');
+        say('Sara · None of these dates · her votes are cleared, Leo sees “No date works for Sara”');
         render(); later(reduce ? 0 : 550, toLeo); return;
       case 'done': case 'close':
         s.sheet = false;
@@ -315,16 +314,16 @@ export function initRehearsalsPollsDemo(root: HTMLElement | null, reduce: boolea
         const x = SLOTS[s.locked];
         const where = s.place.trim() || 'Band Practice Space';
         s.place = where;
-        s.notes = [{ t: 'Rehearsal Confirmed!', b: `Rehearsal locked in for ${x.long} at 7:00 PM (${where}).`, ico: 'calendar' }, ...s.notes];
+        s.notes = [{ t: 'Rehearsal Confirmed!', b: `Rehearsal locked in for ${x.long} at 7:00 PM (${esc(where)}).`, ico: 'calendar' }, ...s.notes];
         s.unread = 1;
         freshOnce.add('ok');
-        say(`Rehearsal confirmed · ${x.long}, 7:00 PM · ${where} · the poll closes`);
+        say(`Rehearsal confirmed · ${x.long}, 7:00 PM · ${esc(where)} · the poll closes`);
         render();
         if (next) next.hidden = false;
         if (root) demoComplete(root);
         later(reduce ? 0 : 900, () => {
           s.hold = 'sara'; s.bell = true; s.unread = 0;
-          say('Sara’s bell: Rehearsal Confirmed! · no push');
+          say('Sara’s phone: Rehearsal Confirmed! · a push, and in the bell');
           render();
           if (kb) bell.querySelector<HTMLElement>('.rps__x')?.focus({ preventScroll: true });
         });

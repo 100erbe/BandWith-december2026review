@@ -18,6 +18,10 @@ export interface RehearsalSong {
   id: string;
   title: string;
   artist: string;
+  /** The song's key, said in its row. */
+  key?: string | null;
+  /** The key the setlist it came from plays it in, when that isn't the song's (330): the rehearsal's too. */
+  setKey?: string | null;
   duration: string; // "MM:SS"
   notes?: string;
   category?: string; // e.g., "Rock 70", "Italian", "Jazz"
@@ -32,6 +36,12 @@ export interface SetlistTemplate {
   id: string;
   name: string;
   songIds: string[]; // Order preserved
+  /** Its songs can't be read now and aren't on this device. */
+  unread?: boolean;
+  /** Its songs as kept on this device then (ms), older than the rest. */
+  savedAt?: number;
+  /** By song: the key this setlist plays it in, when it has its own (330). */
+  keys?: Record<string, string>;
   version: number;
   updatedAt: string;
   updatedBy: string;
@@ -59,6 +69,9 @@ export interface RehearsalSetlistSnapshotFinal {
     songId: string;
     titleAtSnapshot?: string;
     artistAtSnapshot?: string;
+    keyAtSnapshot?: string | null;
+    /** As RehearsalSong.setKey. */
+    setKey?: string | null;
     durationAtSnapshot?: string;
     sourceTemplateId: string;
   }>;

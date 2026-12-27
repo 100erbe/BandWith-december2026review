@@ -45,6 +45,7 @@ globalThis.ResizeObserver = class {
 
 import { SetlistManagerView } from '@/app/views/SetlistManagerView';
 import { keepRepertoire } from '@/lib/offline/repertoire';
+import { saveSetlistOrQueue } from '@/lib/offline/repertoireQueue';
 import { setOfflineQueueUser } from '@/lib/offline/syncQueue';
 
 const setOnline = (on: boolean) => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => on });
@@ -59,6 +60,8 @@ const setlist = {
 
 beforeEach(async () => {
   localStorage.clear();
+  // The pages from before 2.0, still shipped behind the server's switch (app_flags song_page_v2).
+  localStorage.setItem('bw-song-page-v2', 'off');
   net.calls.length = 0;
   setOnline(false);
   setOfflineQueueUser('me');
@@ -94,7 +97,7 @@ describe('317: Repertoire with no signal', () => {
   it('New setlist: the editor opens, songs go in, Save keeps it waiting to send', async () => {
     render(<SetlistManagerView onClose={() => {}} />);
     await screen.findByText('Harlem Nocturne');
-    fireEvent.click(await screen.findByRole('button', { name: /^setlists/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /^setlists/i }));
     await screen.findByText('Rooftop Session');
     const newBtn = screen.getAllByRole('button').filter((b) => /new setlist/i.test(b.textContent || '') || /new setlist/i.test(b.getAttribute('aria-label') || ''));
     fireEvent.click(newBtn[0]);
@@ -108,7 +111,7 @@ describe('317: Repertoire with no signal', () => {
     const picked = await screen.findAllByText('Jersey Shore Shuffle');
     fireEvent.click(picked[picked.length - 1]);
     // The picker's confirm ("Add 1 song"), not the editor's own "Add songs".
-    const done = screen.getAllByRole('button').filter((b) => /^(add \d+ songs?|done)\b/i.test((b.textContent || '').trim()));
+    const done = screen.getAllByRole('button').filter((b) => /^(add \d+ songs?|done)\b/i.test((b.getAttribute('aria-label') || b.textContent || '').trim()));
     await act(async () => {
       fireEvent.click(done[done.length - 1]);
     });
@@ -126,7 +129,7 @@ describe('317: Repertoire with no signal', () => {
   it('Save setlist (an existing one): the editor closes and the new name shows, waiting to send', async () => {
     render(<SetlistManagerView onClose={() => {}} />);
     await screen.findByText('Harlem Nocturne');
-    fireEvent.click(await screen.findByRole('button', { name: /^setlists/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /^setlists/i }));
     fireEvent.click(await screen.findByText('Rooftop Session'));
     // An opened setlist is read first; the admin edits it apart (case 51).
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
@@ -142,6 +145,15 @@ describe('317: Repertoire with no signal', () => {
     expect(items[0].payload).toMatchObject({ setlistId: 'sl-a', name: 'Rooftop Session (late)' });
   }, 30000);
 
+  it('a save that waits: the list counts its songs and their minutes, once per row', async () => {
+    await saveSetlistOrQueue({ setlistId: 'sl-a', bandId: 'band-1', name: 'Rooftop Session', songs: [{ id: 'row-1', song_id: 'song-a', set_number: 1 }, { song_id: 'song-b', set_number: 1 }, { song_id: 'song-b', set_number: 1 }] });
+    render(<SetlistManagerView onClose={() => {}} />);
+    await screen.findByText('Harlem Nocturne');
+    fireEvent.click(await screen.findByRole('tab', { name: /^setlists/i }));
+    // 200 + 180 + 180 seconds.
+    await waitFor(() => expect(rowOf('Rooftop Session').textContent).toContain('3 songs · 9 min'));
+  }, 30000);
+
   // Final audit H3: mine wasn't saved because the band changed it meanwhile. The setlist is there: it opens.
   it('a new setlist not saved over the band’s changes opens as the band has it', async () => {
     const payload = { setlistId: 'sl-a', bandId: 'band-1', name: 'Rooftop Session', songs: [{ song_id: 'song-b', set_number: 1 }] };
@@ -149,7 +161,7 @@ describe('317: Repertoire with no signal', () => {
     localStorage.setItem('bw:live_refused:me', JSON.stringify([refused]));
     render(<SetlistManagerView onClose={() => {}} />);
     await screen.findByText('Harlem Nocturne');
-    fireEvent.click(await screen.findByRole('button', { name: /^setlists/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /^setlists/i }));
     await waitFor(() => expect(rowOf('Rooftop Session').dataset.repertoireRow).toBe('notSaved'));
     fireEvent.click(rowOf('Rooftop Session'));
     expect(await screen.findByRole('button', { name: 'Edit' })).toBeTruthy();

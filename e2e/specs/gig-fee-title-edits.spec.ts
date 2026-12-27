@@ -1,6 +1,6 @@
 import { test, expect, type App } from '../fixtures';
-import { openEvent, eventOption, eventDetail, SEED } from '../support/flows';
-import { EVENT_IDS, editSheet, openEditor, saveSheet, sectionEdit } from '../support/event';
+import { openEvent, eventOption, eventDetail, escapeRe, SEED } from '../support/flows';
+import { EVENT_IDS, editSheet, openEditor, openLineupEditor, saveSheet, openEditPageFromSetlist } from '../support/event';
 
 /**
  * Urgent 12-20, cases 70, 71 and 73: a gig's fee, lineup and title edits.
@@ -41,7 +41,7 @@ const feeOf = async (app: App, id: string) => Number((await app.readDb()).events
 test('70: a musician added in Edit lineup keeps what the client pays; the band’s share changes @smoke', async ({ app }) => {
   await weddingAt1500(app);
   await openEvent(app, SEED.wedding);
-  const sheet = await openEditor(app, sectionEdit(app, 'LINEUP'), 'Lineup');
+  const sheet = await openLineupEditor(app);
   await sheet.getByRole('checkbox', { name: 'Sam O.', exact: true }).click();
   // Four at $250 and Sam at $300 out of $1,500: the band keeps $200.
   await expect(sheet).toContainText(/1,500/);
@@ -55,7 +55,7 @@ test('70: a musician added in Edit lineup keeps what the client pays; the band�
   expect(Number(sam?.fee)).toBe(300);
 
   // Taken off again: still $1,500.
-  const again = await openEditor(app, sectionEdit(app, 'LINEUP'), 'Lineup');
+  const again = await openLineupEditor(app);
   await again.getByRole('checkbox', { name: 'Marta C.', exact: true }).click();
   await saveSheet(app, again);
   expect(await feeOf(app, EVENT_IDS.wedding)).toBe(1500);
@@ -67,7 +67,7 @@ test('70: musicians costing more than the gig: the sheet says so, the fee stays 
     db.events.find((e) => e.id === EVENT_IDS.wedding)!.fee = 1000;
   });
   await openEvent(app, SEED.wedding);
-  const sheet = await openEditor(app, sectionEdit(app, 'LINEUP'), 'Lineup');
+  const sheet = await openLineupEditor(app);
   await sheet.getByRole('checkbox', { name: 'Sam O.', exact: true }).click();
   const note = sheet.getByText(app.t('The musicians cost more than the gig fee. To change what the client pays, use Edit fee.'));
   await note.scrollIntoViewIfNeeded();
@@ -98,7 +98,7 @@ test('70: Edit fee opens on the gig fee when the musicians cost more; a change m
   await shortfall.scrollIntoViewIfNeeded();
   await app.check('fee sheet: the gig fee, not the musicians');
   await shot(app, '70-fee-sheet-shortfall');
-  await sheet.getByRole('button', { name: app.t('Cancel'), exact: true }).click();
+  await sheet.getByRole('button', { name: app.t('Close'), exact: true }).first().click();
   await expect(sheet).toBeHidden();
   expect(await feeOf(app, EVENT_IDS.wedding)).toBe(1000);
 
@@ -133,7 +133,7 @@ const feesOnWedding = (app: App) =>
 test('118: a musician’s fee someone else changed meanwhile is not overwritten @smoke', async ({ app }) => {
   await weddingAt1500(app);
   await openEvent(app, SEED.wedding);
-  const sheet = await openEditor(app, sectionEdit(app, 'LINEUP'), 'Lineup');
+  const sheet = await openLineupEditor(app);
   const marta = sheet.getByLabel(app.t('Fee for {name}', { name: 'Marta C.' }));
   await marta.fill('280');
   await martaGets(app, 320);
@@ -153,7 +153,7 @@ test('118: an offline fee change refused says why and keeps what was typed @smok
   await weddingAt1500(app);
   await openEvent(app, SEED.wedding);
   await app.page.context().setOffline(true);
-  const sheet = await openEditor(app, sectionEdit(app, 'LINEUP'), 'Lineup');
+  const sheet = await openLineupEditor(app);
   await sheet.getByLabel(app.t('Fee for {name}', { name: 'Marta C.' })).fill('280');
   await saveSheet(app, sheet);
   await martaGets(app, 320);
@@ -172,8 +172,8 @@ test('71: Edit fee brought to $0 saves $0', async ({ app }) => {
   await sheet.getByLabel(app.t('Extra band fee / services')).fill('0');
   await saveSheet(app, sheet);
   expect(await feeOf(app, EVENT_IDS.rooftop)).toBe(0);
-  // Reopened: nothing came back as an extra band fee.
-  const reopened = await openEditor(app, eventDetail(app).getByRole('button', { name: app.t('Edit fee') }), 'Edit fee');
+  // Reopened: nothing came back as an extra band fee. With nothing for anybody the page says "No fee set", and its button is the way to one.
+  const reopened = await openEditor(app, eventDetail(app).getByRole('button', { name: app.t('Set the fee') }), 'Edit fee');
   await expect(reopened.getByLabel(app.t('Extra band fee / services'))).toHaveValue('');
   await app.check('fee sheet at $0');
 });
@@ -217,8 +217,8 @@ test('73: a gig with no start time: a title edit changes the title only; 8 PM ca
   await app.settle();
   await sheet.locator('#ovw-start').click();
   await app.settle();
-  // The wheel opens on 8 PM: "Set 8 PM".
-  const setTime = new RegExp(`^${app.t('Set {time}', { time: '' }).trim()}.*8`);
+  // The wheel opens on 8 PM: "Select", said "Select 8 PM".
+  const setTime = new RegExp(`^${app.t('Select {date}', { date: '' }).trim()}.*8`);
   await app.page.getByRole('button', { name: setTime }).filter({ visible: true }).last().click();
   await app.settle();
   await expect(sheet.locator('#ovw-start')).toHaveText(/^8(:00)?\s?PM$/);
@@ -246,11 +246,7 @@ test('73: the full Edit page keeps a gig with no start or end time without them 
   const before = (await app.readDb()).notifications.length;
 
   await openEvent(app, SEED.corporateGig);
-  // Tablets show the setlist in its own tab, with the same EDIT.
-  const tab = eventDetail(app).getByRole('tab', { name: new RegExp(`^${app.t('Setlist')}$`, 'i') });
-  await expect(eventDetail(app).getByRole('tablist').or(sectionEdit(app, 'SETLIST')).first()).toBeVisible();
-  if (await tab.count()) await tab.click();
-  await sectionEdit(app, 'SETLIST').click();
+  await openEditPageFromSetlist(app);
   const section = app.page.getByRole('button', { name: new RegExp(app.t('Date, time & venue'), 'i') }).filter({ visible: true }).first();
   await expect(section).toBeVisible();
   // The section says the day and the place, not the 7 PM placeholder (nor 8 PM).
@@ -269,7 +265,7 @@ test('73: the full Edit page keeps a gig with no start or end time without them 
   await expect(app.page.getByTestId('date-reask-note')).toHaveCount(0);
   await app.check('edit page: no start time');
   await shot(app, '73-edit-page-no-time');
-  await app.page.getByText(app.t('Save changes'), { exact: true }).filter({ visible: true }).last().click();
+  await app.page.getByRole('button', { name: app.t('Save changes'), exact: true }).filter({ visible: true }).last().click();
   await expect(app.page.locator('#cem-start-time')).toHaveCount(0);
   await app.settle();
 
@@ -298,6 +294,12 @@ test('73: a quote edited while another admin confirmed its gig: the gig keeps it
   const save = app.page.getByRole('button', { name: app.t('Save'), exact: true }).filter({ visible: true }).last();
   await expect(save).toBeVisible();
   await app.settle();
+  // The client accepted this quote: with nothing typed, Save only closes it (2.0). So a new title is typed.
+  const TITLE = 'Hudson Valley Wedding (Parker)';
+  const details = app.page.getByRole('button', { name: new RegExp(`^${escapeRe(app.t('Kind of event and details'))}`) }).filter({ visible: true }).first();
+  if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click();
+  await app.settle();
+  await app.page.getByLabel(app.t('Event title')).filter({ visible: true }).first().fill(TITLE);
   // Meanwhile another admin confirms the gig and moves it a day later
   // (the demo's own data, changed without a reload).
   await app.page.evaluate(
@@ -314,6 +316,7 @@ test('73: a quote edited while another admin confirmed its gig: the gig keeps it
   await shot(app, '73-quote-edit-confirmed-meanwhile');
 
   const after = (await app.readDb()).events.find((e) => e.id === W)!;
+  expect(after.title).toBe(TITLE);
   expect(after.status).toBe('confirmed');
   expect(after.event_date).toBe(movedTo);
   expect(after.start_time).toBe(before.start_time);

@@ -1,9 +1,15 @@
 import { readAllPages } from './allPages';
 import { removeScoreFiles, scoreFilesOf } from './songScores';
+import { pageFilesOf, removePageFiles } from './songPages';
 import { supabase, getSafeUser } from '../supabase';
 import { removeSongFiles } from './songFiles';
 import type { SongChart } from '../ireal';
 import { voicesKey } from '@/lib/voicesKey';
+import { withMyKeys } from '@/lib/songPage/setKeyOutbox';
+import { withoutGone } from '@/lib/heldDeletes';
+import { overMine, type SeenRow } from '@/lib/setlistOver';
+import { isCancelledStatus } from '@/lib/eventStatus';
+import { byNextNight, NIGHT_COLUMNS, toCome, type NightRow } from '@/lib/nextNight';
 
 /**
  * RLS refused the write (0 rows): an error the UI maps to a translated
@@ -34,6 +40,8 @@ export interface Song {
   priority: SongPriority;
   
   audio_url?: string;
+  /** Its second file: the recording beside its backing track, or the other way round (335, songAudio.ts). */
+  other_audio_url?: string | null;
   chart_url?: string;
   lyrics?: string;
   /** Chords and form imported from iReal Pro (no melody, no lyrics). */
@@ -48,6 +56,8 @@ export interface Song {
   backing_track?: boolean;
   /** Where each lyric line starts (src/lib/lineTiming.ts; 171). */
   line_timing?: unknown;
+  /** Who sings what, usually (voiceParts.ts; 172). */
+  vocal_parts?: unknown;
   notes?: string;
   
   spotify_id?: string;
@@ -57,6 +67,8 @@ export interface Song {
   times_played?: number;
   last_played_at?: string;
 
+  /** 333: the band's signs, styles, colors and shapes (songPage/bandMarks.ts). */
+  band_marks?: unknown;
   /** 199; null on songs saved before it (or by an older build). */
   source?: SongSource | null;
   
@@ -92,6 +104,8 @@ export interface SetlistSong {
   position: number;
   set_number: number;
   notes?: string;
+  /** The key it is played in in this setlist only (330); null: the song's own. Absent before 330. */
+  key?: string | null;
   
   created_at: string;
   
@@ -126,8 +140,8 @@ export const SONG_LIST_COLUMNS =
  */
 const SONG_CORE_COLUMNS =
   `${SONG_LIST_COLUMNS}, lyrics, notes, chord_chart, time_signature, count_in_bars, pickup_beats, backing_track, line_timing, vocal_parts`;
-/** Columns of migrations that may not be on a database yet (199, 201, 202, 215): dropped while missing. */
-const SONG_NEWER_COLUMNS = ['source', 'first_downbeat_ms', 'start_cue', 'arrangement', 'track_arrangement'];
+/** Columns of migrations that may not be on a database yet (199, 201, 202, 215, 333, 335): dropped while missing. */
+const SONG_NEWER_COLUMNS = ['source', 'first_downbeat_ms', 'start_cue', 'arrangement', 'track_arrangement', 'band_marks', 'other_audio_url'];
 const missingNewer = new Set<string>();
 
 /** The full columns this database has, as far as we know. */
@@ -148,6 +162,9 @@ async function withFullColumns<T extends { error: unknown }>(run: (cols: string)
     missingNewer.add(gone);
   }
 }
+
+/** This database keeps a song's backing track beside its recording (335). */
+export const hasTwoFiles = () => !missingNewer.has('other_audio_url');
 
 /** Tests: ask for the newer columns again. */
 export const resetSongColumnsProbe = () => missingNewer.clear();
@@ -210,7 +227,7 @@ export const getSongs = async (
 
     // A list-columns row has no lyrics/chord_chart/notes: those fields stay undefined.
     const rows = data as unknown as Song[] | null;
-    return { data: rows, error: null };
+    return { data: rows && withoutGone('song', rows), error: null };
   } catch (error: any) {
     return { data: null, error };
   }
@@ -336,14 +353,21 @@ export const updateSong = async (
   }
 };
 
+const fileColumns = () => ['audio_url', 'chart_url', 'band_id', ...(hasTwoFiles() ? ['other_audio_url'] : [])].join(', ');
+const filesIn = (row: unknown): (string | null | undefined)[] => {
+  const s = (row ?? {}) as Partial<Record<'audio_url' | 'other_audio_url' | 'chart_url', string | null>>;
+  return [s.audio_url, s.other_audio_url, s.chart_url];
+};
+
 export const deleteSong = async (songId: string): Promise<{ error: Error | null }> => {
   try {
     const { data: existing } = await supabase
       .from('songs')
-      .select('audio_url, chart_url, band_id')
+      .select(fileColumns())
       .eq('id', songId)
       .maybeSingle();
     const scores = await scoreFilesOf([{ id: songId }]);
+    const pages = await pageFilesOf([songId]);
 
     // RLS lets only band admins delete songs; for anyone else the delete
     // "succeeds" with zero rows, so ask for the deleted ids back.
@@ -358,8 +382,9 @@ export const deleteSong = async (songId: string): Promise<{ error: Error | null 
       throw permissionError('Only band admins can delete songs.');
     }
     // Files in storage go with the song (only once it is really gone).
-    await removeSongFiles([existing?.audio_url, existing?.chart_url]);
+    await removeSongFiles(filesIn(existing));
     await removeScoreFiles([...scores.values()]);
+    await removePageFiles([...pages.values()].flat());
 
     return { error: null };
   } catch (error: any) {
@@ -379,27 +404,22 @@ export const deleteSongs = async (ids: string[]): Promise<{ deleted: number; err
   try {
     for (let i = 0; i < unique.length; i += 100) {
       const chunk = unique.slice(i, i + 100);
-      const { data: files } = await supabase.from('songs').select('id, audio_url, chart_url, band_id').in('id', chunk);
-      const scores = await scoreFilesOf((files ?? []) as { id: string }[]);
+      const { data: files } = await supabase.from('songs').select(`id, ${fileColumns()}`).in('id', chunk);
+      const scores = await scoreFilesOf((files ?? []) as unknown as { id: string }[]);
+      const pages = await pageFilesOf(chunk);
       const { data: gone, error } = await supabase.from('songs').delete().in('id', chunk).select('id');
       if (error) throw error;
       const goneIds = new Set(((gone ?? []) as { id: string }[]).map((r) => r.id));
       deleted += goneIds.size;
-      const rows = ((files ?? []) as { id: string; audio_url?: string | null; chart_url?: string | null }[]).filter((r) => goneIds.has(r.id));
-      await removeSongFiles(rows.flatMap((r) => [r.audio_url, r.chart_url]));
+      await removeSongFiles(((files ?? []) as unknown as { id: string }[]).filter((r) => goneIds.has(r.id)).flatMap(filesIn));
       await removeScoreFiles([...scores].filter(([id]) => goneIds.has(id)).map(([, path]) => path));
+      await removePageFiles([...pages].filter(([id]) => goneIds.has(id)).flatMap(([, paths]) => paths));
     }
     if (unique.length > 0 && deleted === 0) throw permissionError('Only band admins can delete songs.');
     return { deleted, error: null };
   } catch (error: any) {
     return { deleted, error };
   }
-};
-
-/** Today as "YYYY-MM-DD" on this device. */
-const localToday = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
 /** Upcoming gigs that use any of these setlists (for delete confirmations). */
@@ -410,13 +430,14 @@ export const getUpcomingGigsForSetlists = async (
   try {
     const { data, error } = await supabase
       .from('events')
-      .select('title, event_date')
+      .select(`title, status, ${NIGHT_COLUMNS}`)
       .in('setlist_id', setlistIds)
-      .gte('event_date', localToday())
+      .or(toCome())
       .order('event_date', { ascending: true })
-      .limit(50);
+      .limit(500);
     if (error) throw error;
-    return { data: (data || []).map((e: { title?: string | null; event_date: string }) => ({ title: e.title || '', date: e.event_date })), error: null };
+    const live = ((data || []) as (NightRow & { title?: string | null; status?: string | null })[]).filter((e) => !isCancelledStatus(e.status));
+    return { data: byNextNight(live).slice(0, 50).map((e) => ({ title: e.title || '', date: e.night })), error: null };
   } catch (error: any) {
     return { data: null, error };
   }
@@ -497,7 +518,7 @@ export const getSetlists = async (
     /** Each setlist's songs in order too, without the song data (the copy kept for offline). */
     withRows?: boolean;
   }
-): Promise<{ data: (Setlist & { rows?: SetlistSong[] })[] | null; error: Error | null }> => {
+): Promise<{ data: (Setlist & { rows?: SetlistSong[]; lengths?: Record<string, number> })[] | null; error: Error | null }> => {
   try {
     let query = supabase
       .from('setlists')
@@ -513,31 +534,37 @@ export const getSetlists = async (
       query = query.limit(options.limit);
     }
 
-    const { data, error } = await query;
+    const { data: found, error } = await query;
 
     if (error) throw error;
+    const data = found && withoutGone('setlist', found as Setlist[]);
 
     // Live totals: the stored song_count / total_duration_seconds can be stale
     // (the duration was never written), so count from the setlist's songs.
     const ids = (data || []).map((s: Setlist) => s.id);
     if (ids.length > 0) {
       // Page by page: past 1,000 rows in all, no setlist was kept with its songs, so none opened offline (Dec 23).
-      const { data: rows, error: rowsError } = await readAllPages<unknown>((from, to) =>
-        supabase
+      const asked = Date.now();
+      const { data: read, error: rowsError } = await readAllPages<{ id: string }>((from, to) =>
+        (supabase
           .from('setlist_songs')
           .select(options?.withRows ? '*, song:songs (duration_seconds)' : 'id, setlist_id, song:songs (duration_seconds)')
           .in('setlist_id', ids)
           .order('id')
-          .range(from, to));
-      if (!rowsError && rows) {
+          .range(from, to)) as unknown as PromiseLike<{ data: { id: string }[] | null; error: unknown }>);
+      if (!rowsError && read) {
+        const rows = withMyKeys(read, asked);
         const totals = new Map<string, { count: number; seconds: number }>();
-        const all = rows as unknown as Array<{ setlist_id: string; song?: { duration_seconds?: number | null } | null }>;
+        const all = rows as unknown as Array<{ setlist_id: string; song_id: string; song?: { duration_seconds?: number | null } | null }>;
+        // A song this account can't read (null) isn't on the setlist's page: it isn't counted either.
+        const known = all.filter((r) => r.song !== null);
+        const lengthsIn = (id: string) => Object.fromEntries(known.filter((r) => r.setlist_id === id).map((r) => [r.song_id, r.song?.duration_seconds || 0]));
         const inOrder = (id: string) =>
           (all as unknown as SetlistSong[])
             .filter((r) => r.setlist_id === id)
             .map(({ song: _song, ...r }) => r)
             .sort((a, b) => (a.set_number ?? 1) - (b.set_number ?? 1) || a.position - b.position);
-        for (const r of all) {
+        for (const r of known) {
           const t = totals.get(r.setlist_id) || { count: 0, seconds: 0 };
           t.count += 1;
           t.seconds += r.song?.duration_seconds || 0;
@@ -546,7 +573,7 @@ export const getSetlists = async (
         return {
           data: (data || []).map((s: Setlist) => {
             const t = totals.get(s.id);
-            return { ...s, song_count: t?.count ?? 0, total_duration_seconds: t?.seconds ?? 0, ...(options?.withRows ? { rows: inOrder(s.id) } : {}) };
+            return { ...s, song_count: t?.count ?? 0, total_duration_seconds: t?.seconds ?? 0, ...(options?.withRows ? { rows: inOrder(s.id), lengths: lengthsIn(s.id) } : {}) };
           }),
           error: null,
         };
@@ -565,22 +592,29 @@ export const getSetlists = async (
  */
 export const getSetlistSongIds = async (
   setlistIds: string[]
-): Promise<{ data: Map<string, string[]>; error: Error | null }> => {
+): Promise<{ data: Map<string, string[]>; /** By setlist, then song: the key it has there, when it has its own (330). */ keys?: Map<string, Record<string, string>>; error: Error | null }> => {
   const ids = new Map<string, string[]>();
-  if (setlistIds.length === 0) return { data: ids, error: null };
-  const { data, error } = await supabase
-    .from('setlist_songs')
-    .select('setlist_id, song_id')
-    .in('setlist_id', setlistIds)
-    .order('set_number', { ascending: true })
-    .order('position', { ascending: true });
-  if (error) return { data: ids, error };
-  for (const row of (data ?? []) as { setlist_id: string; song_id: string }[]) {
+  const keys = new Map<string, Record<string, string>>();
+  if (setlistIds.length === 0) return { data: ids, keys, error: null };
+  const read = (columns: string) =>
+    supabase
+      .from('setlist_songs')
+      .select(columns)
+      .in('setlist_id', setlistIds)
+      .order('set_number', { ascending: true })
+      .order('position', { ascending: true });
+  let { data, error } = await read('setlist_id, song_id, key');
+  // Before 330: no key to read.
+  if (error && (error.code === '42703' || error.code === 'PGRST204')) ({ data, error } = await read('setlist_id, song_id'));
+  if (error) return { data: ids, keys, error };
+  for (const row of (data ?? []) as unknown as { setlist_id: string; song_id: string; key?: string | null }[]) {
     const list = ids.get(row.setlist_id) ?? [];
     list.push(row.song_id);
     ids.set(row.setlist_id, list);
+    // Twice in a setlist: the first one's, as the rehearsal takes the song once.
+    if (row.key && list.indexOf(row.song_id) === list.length - 1) keys.set(row.setlist_id, { ...keys.get(row.setlist_id), [row.song_id]: row.key });
   }
-  return { data: ids, error: null };
+  return { data: ids, keys, error: null };
 };
 
 export const getSetlist = async (setlistId: string): Promise<{ data: SetlistWithSongs | null; error: Error | null }> => {
@@ -594,6 +628,7 @@ export const getSetlist = async (setlistId: string): Promise<{ data: SetlistWith
     if (setlistError) throw setlistError;
 
     // Get setlist songs with song data
+    const asked = Date.now();
     // The songs' full columns, not songs(*): no tempo map (egress).
     const { data: songs, error: songsError } = await withFullColumns((cols) =>
       supabase
@@ -609,7 +644,8 @@ export const getSetlist = async (setlistId: string): Promise<{ data: SetlistWith
     return {
       data: {
         ...setlist,
-        songs: songs || [],
+        // A key changed here and not there yet (330): as it will be.
+        songs: withMyKeys((songs || []) as unknown as { id: string }[], asked),
       },
       error: null,
     };
@@ -620,7 +656,8 @@ export const getSetlist = async (setlistId: string): Promise<{ data: SetlistWith
 
 export const createSetlist = async (
   setlistData: Partial<Setlist>,
-  songs?: { song_id: string; position: number; set_number?: number; notes?: string }[]
+  /** `key`: sent only on a row that has one (330: a database without the column refuses it). */
+  songs?: { song_id: string; position: number; set_number?: number; notes?: string; key?: string | null }[]
 ): Promise<{ data: Setlist | null; error: Error | null }> => {
   try {
     const { data: { user } } = await getSafeUser();
@@ -643,8 +680,9 @@ export const createSetlist = async (
       const { error: songsError } = await supabase
         .from('setlist_songs')
         .insert(
-          songs.map(s => ({
+          songs.map(({ key, ...s }) => ({
             ...s,
+            ...(key ? { key } : {}),
             setlist_id: setlist.id,
           }))
         );
@@ -773,7 +811,8 @@ export const removeSongFromSetlist = async (setlistSongId: string): Promise<{ er
 export type SetlistSongInput =
   | string
   /** `id`: the row this entry is (Stage's order): it keeps that row, never matched by song. */
-  | { song_id: string; set_number?: number; notes?: string | null; id?: string };
+  /** `key`: the key it is played in here (330), null for the song's own: written on its row, whatever that has. Left out: the row's stays. */
+  | { song_id: string; set_number?: number; notes?: string | null; id?: string; key?: string | null };
 
 type PreviousSetlistRow = { song_id: string; set_number: number | null; position: number };
 
@@ -788,16 +827,16 @@ export type SetlistStateSong = { song_id: string; set_number: number; id?: strin
 export type SetlistState = { name: string; songs: SetlistStateSong[] };
 
 /** A setlist's rows as a save left them, in play order (188 `rows`). */
-export type SavedSetlistRow = { id: string; song_id: string; set_number: number; position: number };
+export type SavedSetlistRow = { id: string; song_id: string; set_number: number; position: number; /** The key it is played in here (330): only when this save wrote some. */ key?: string | null };
 
 /**
  * Stored rows → their running order, as SetlistState has it: each with its
  * row id, and who sings it when `withVoices` (rows read with vocal_parts).
  */
 export const setlistOrder = (
-  rows: { id?: string; song_id: string; position: number; set_number?: number | null; vocal_parts?: unknown }[],
-  opts?: { withVoices?: boolean }
-): SetlistStateSong[] =>
+  rows: { id?: string; song_id: string; position: number; set_number?: number | null; vocal_parts?: unknown; key?: string | null }[],
+  opts?: { withVoices?: boolean; /** With the key each is played in here (330). */ withKeys?: boolean }
+): (SetlistStateSong & { key?: string | null })[] =>
   [...rows]
     .sort((a, b) => (a.set_number ?? 1) - (b.set_number ?? 1) || a.position - b.position || String(a.id ?? '').localeCompare(String(b.id ?? '')))
     .map((r) => ({
@@ -805,9 +844,10 @@ export const setlistOrder = (
       song_id: r.song_id,
       set_number: r.set_number ?? 1,
       ...(opts?.withVoices ? { vocal_parts: r.vocal_parts ?? null } : {}),
+      ...(opts?.withKeys ? { key: r.key ?? null } : {}),
     }));
 
-type SetlistExpected = SetlistState | Pick<SetlistState, 'songs'>;
+export type SetlistExpected = SetlistState | Pick<SetlistState, 'songs'>;
 
 /** `stored` is still what `expected` was, checked like 188 (ids and singers when expected has them). */
 export const setlistMatches = (stored: SetlistState, expected: SetlistState) =>
@@ -840,6 +880,8 @@ const setlistEntry = (entry: SetlistSongInput) => {
     song_id: item.song_id,
     set_number: setNumber,
     ...('notes' in item && item.notes !== undefined ? { notes: item.notes } : {}),
+    // Not sent, the row keeps the one it has (340).
+    ...('key' in item && item.key !== undefined ? { key: item.key || null } : {}),
   };
 };
 
@@ -874,10 +916,16 @@ export const replaceSetlistSongs = async (
     if (!res?.error) {
       const out = (res?.data ?? {}) as { previous?: PreviousSetlistRow[]; conflict?: boolean; current?: SetlistState; rows?: SavedSetlistRow[] };
       if (out.conflict && out.current) return { error: null, conflict: out.current };
+      // The keys went with the songs (340).
+      if (out.rows?.some((r) => 'key' in r)) return { error: null, previous: Array.isArray(out.previous) ? out.previous : [], rows: out.rows };
+      // A database without 340: after them.
+      const keys = await putSetlistKeys(setlistId, songs);
+      // Not saved whole: sent again, it finds its songs there and writes the keys.
+      if (keys.error) return { error: keys.error };
       return {
         error: null,
         previous: Array.isArray(out.previous) ? out.previous : [],
-        ...(Array.isArray(out.rows) ? { rows: out.rows } : {}),
+        ...(Array.isArray(out.rows) ? { rows: out.rows.map((r) => (keys.of.has(r.id) ? { ...r, key: keys.of.get(r.id)! } : r)) } : {}),
       };
     }
     if (!isMissingFunction(res.error)) return { error: res.error as unknown as Error };
@@ -886,8 +934,46 @@ export const replaceSetlistSongs = async (
   }
   // Database without 188 yet: the step-by-step save older builds use. The
   // name goes last, with the count, so a failed save never leaves it renamed.
-  return replaceSetlistSongsStepwise(setlistId, entries, name, expected);
+  const res = await replaceSetlistSongsStepwise(setlistId, entries, name, expected);
+  if (res.error || res.conflict) return res;
+  const keys = await putSetlistKeys(setlistId, songs);
+  return keys.error ? { error: keys.error } : res;
 };
+
+/** A database without the column yet (330): every song is in its own key there. */
+const noKeyColumn = (e: unknown) => ['42703', 'PGRST204'].includes(String((e as { code?: unknown } | null)?.code ?? ''));
+
+/**
+ * The keys of a setlist just saved (330), on the row each song has now, where the save can't be known to have written
+ * them (a database without 340, whose 188 gives a song its old row with the key it had there; an answer that never came).
+ * The n-th time a song is in the list is its n-th row. `of`: row id → key.
+ */
+export async function putSetlistKeys(setlistId: string, songs: SetlistSongInput[]): Promise<{ error: Error | null; of: Map<string, string | null> }> {
+  const of = new Map<string, string | null>();
+  const entries = songs.map((s) => (typeof s === 'string' ? { song_id: s } : s) as Exclude<SetlistSongInput, string>);
+  if (!entries.some((s) => s.key !== undefined)) return { error: null, of };
+  try {
+    const { data, error } = await supabase.from('setlist_songs').select('id, song_id, set_number, position, key').eq('setlist_id', setlistId);
+    if (error) throw error;
+    const left = [...((data ?? []) as { id: string; song_id: string; set_number: number | null; position: number; key: string | null }[])].sort(
+      (a, b) => (a.set_number ?? 1) - (b.set_number ?? 1) || a.position - b.position,
+    );
+    const writes: PromiseLike<{ error: unknown }>[] = [];
+    for (const s of [...entries].sort((a, b) => (a.set_number ?? 1) - (b.set_number ?? 1))) {
+      const at = left.findIndex((r) => r.song_id === s.song_id);
+      const row = at < 0 ? undefined : left.splice(at, 1)[0];
+      if (!row || s.key === undefined) continue;
+      const key = s.key || null;
+      of.set(row.id, key);
+      if ((row.key ?? null) !== key) writes.push(supabase.from('setlist_songs').update({ key }).eq('id', row.id));
+    }
+    const failed = (await Promise.all(writes)).find((r) => r.error)?.error;
+    if (failed) throw failed;
+    return { error: null, of };
+  } catch (error) {
+    return noKeyColumn(error) ? { error: null, of: new Map() } : { error: error as Error, of };
+  }
+}
 
 /**
  * Before 188: read, delete, insert (put the old rows back if that fails),
@@ -919,6 +1005,7 @@ const replaceSetlistSongsStepwise = async (
       set_number: number | null;
       notes: string | null;
       vocal_parts?: unknown;
+      key?: string | null;
     };
     const previousRows = (previous || []) as StoredRow[];
     // In play order, like 188 and the editor.
@@ -933,6 +1020,7 @@ const replaceSetlistSongsStepwise = async (
       if (!setlistMatches(current, { name: current.name, ...expected })) return { error: null, conflict: current };
     }
     const hasVoices = previousRows.some((r) => 'vocal_parts' in r);
+    const hasKeys = previousRows.some((r) => 'key' in r);
     // An entry naming its row keeps it (like 188); the rest match by song.
     const named = new Map<number, StoredRow>();
     entries.forEach((item, i) => {
@@ -953,6 +1041,7 @@ const replaceSetlistSongsStepwise = async (
         set_number: item.set_number,
         notes: 'notes' in item ? (item.notes ?? null) : kept?.notes ?? null,
         ...(hasVoices ? { vocal_parts: kept?.vocal_parts ?? null } : {}),
+        ...(hasKeys ? { key: kept?.key ?? null } : {}),
       };
     });
 
@@ -1054,12 +1143,15 @@ export const saveStageOrder = async (
   setlistId: string,
   rows: { id: string; song_id: string; set_number: number }[],
   /** With `id`: that row must still be in that place (188 checks row ids). */
-  saved: { songId: string; setNumber?: number; id?: string }[]
+  saved: { songId: string; setNumber?: number; id?: string }[],
+  /** Earlier orders of mine that may have landed: saved over them too. */
+  mine?: SeenRow[][]
 ): Promise<{ error: Error | null }> => {
-  const res = await replaceSetlistSongs(
-    setlistId,
-    rows.map((r) => ({ id: r.id, song_id: r.song_id, set_number: r.set_number })),
-    { expected: { songs: saved.map((s) => ({ ...(s.id ? { id: s.id } : {}), song_id: s.songId, set_number: s.setNumber ?? 1 })) } }
+  const res = await overMine(
+    (expected: SetlistExpected) => replaceSetlistSongs(setlistId, rows.map((r) => ({ id: r.id, song_id: r.song_id, set_number: r.set_number })), { expected }),
+    { songs: saved.map((s) => ({ ...(s.id ? { id: s.id } : {}), song_id: s.songId, set_number: s.setNumber ?? 1 })) },
+    mine,
+    rows
   );
   if (res.error) return { error: res.error };
   if (!res.conflict) return { error: null };

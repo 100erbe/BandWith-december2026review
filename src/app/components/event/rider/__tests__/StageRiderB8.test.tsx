@@ -16,6 +16,7 @@ import { render, screen, fireEvent, within, waitFor, act } from '@testing-librar
 
 vi.mock('@/lib/haptics', () => ({ haptic: { tap: vi.fn(), confirm: vi.fn(), selection: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 
+import { AboveButtonHome, AboveButtonSlot } from '@/app/components/bw/AboveButton';
 import { RiderStageContent, RiderStageScreen } from '../RiderStage';
 import { RiderStageCard } from '../RiderParts';
 import type { EventStageState } from '../useEventStage';
@@ -205,6 +206,31 @@ describe('259: "Venue agreed" holds for the version the venue agreed to', () => 
     await waitFor(() => expect(sendNewVersion).toHaveBeenCalled());
   });
 
+  it.each([['Brooklyn Bowl', 'The new version, to Brooklyn Bowl'], [undefined, 'The new version, to the venue']])('at the page’s foot what is sent, and to whom, stays beside Send, with the phone’s text enlarged too (%s)', (venueName, about) => {
+    const agreedBefore: EventRider = { ...rider, answer: { answer: 'ok', version: 3, at: '2026-12-10T15:00:00Z', name: 'Dana W.', role: 'Venue manager', note: null } };
+    const Page = () => {
+      const [foot, setFoot] = React.useState<HTMLElement | null>(null);
+      return (
+        <AboveButtonHome>
+          <main><AboveButtonSlot /></main>
+          <RiderStageContent
+            state={stateWith({ ...base, venueAgreed: false }, { rider: agreedBefore, changedAfterAgreed: true, sendNewVersion: vi.fn() } as Partial<EventStageState>)}
+            isAdmin eventTitle="Rooftop Session" venueName={venueName} people={[]} canEditPlot layout="stack" foot={foot}
+          />
+          <footer ref={setFoot} />
+        </AboveButtonHome>
+      );
+    };
+    document.body.classList.add('bw-large-text');
+    try {
+      render(<Page />);
+      expect(screen.getByRole('contentinfo').textContent).toBe(`${about}Send`);
+      expect(screen.getByRole('main')).toHaveTextContent('');
+    } finally {
+      document.body.classList.remove('bw-large-text');
+    }
+  });
+
   it('the share icon at the top sends the new version too', async () => {
     const sendNewVersion = vi.fn(async () => 'shared');
     const shareRiderLink = vi.fn(async () => 'shared');
@@ -227,7 +253,7 @@ describe('259: "Venue agreed" holds for the version the venue agreed to', () => 
     const agreedBefore: EventRider = { ...rider, answer: { answer: 'ok', version: 3, at: '2026-12-10T15:00:00Z', name: 'Dana W.', role: 'Venue manager', note: null } };
     render(<RiderStageCard rider={agreedBefore} stage={base} changed onOpen={vi.fn()} />);
     expect(screen.getByText('Changed after the venue agreed')).toBeTruthy();
-    expect(screen.queryByText(/Looks good/)).toBeNull();
+    expect(screen.queryByText(/Approved by/)).toBeNull();
   });
 
   it('while changed, the plain share link sends the new version (the old link shows the old answer)', async () => {

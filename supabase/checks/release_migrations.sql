@@ -36,6 +36,8 @@
 -- 204 (no function: its columns and check), 205 and 206 (bw_rider_view, which
 -- 206 redefines: redefined_functions.sql checks its final body; here their columns and checks),
 -- 207 (new functions only, none redefined later: its columns, functions and trigger),
+-- 330, 331 and 332 (2.0; no function of their own: a column, a table, two rows of app_flags),
+-- 340 (2.0; lines in the live bw_save_setlist_songs, read in its row),
 -- 210 (new functions only, none redefined later: its table, functions and trigger),
 -- 208 (new functions only: its table, policies and the trigger on events),
 -- 208 (its table, policies and the trigger on events; 209 redefines its function:
@@ -227,6 +229,9 @@ body(n, src) AS (
   SELECT p.proname::text, p.prosrc FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
 ),
 -- One row per marker: migration, function, a line of its final body.
+-- The rows of app_flags (173), read as text: naming the table would stop the whole check on a database without it.
+flag AS (SELECT CASE WHEN to_regclass('public.app_flags') IS NULL THEN '{}'::text[]
+                     ELSE xpath('//key/text()', query_to_xml('SELECT key FROM public.app_flags', true, false, ''))::text[] END AS keys),
 marker(m, f, txt) AS (VALUES
   ('209', 'bw_rider_view', '''monitor_mixes'', s.monitor_mixes,'),
   ('209', 'bw_rider_view', 'WHEN b.settings ->> ''stage_units'' IN (''metric'', ''imperial'') THEN b.settings ->> ''stage_units'''),
@@ -303,7 +308,7 @@ marker(m, f, txt) AS (VALUES
   ('187', 'bw_quote_link_message', 'WHERE a.link_id = v_link.id AND a.kind = ''client_message'' AND a.created_at > now() - interval ''1 hour'';'),
   ('187', 'bw_quote_link_set_outcome', 'WHERE e.id = public.bw_quote_gig_id(p_quote_id)'),
   ('187', 'bw_quote_link_set_outcome', 'PERFORM 1 FROM public.quotes q WHERE q.id = p_quote_id FOR UPDATE;'),
-  ('188', 'bw_save_setlist_songs', 'AS k(id uuid, song_id uuid, pos int, set_number int, has_notes boolean, notes text)'),
+  ('188', 'bw_save_setlist_songs', 'AS k(id uuid, song_id uuid, pos int, set_number int, has_notes boolean, notes text'),
   ('188', 'bw_save_setlist_songs', 'FROM jsonb_to_recordset(v_plan) AS k(id uuid, pos int)'),
   ('188', 'bw_save_setlist_songs', 'FROM n JOIN prev p ON p.id = n.want AND p.song_id = n.song_id'),
   ('188', 'bw_save_setlist_songs', 'v_exp := CASE WHEN jsonb_typeof(p_expected -> ''songs'') = ''array'' THEN p_expected -> ''songs'' ELSE ''[]''::jsonb END;'),
@@ -351,7 +356,7 @@ marker(m, f, txt) AS (VALUES
   ('232', 'bw_band_invitations', 'THEN left(split_part(bi.email, ''@'', 1), 2) || ''•••@'' || split_part(bi.email, ''@'', 2)'),
   ('233', 'bw_trg_quote_notification_text', 'AND public.bw_is_band_admin(q.band_id, NEW.user_id);'),
   ('233', 'bw_deputy_request_reply', 'SELECT * INTO v_row FROM public.deputy_requests WHERE token = p_token FOR UPDATE;'),
-  ('235', 'bw_live_pack_mark_stale', 'AND coalesce(e.event_date, e.date) >= current_date - 1'),
+  ('235', 'bw_live_pack_mark_stale', 'OR (p_song_id IS NOT NULL AND e.setlist_id IS NOT NULL AND EXISTS ('),
   ('235', 'bw_trg_live_pack_stale_song', 'WHERE o -> k IS DISTINCT FROM n -> k'),
   ('241', 'bw_billing_apply', 'OR (a.last_event_at = v_at AND a.status = ''ended'' AND v_status <> ''ended'')) THEN'),
   ('243', 'bw_billing_apply', 'AND (o.payer_user_id::text = ANY (COALESCE(v_from, ''{}'')) OR o.provider_customer_id = ANY (COALESCE(v_from, ''{}'')))'),
@@ -612,7 +617,51 @@ marker(m, f, txt) AS (VALUES
   ('301', 'bw_trg_poll_gone', 'b8 12-20 #287: a poll gone while open tells who voted or was asked.'),
   ('301', 'bw_poll_gone_notify', 'SELECT p.created_by FROM public.rehearsal_polls p WHERE p.id = p_poll AND v_actor IS NOT NULL'),
   ('301', 'bw_trg_band_file_added', 'b8 12-20 #292: new band files, one inbox line.'),
-  ('241', 'bw_band_effective_plan', 'WHEN public.bw_billing_account_over(a.cancel_at, a.current_period_end, g.days, p_at) THEN ''free''')
+  ('241', 'bw_band_effective_plan', 'WHEN public.bw_billing_account_over(a.cancel_at, a.current_period_end, g.days, p_at) THEN ''free'''),
+  ('320', 'bw_save_score', 'RETURN jsonb_build_object(''unused'', public.bw_score_files_unused(v_band, p_song_id, v_old));'),
+  ('323', 'bw_notify_setlist', 'AND NOT EXISTS (SELECT 1 FROM public.events e WHERE e.setlist_id = s.id) THEN'),
+  ('323', 'bw_trg_joined_name', 'AND (lower(r.data ->> ''member_name'') = lower(NEW.email) OR r.data ->> ''member_name'' = ''A member'')) was'),
+  ('325', 'bw_my_space', 'INSERT INTO bands (name, personal_owner) VALUES (''My songs'', v_uid)'),
+  ('325', 'bw_guard_personal_bands', 'CONTINUE WHEN r.now_mode IS NOT DISTINCT FROM r.mode || ''\000'';'),
+  ('334', 'bw_trg_personal_mark', 'RAISE EXCEPTION ''too_many_marks'' USING ERRCODE = ''check_violation'';'),
+  ('336', 'bw_trg_song_pages_left', 'UPDATE song_pages SET chart_ref = NEW.chart_url'),
+  ('326', 'bw_bring_songs', 'INSERT INTO song_links (song_id, owner_id, band_id, band_name, source_song_id, base, recording)'),
+  ('327', 'bw_tidy_voice_lines', 'IF length(v_line) > 2000 OR public.bw_is_lyric_heading(v_line) THEN'),
+  ('327', 'bw_trg_my_songs_going', 'DELETE FROM songs s WHERE s.id = g.song_id AND s.status = ''suggested'' AND NOT EXISTS (SELECT 1 FROM setlist_songs r WHERE r.song_id = s.id);'),
+  ('333', 'bw_keep_bar_marks', 'IF v_bars = ''[]'' AND NOT p_all THEN RETURN; END IF;'),
+  ('333', 'bw_take_band_marks', 'v_same := public.bw_same_song_part(p_base, v_mine, ''words'');'),
+  ('335', 'bw_trg_song_files_kept', 'RAISE EXCEPTION ''BW_FILE_IN_USE: this song has a recording and a backing track (BW_SONG_TWO_FILES). Update BandWith to change one of them'''),
+  ('336', 'bw_song_pages_unused', 'RAISE EXCEPTION ''Only band admins can tidy the pages'' USING ERRCODE = ''42501'';'),
+  ('337', 'bw_trg_song_news', 'WHERE u IS DISTINCT FROM auth.uid() AND u IS DISTINCT FROM NEW.added_by'),
+  ('337', 'bw_trg_song_added_once', 'NEW.data := NEW.data - ''kind'' - ''server'';'),
+  ('337', 'bw_song_updated_write', 'AND g.status IN (''accepted'', ''accepted_edited'') AND g.reviewed_at > p_since - interval ''1 minute'')'),
+  ('337', 'bw_song_news_text', 'L’ha suggerito {who} e ora è nel repertorio.'),
+  ('337', 'bw_song_notice_flush', 'HAVING max(w.queued_at) <= now() - interval ''2 minutes'' OR min(w.first_at) <= now() - interval ''10 minutes'''),
+  ('338', 'bw_trg_event_paid_amount', 'greatest(NEW.deposit_amount, (SELECT max(l.deposit_received_amount) FROM public.quote_links l'),
+  ('339', 'bw_event_night_from', 'p_rule -> ''skip_dates'' ? to_char(p_first, ''YYYY-MM-DD'') THEN p_first + 1 ELSE p_from END'),
+  ('339', 'bw_event_nights', 'WHILE v_night <= p_to AND cardinality(v_nights) < 400 LOOP'),
+  ('339', 'bw_live_pack_night_passed', '(s.downloaded_at AT TIME ZONE z.zone)::date) < w.event_date'),
+  ('339', 'bw_live_pack_downloaded', 'AND NEW.downloaded_at > o.created_at - interval ''1 hour'''),
+  ('339', 'bw_nights_day', 'CASE WHEN p_created > x.at - interval ''1 day'' THEN NULL'),
+  ('339', 'bw_nights_zone', 'PERFORM now() AT TIME ZONE v_zone;'),
+  ('339', 'bw_my_kept_nights', 'FROM public.event_member_nights k WHERE k.user_id = auth.uid()'),
+  ('339', 'bw_nights_rule', 'THEN p_rule - ''skip_dates'' ELSE p_rule END'),
+  ('339', 'bw_keep_nights', 'v_from := greatest(v_from, p_day - 2800);'),
+  ('339', 'bw_trg_event_member_nights', 'ELSIF ''declined'' IN (v_old, v_new) THEN'),
+  ('339', 'bw_trg_event_nights', 'PERFORM public.bw_keep_nights(OLD, v_users, v_joined, NULL, v_day,'),
+  ('339', 'bw_trg_band_member_nights', 'CASE WHEN TG_OP = ''DELETE'' THEN v_day ELSE ''infinity''::date END);'),
+  ('341', 'bw_event_notice_day', 'IF v_skip ? to_char(v_cur, ''YYYY-MM-DD'') THEN v_out := v_cur; ELSE v_last := v_cur; END IF;'),
+  ('341', 'bw_trg_app_notice_next_night', 'IF v_day = v_first THEN RETURN NEW; END IF;'),
+  ('341', 'bw_trg_notice_whose_event', 'NEW.data := NEW.data - k;'),
+  ('341', 'bw_trg_notice_whose_event', 'FROM public.rehearsal_polls p WHERE p.id = v_id AND NOT coalesce(public.bw_is_band_member(p.band_id), false)'),
+  ('342', 'bw_quote_tell_apart', 'DO UPDATE SET state = excluded.state, told_at = now() WHERE t.state <> excluded.state;'),
+  ('342', 'bw_quote_apart_text', '"de":"{name} möchte annehmen"'),
+  ('342', 'bw_quote_save_current', 'IF FOUND AND v_at IS DISTINCT FROM p_read_at THEN'),
+  ('342', 'bw_quote_apart_state', 'concat_ws(''|'', e.id, coalesce(e.event_date, e.date)'),
+  ('342', 'bw_trg_quote_apart_forget', 'AND public.bw_quote_apart_state(q.id) IS NULL;'),
+  ('342', 'bw_quote_no_again', 'AND n.type::text = ''quote_declined'' AND n.created_at >= l.responded_at'),
+  ('343', 'bw_trg_quote_sent_kept', 'NEW.sent_at := OLD.sent_at;'),
+  ('344', 'bw_344_lines', '''called_off'', coalesce(v_gig_status = ''cancelled'', false)')
 ),
 -- Where each proof comes from: the PR that owns the migration
 -- (supabase/checks/release-sources.txt; its branch head is what the markers
@@ -733,7 +782,27 @@ source(m, pr) AS (VALUES
   ('313', '#788'),
   ('313 rules', '#788'),
   ('314', '#787'),
-  ('315', '#791')
+  ('315', '#791'),
+  ('320', '#800'),
+  ('323', '#814'),
+  ('325', '#814'),
+  ('326', '#814'),
+  ('327', '#814'),
+  ('330', '#814'),
+  ('331', '#814'),
+  ('332', '#814'),
+  ('333', '#814'),
+  ('334', '#814'),
+  ('335', '#814'),
+  ('336', '#814'),
+  ('337', '#814'),
+  ('338', '#814'),
+  ('339', '#814'),
+  ('340', '#814'),
+  ('341', '#814'),
+  ('342', '#814'),
+  ('343', '#814'),
+  ('344', '#814')
 ),
 marked(m, ok, fns) AS (
   SELECT k.m,
@@ -1420,6 +1489,239 @@ FROM (VALUES
   -- 315 (Dec 23): an App Store subscription bought again after it ended (the proof is its line, marker above).
   ('315', NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_billing_apply(text,jsonb,boolean)'), 'EXECUTE'), true),
           'bw_billing_apply, closed to signed-in users'),
+  -- 320 (Dec 24, applied Dec 24): digital scores, a part for each player.
+  ('320', EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.song_scores') AND c.relrowsecurity)
+          AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.song_score_players') AND c.relrowsecurity)
+          AND coalesce(has_table_privilege('authenticated', to_regclass('public.song_scores'), 'SELECT'), false)
+          AND NOT coalesce(has_table_privilege('authenticated', to_regclass('public.song_scores'), 'INSERT, UPDATE, DELETE'), true)
+          AND NOT coalesce(has_table_privilege('anon', to_regclass('public.song_scores'), 'SELECT, INSERT, UPDATE, DELETE'), true)
+          AND coalesce(has_table_privilege('authenticated', to_regclass('public.song_score_players'), 'SELECT'), false)
+          AND NOT coalesce(has_table_privilege('authenticated', to_regclass('public.song_score_players'), 'INSERT, UPDATE, DELETE'), true)
+          AND NOT coalesce(has_table_privilege('anon', to_regclass('public.song_score_players'), 'SELECT, INSERT, UPDATE, DELETE'), true)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_save_score(uuid,text,text,jsonb,jsonb,text,jsonb)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_save_score(uuid,text,text,jsonb,jsonb,text,jsonb)'), 'EXECUTE'), true)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_assign_score_parts(uuid,jsonb)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_assign_score_parts(uuid,jsonb)'), 'EXECUTE'), true)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_remove_score(uuid)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_remove_score(uuid)'), 'EXECUTE'), true)
+          AND EXISTS (SELECT 1 FROM storage.buckets b WHERE b.id = 'song-scores' AND NOT b.public)
+          AND (SELECT count(*) = 3 FROM pg_policies p WHERE p.schemaname = 'storage' AND p.tablename = 'objects' AND p.policyname IN ('bw_song_scores_select', 'bw_song_scores_insert', 'bw_song_scores_delete')),
+          'tables song_scores and song_score_players, read by signed-in users, written by three functions only; private bucket song-scores with its three policies'),
+  -- 323 (2.0): notices that said the wrong thing. Ten live bodies change; redefined_functions.sql has the ones the release shares.
+  ('323', EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'bw_joined_name' AND tg.tgrelid = to_regclass('public.profiles') AND tg.tgenabled <> 'D')
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_app_text' AND strpos(src, '" Il tuo compenso: {fee}."') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_i18n_short_date' AND strpos(src, '323: as the app writes it') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_trg_member_fee_changed' AND strpos(src, 'Dy, Mon FMDD') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_deputy_notify' AND strpos(src, 'Dy, Mon FMDD') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_plan_ending_text' AND strpos(src, 'Mon FMDD, YYYY') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_trg_band_member_changed' AND strpos(src, 'nullif(btrim(bi.invitee_name), '''')') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_trg_event_changed' AND strpos(src, '''FMHH12:MI AM''') > 0),
+          'trigger bw_joined_name on profiles; the days and hours as the app writes them; the name on the invite'),
+  -- 325 (2.0): My songs, each person's own place. The column no app reads (nor writes: a grant on the whole table would let it, the two triggers don't), the guard on every other table with a band_id, the four questions.
+  ('325', EXISTS (SELECT 1 FROM col WHERE t = 'bands' AND c = 'personal_owner')
+          AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.bands') AND a.attname = 'personal_owner'
+                         AND (has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT') OR has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT')))
+          AND (SELECT count(*) = 4 FROM body WHERE n IN ('bw_is_band_member', 'bw_is_band_admin', 'bw_my_band_ids', 'bw_my_admin_band_ids') AND strpos(src, 'personal_owner') > 0)
+          AND (SELECT count(*) = 3 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.bands') AND tg.tgname IN ('on_band_created', 'bw_plan_bands', 'bw_early_months_new_band')
+                 AND strpos(pg_get_triggerdef(tg.oid), 'personal_owner IS NULL') > 0)
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'aa_bw_personal_band' AND tg.tgrelid = to_regclass('public.events') AND tg.tgenabled <> 'D')
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'aa_bw_personal_owner' AND tg.tgrelid = to_regclass('public.bands') AND tg.tgenabled <> 'D')
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'aa_bw_personal_owner_new' AND tg.tgrelid = to_regclass('public.bands') AND tg.tgenabled <> 'D')
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_my_space(boolean)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_my_space(boolean)'), 'EXECUTE'), true)
+          AND (SELECT count(*) = 2 FROM pg_policies p WHERE p.schemaname = 'storage' AND p.tablename = 'objects' AND p.permissive = 'RESTRICTIVE' AND p.policyname IN ('bw_place_uploads_insert', 'bw_place_uploads_update')),
+          'column bands.personal_owner, closed to the apps; the four questions of membership know it; a new band''s three triggers skip it; every other table with a band_id refuses it (supabase/checks/325_my_songs.sql names one that doesn''t); bw_my_space'),
+  -- 326 (2.0): a song of mine and the same one in a band.
+  ('326', EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.song_links') AND c.relrowsecurity)
+          AND coalesce(has_table_privilege('authenticated', to_regclass('public.song_links'), 'SELECT'), false)
+          AND NOT coalesce(has_table_privilege('authenticated', to_regclass('public.song_links'), 'INSERT, UPDATE, DELETE'), true)
+          AND NOT coalesce(has_table_privilege('anon', to_regclass('public.song_links'), 'SELECT, INSERT, UPDATE, DELETE'), true)
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'aa_bw_personal_band' AND tg.tgrelid = to_regclass('public.song_links') AND tg.tgenabled <> 'D')
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_bring_songs(uuid,uuid[],uuid)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_bring_songs(uuid,uuid[],uuid)'), 'EXECUTE'), true)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_my_song_links(uuid)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_my_song_links(uuid)'), 'EXECUTE'), true)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_take_band_song(uuid,uuid,text[],jsonb)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_take_band_song(uuid,uuid,text[],jsonb)'), 'EXECUTE'), true)
+          AND NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_copy_song_row(public.songs,uuid,uuid,text,boolean)'), 'EXECUTE'), true)
+          AND NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_write_song_parts(uuid,jsonb,text[])'), 'EXECUTE'), true)
+          AND (SELECT count(*) = 1 FROM pg_policies p WHERE p.schemaname = 'storage' AND p.tablename = 'objects' AND p.policyname IN ('bw_personal_files_own_delete')),
+          'table song_links, read by its owner, written by no app; bw_bring_songs, bw_my_song_links, bw_take_band_song, signed-in users only'),
+  -- 327 (2.0): a song or a version proposed to a band.
+  ('327', EXISTS (SELECT 1 FROM col WHERE t = 'song_suggestions' AND c = 'from_my_songs')
+          AND EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conname = 'song_suggestions_kind_check' AND k.conrelid = to_regclass('public.song_suggestions') AND strpos(pg_get_constraintdef(k.oid), 'version') > 0)
+          AND EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = 'song_suggestions' AND p.policyname = 'song_suggestions_not_by_hand' AND p.permissive = 'RESTRICTIVE')
+          AND EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = 'songs' AND p.policyname = 'songs_proposed_admins_only' AND p.permissive = 'RESTRICTIVE')
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_trg_song_suggestion_fill' AND strpos(src, 'PERFORM public.bw_song_proposal_fits(NEW.proposed);') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_song_suggestion_text' AND strpos(src, 'WHEN ''version.title'' THEN') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_trg_song_suggested' AND strpos(src, 'current_setting(''bw.from_my_songs'', true)') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_review_song_suggestion' AND strpos(src, 'IF g.kind = ''version'' THEN') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_notify_song_updated' AND strpos(src, 'IF public.bw_song_proposed_quietly(p_song_id) THEN RETURN 0; END IF;') > 0
+                      AND strpos(src, 'g.created_by = u AND g.reviewed_by = v_uid') > 0)
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'bw_notifications_my_songs_again' AND tg.tgrelid = to_regclass('public.notifications') AND tg.tgenabled <> 'D')
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'bw_my_songs_left_band' AND tg.tgrelid = to_regclass('public.band_members') AND tg.tgenabled <> 'D')
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'bw_my_songs_link_gone' AND tg.tgrelid = to_regclass('public.song_links') AND tg.tgenabled <> 'D')
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'bw_my_songs_going' AND tg.tgrelid = to_regclass('public.bands') AND tg.tgenabled <> 'D')
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_propose_song(uuid,uuid,text,jsonb)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_propose_song(uuid,uuid,text,jsonb)'), 'EXECUTE'), true)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_review_song_version(uuid,text,text[],text,jsonb)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_review_song_version(uuid,text,text[],text,jsonb)'), 'EXECUTE'), true)
+          AND NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_accept_song_parts(uuid,jsonb,text[])'), 'EXECUTE'), true),
+          'column song_suggestions.from_my_songs, the kind version, two restrictive policies, four triggers, a line in five live functions; bw_propose_song and bw_review_song_version, signed-in users only'),
+  -- 330 (2.0): the key a song is played in, in one setlist.
+  ('330', (SELECT count(*) = 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.setlist_songs') AND a.attname IN ('key') AND NOT a.attisdropped
+                 AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT') AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT') AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE'))
+          AND EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conname = 'setlist_songs_key_shape' AND k.conrelid = to_regclass('public.setlist_songs') AND k.convalidated)
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'bw_live_pack_stale_setlist_songs_upd' AND tg.tgrelid = to_regclass('public.setlist_songs') AND strpos(pg_get_triggerdef(tg.oid), 'old.key IS DISTINCT FROM new.key') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_deputy_request_extras' AND strpos(src, '''key'', coalesce(ss.key,') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_deputy_request_rehearsal' AND strpos(src, '''key'', coalesce(ss.key,') > 0),
+          'column setlist_songs.key with its grants and its check; 235''s trigger watches it; a sub reads it'),
+  -- 331 (2.0): how each person reads their songs (no function: its table and its one policy).
+  ('331', EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.song_page_prefs') AND c.relrowsecurity)
+          AND coalesce(has_table_privilege('authenticated', to_regclass('public.song_page_prefs'), 'SELECT') AND has_table_privilege('authenticated', to_regclass('public.song_page_prefs'), 'INSERT') AND has_table_privilege('authenticated', to_regclass('public.song_page_prefs'), 'DELETE'), false)
+          AND NOT coalesce(has_table_privilege('anon', to_regclass('public.song_page_prefs'), 'SELECT, INSERT, UPDATE, DELETE'), true)
+          AND (SELECT count(*) = 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = 'song_page_prefs' AND strpos(p.qual, 'auth.uid()') > 0 AND strpos(p.with_check, 'auth.uid()') > 0),
+          'table song_page_prefs, its owner only'),
+  -- 332 (2.0): the two switches (no function: its rows; on or off, they are there).
+  ('332', (SELECT keys @> ARRAY['song_page_v2', 'my_songs'] FROM flag),
+          'app_flags rows song_page_v2 and my_songs'),
+  -- 333 (2.0): what a band writes on a song. The live bodies it changes: redefined_functions.sql.
+  ('333', (SELECT count(*) = 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.songs') AND a.attname IN ('band_marks') AND NOT a.attisdropped
+                 AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT') AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT') AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE'))
+          AND EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conname = 'songs_band_marks_shape' AND k.conrelid = to_regclass('public.songs') AND k.convalidated)
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'bw_live_pack_song' AND tg.tgrelid = to_regclass('public.songs') AND strpos(pg_get_triggerdef(tg.oid), 'old.band_marks IS DISTINCT FROM new.band_marks') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_take_band_song' AND strpos(src, 'public.bw_take_band_marks(') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_bring_songs' AND strpos(src, 'public.bw_link_base(src, v_mine)') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_propose_song' AND strpos(src, 'public.bw_link_base(s, m.id)') > 0)
+          AND NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_take_band_marks(uuid,jsonb,jsonb,text[])'), 'EXECUTE'), true),
+          'column songs.band_marks with its grants and its check; 215''s trigger watches it; the copies and My songs carry it'),
+  -- 334 (2.0): what a person writes on a song with the pencil.
+  ('334', EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.song_personal_marks') AND c.relrowsecurity)
+          AND coalesce(has_table_privilege('authenticated', to_regclass('public.song_personal_marks'), 'SELECT') AND has_table_privilege('authenticated', to_regclass('public.song_personal_marks'), 'INSERT') AND has_table_privilege('authenticated', to_regclass('public.song_personal_marks'), 'DELETE'), false)
+          AND NOT coalesce(has_table_privilege('anon', to_regclass('public.song_personal_marks'), 'SELECT, INSERT, UPDATE, DELETE'), true)
+          AND (SELECT count(*) = 4 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = 'song_personal_marks' AND strpos(coalesce(p.qual, p.with_check), 'auth.uid()') > 0)
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'song_personal_marks_keep' AND tg.tgrelid = to_regclass('public.song_personal_marks') AND tg.tgenabled <> 'D')
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_bring_songs' AND strpos(src, 'INSERT INTO song_personal_marks (song_id, user_id, mark, created_at)') > 0),
+          'table song_personal_marks, its author only, four policies; bw_bring_songs brings them'),
+  -- 335 (2.0): a song's recording and its backing track. The live bodies it changes: redefined_functions.sql.
+  ('335', (SELECT count(*) = 2 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.songs') AND a.attname IN ('other_audio_url', 'other_audio_timing') AND NOT a.attisdropped
+                 AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT') AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT') AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE'))
+          AND (SELECT count(*) = 4 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.songs') AND tg.tgenabled <> 'D' AND tg.tgname IN ('a_bw_song_files_named', 'aa_bw_song_two_files', 'ab_bw_song_files_kept', 'ac_bw_song_timing_file'))
+          AND (SELECT count(*) = 2 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.songs') AND tg.tgname IN ('songs_file_not_removed', 'songs_file_left') AND strpos(pg_get_triggerdef(tg.oid), 'other_audio_url') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_copy_song_row' AND strpos(src, 'other_audio_timing') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_my_song_links' AND strpos(src, 'other_audio_url') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_song_file_used_by_song' AND strpos(src, 'other_audio_url') > 0)
+          AND to_regclass('public.songs_other_audio_ref_idx') IS NOT NULL,
+          'columns songs.other_audio_url and other_audio_timing with their grants; four triggers in their order; 197''s clean-up looks at the second file too'),
+  -- 336 (2.0): a song's pages, photos and PDFs beyond its first file.
+  ('336', EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.song_pages') AND c.relrowsecurity)
+          AND coalesce(has_table_privilege('authenticated', to_regclass('public.song_pages'), 'SELECT'), false)
+          AND NOT coalesce(has_table_privilege('authenticated', to_regclass('public.song_pages'), 'INSERT, UPDATE, DELETE'), true)
+          AND NOT coalesce(has_table_privilege('anon', to_regclass('public.song_pages'), 'SELECT, INSERT, UPDATE, DELETE'), true)
+          AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.song_page_files_left') AND c.relrowsecurity)
+          AND NOT coalesce(has_table_privilege('authenticated', to_regclass('public.song_page_files_left'), 'SELECT, INSERT, UPDATE, DELETE'), true)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_save_song_pages(uuid,text,jsonb,jsonb,jsonb,timestamptz)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_save_song_pages(uuid,text,jsonb,jsonb,jsonb,timestamptz)'), 'EXECUTE'), true)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_song_pages_unused(uuid)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_song_pages_unused(uuid)'), 'EXECUTE'), true)
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'songs_pages_left' AND tg.tgrelid = to_regclass('public.songs') AND tg.tgenabled <> 'D')
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'song_pages_files_left' AND tg.tgrelid = to_regclass('public.song_pages') AND tg.tgenabled <> 'D')
+          AND EXISTS (SELECT 1 FROM storage.buckets b WHERE b.id = 'song-pages' AND NOT b.public)
+          AND (SELECT count(*) = 3 FROM pg_policies p WHERE p.schemaname = 'storage' AND p.tablename = 'objects' AND p.policyname IN ('bw_song_pages_select', 'bw_song_pages_insert', 'bw_song_pages_delete'))
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_plan_storage_bytes' AND strpos(src, 'o.bucket_id IN (''song-files'', ''song-pages'')') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_plan_storage_ok' AND strpos(src, '''song-files'', ''song-pages'',') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_place_upload_ok' AND strpos(src, '''song-pages''') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_personal_band_tables' AND strpos(src, '''song_pages''') > 0)
+          AND (SELECT keys @> ARRAY['song_pages'] FROM flag),
+          'tables song_pages (read by signed-in users, written by its function) and song_page_files_left (closed); private bucket song-pages with its three policies, counted in the band''s storage; app_flags row song_pages'),
+  -- 337 (2.0): new songs in the band told once, grouped; the author of a correction told once; a sub reads the song's own key.
+  ('337', EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.song_notice_queue') AND c.relrowsecurity)
+          AND NOT coalesce(has_table_privilege('authenticated', to_regclass('public.song_notice_queue'), 'SELECT, INSERT, UPDATE, DELETE'), true)
+          AND NOT coalesce(has_table_privilege('anon', to_regclass('public.song_notice_queue'), 'SELECT, INSERT, UPDATE, DELETE'), true)
+          AND NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_song_notice_flush()'), 'EXECUTE'), true)
+          AND (SELECT count(*) = 2 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.songs') AND tg.tgenabled <> 'D' AND tg.tgname IN ('songs_news_insert', 'songs_news_update'))
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.notifications') AND tg.tgenabled <> 'D' AND tg.tgname = 'bw_notifications_song_added_once')
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_trg_dispatch_push' AND strpos(src, '''song_updated'', ''song_added'')') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_notify_song_updated' AND strpos(src, 'song_notice_queue') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_notify_song_suggestion_outcome' AND strpos(src, 'still_mine') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_deputy_request_extras' AND strpos(src, '''own_key''') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_deputy_request_rehearsal' AND strpos(src, '''own_key''') > 0),
+          'table song_notice_queue (closed), emptied every minute by bw_song_notice_flush; two triggers on songs, one on notifications; one line more in five live bodies'),
+  -- 338 (2.0): what the client had paid, kept when the price changes or the gig is cancelled, read by admins only; a fee paid on a cancelled gig is on the statement.
+  ('338', (SELECT count(*) = 4 AND NOT bool_or(has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT') OR has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT'))
+             FROM pg_attribute a WHERE a.attrelid = to_regclass('public.events') AND NOT a.attisdropped AND a.attname IN ('paid_amount', 'paid_later_amount', 'paid_later_on', 'kept_amount'))
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.events') AND tg.tgenabled <> 'D' AND tg.tgname = 'bw_event_paid_amount')
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_event_private' AND strpos(src, '''paid_amount'', e.paid_amount') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_money_overview' AND strpos(src, 'g.paid_later_on BETWEEN') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_member_statement' AND strpos(src, 'AND em.paid_at IS NOT NULL') > 0),
+          'columns paid_amount, paid_later_amount, paid_later_on, kept_amount on events (no grant to read them), kept by a trigger of its own; a line more in three live bodies'),
+  -- 339 (2.0): a repeating rehearsal after its first night: the offline copies look at its next night, the member numbers count each one.
+  ('339', to_regprocedure('public.bw_event_nights(date, boolean, jsonb, date, date)') IS NOT NULL
+          AND NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_event_night_from(date, boolean, jsonb, date)'), 'EXECUTE'), true)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_live_pack_window_events' AND strpos(src, 'bw_event_night_from') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_live_pack_queue' AND strpos(src, 'bw_event_night_from') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_live_pack_mark_stale' AND strpos(src, 'bw_event_night_from') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_live_pack_invite_row' AND strpos(src, '''night''') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_live_pack_invite_sweep' AND strpos(src, 'r.first_night') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_live_pack_downloaded' AND strpos(src, 'EXCEPTION WHEN others') > 0)
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.live_pack_status') AND tg.tgenabled <> 'D' AND tg.tgname = 'bw_live_pack_status_told')
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_live_pack_remind' AND strpos(src, 'bw_live_pack_night_passed') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_member_stats' AND strpos(src, 'bw_event_nights') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_member_stats' AND strpos(src, 'event_member_nights') > 0)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_my_kept_nights()'), 'EXECUTE') AND NOT has_function_privilege('anon', to_regprocedure('public.bw_my_kept_nights()'), 'EXECUTE'), false)
+          AND to_regclass('public.event_member_nights') IS NOT NULL
+          AND coalesce(NOT has_table_privilege('authenticated', to_regclass('public.event_member_nights'), 'SELECT, INSERT, UPDATE, DELETE'), false)
+          AND coalesce(NOT has_table_privilege('anon', to_regclass('public.event_member_nights'), 'SELECT, INSERT, UPDATE, DELETE'), false)
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'bw_event_member_nights' AND tg.tgrelid = to_regclass('public.event_members'))
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'bw_event_0000_nights' AND tg.tgrelid = to_regclass('public.events'))
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgname = 'bw_band_member_00_nights' AND tg.tgrelid = to_regclass('public.band_members')),
+          'functions bw_event_night_from, bw_event_nights, bw_live_pack_night_passed and bw_live_pack_downloaded (its trigger on live_pack_status), table event_member_nights (no app can touch it; bw_my_kept_nights gives a person their own) kept by triggers on event_members, events and band_members, not callable by users; a line or two more in six live-pack bodies and in bw_member_stats'),
+  -- 340 (2.0): a setlist's keys saved with its songs, in one transaction.
+  ('340', EXISTS (SELECT 1 FROM body WHERE n = 'bw_save_setlist_songs' AND strpos(src, 'key = CASE WHEN k.has_key THEN k.key ELSE ss.key END') > 0
+                    AND strpos(src, '(setlist_id, song_id, position, set_number, notes, key)') > 0 AND strpos(src, 'jsonb_build_object(''key'', ss.key)') > 0)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_save_setlist_songs(uuid,jsonb,text,jsonb)'), 'EXECUTE'), false)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_save_setlist_songs(uuid,jsonb,text,jsonb)'), 'EXECUTE'), true),
+          'bw_save_setlist_songs reads and gives back each song''s key, signed-in users only'),
+  -- 341 (2.0): a notice of a repeating rehearsal says its next night, or the last it had (the lines: redefined_functions.sql).
+  ('341', to_regprocedure('public.bw_event_notice_day(date, boolean, jsonb, uuid)') IS NOT NULL
+          AND NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_event_notice_day(date, boolean, jsonb, uuid)'), 'EXECUTE'), true)
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.notifications') AND tg.tgenabled <> 'D' AND tg.tgname = 'bw_notifications_0_next_night')
+          AND EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.notifications') AND tg.tgenabled <> 'D' AND tg.tgname = 'bw_notifications_00_whose_event')
+          AND NOT EXISTS (SELECT 1 FROM body WHERE n IN ('bw_trg_stage_manager_notify', 'bw_deputy_covered_notify', 'bw_deputy_booked_notify') AND strpos(src, 'Dy, Mon DD') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_i18n_short_date' AND strpos(src, 'WHEN ''pt'' THEN '' de''') > 0)
+          AND (SELECT count(*) = 11 FROM body WHERE strpos(src, 'public.bw_event_notice_day(') > 0
+                AND n IN ('bw_trg_event_changed', 'bw_trg_server_notification_text', 'bw_trg_app_notification_text', 'bw_trg_event_b8_mark', 'bw_trg_event_details_notice', 'bw_trg_deputy_gig_changed',
+                          'bw_trg_deputy_notification_text', 'bw_deputy_request_reply', 'bw_deputy_notify', 'bw_deputy_covered_notify', 'bw_deputy_booked_notify'))
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_trg_event_b8_put_back' AND strpos(src, 'm ->> ''next_day''') > 0),
+          'functions bw_event_notice_day, bw_trg_app_notice_next_night and bw_trg_notice_whose_event (their triggers on notifications), not callable by users; a line or two in thirteen live bodies that write notices, and the day written as the app writes it in bw_i18n_short_date'),
+  -- 342 (2.0): a client's yes refused because the gig has another date or time than its quote tells the band's admins, once.
+  ('342', EXISTS (SELECT 1 FROM body WHERE n = 'bw_quote_link_respond' AND strpos(src, 'PERFORM public.bw_quote_tell_apart(v_link.quote_id); -- 342') > 0 AND strpos(src, 'PERFORM public.bw_quote_no_again(v_link.id, v_reason); -- 342') > 0)
+          AND (SELECT count(*) = 2 FROM body WHERE strpos(src, CASE n WHEN 'bw_quote_balance_publish_checked' THEN 'v_dep := least(v_dep, (SELECT round(e.kept_amount, 2)' WHEN 'bw_quote_link_view' THEN 'CASE WHEN e.kept_amount IS NOT NULL OR e.paid_later_amount IS NOT NULL THEN round(e.paid_amount' END) > 0)
+          AND (SELECT count(*) = 2 FROM pg_trigger t WHERE t.tgname = 'bw_quote_apart_forget' AND t.tgrelid IN (to_regclass('public.events'), to_regclass('public.quotes')))
+          AND NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_quote_tell_apart(uuid)'), 'EXECUTE'), true)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_quote_tell_apart(uuid)'), 'EXECUTE'), true)
+          AND coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_quote_save_current(uuid,timestamptz,jsonb,jsonb,jsonb)'), 'EXECUTE') AND NOT has_function_privilege('anon', to_regprocedure('public.bw_quote_save_current(uuid,timestamptz,jsonb,jsonb,jsonb)'), 'EXECUTE'), false)
+          AND (SELECT count(*) = 2 FROM body WHERE n IN ('bw_sub_email_gate', 'bw_sub_email_withdrawn') AND strpos(src, 'public.bw_event_notice_day(') > 0)
+          AND EXISTS (SELECT 1 FROM body WHERE n = 'bw_trg_band_member_left_spots' AND strpos(src, '(f.day IS NOT NULL OR f.first IS NULL)') > 0)
+          AND NOT coalesce(has_function_privilege('anon', to_regprocedure('public.bw_accept_invitation(uuid,uuid)'), 'EXECUTE')
+                           OR has_function_privilege('anon', to_regprocedure('public.bw_decline_invitation(uuid)'), 'EXECUTE')
+                           OR has_function_privilege('anon', to_regprocedure('public.bw_my_pending_invitations()'), 'EXECUTE')
+                           OR has_function_privilege('anon', to_regprocedure('public.bw_trg_song_updated_by()'), 'EXECUTE')
+                           OR has_function_privilege('authenticated', to_regprocedure('public.bw_trg_song_updated_by()'), 'EXECUTE'), true)
+          AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.quote_apart_told') AND c.relrowsecurity)
+          AND NOT coalesce(has_table_privilege('authenticated', to_regclass('public.quote_apart_told'), 'SELECT, INSERT, UPDATE, DELETE'), true)
+          AND NOT coalesce(has_table_privilege('anon', to_regclass('public.quote_apart_told'), 'SELECT, INSERT, UPDATE, DELETE'), true),
+          'a line in bw_quote_link_respond, functions bw_quote_tell_apart and bw_quote_apart_text (no app calls them), table quote_apart_told (closed); bw_quote_save_current, signed-in users only; anon can’t call the invitation functions (044) nor 285’s trigger one'),
+  -- 343 (2.0): "sent" written by the app over a quote that isn't a draft keeps the status and send date there.
+  ('343', EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgrelid = to_regclass('public.quotes') AND tg.tgname = 'bw_quote_sent_kept' AND tg.tgenabled <> 'D')
+          AND EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.bw_trg_quote_sent_kept()') AND NOT p.prosecdef)
+          AND NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_trg_quote_sent_kept()'), 'EXECUTE'), true),
+          'a trigger on quotes and its function (it runs as whoever writes; no app can call it)'),
+  -- 344 (2.0): the client's quote page, the rider and the contract say that the gig was called off (three lines, above).
+  ('344', (SELECT count(*) = 3 FROM body WHERE n IN ('bw_quote_link_view', 'bw_rider_view', 'bw_contract_view') AND strpos(src, '''called_off'', ') > 0)
+          AND NOT coalesce(has_function_privilege('authenticated', to_regprocedure('public.bw_344_lines()'), 'EXECUTE'), true)
+          AND coalesce(has_function_privilege('anon', to_regprocedure('public.bw_quote_link_view(text)'), 'EXECUTE'), false),
+          'a line in bw_quote_link_view, bw_rider_view and bw_contract_view; the list of them, which no app can call'),
   -- 290 (Dec 20 feedback #74, #75): a past gig removed from the archive tells nobody; a cancelled
   -- gig put back tells its lineup and subs (the proof is its lines, markers above).
   ('290', EXISTS (SELECT 1 FROM body WHERE n = 'bw_trg_event_changed' AND strpos(src, 'Dec 20 feedback #74') > 0)

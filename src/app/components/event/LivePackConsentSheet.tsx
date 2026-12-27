@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { BottomAction } from '@/app/components/bw/BottomAction';
 import { useFlag } from '@/lib/appFlags';
 import { Download } from '@/app/components/icons';
 import { BwSheet } from '@/app/components/bw/Screen';
@@ -8,7 +9,9 @@ import { haptic } from '@/lib/haptics';
 import { localDecimal, useT } from '@/lib/i18n';
 import { estimatePackBytes, packSizeMb, type LiveSong } from '@/lib/livePack';
 import { refreshPack } from '@/lib/livePackStore';
+import { useScoresToCome } from './useScoresToCome';
 import { chooseAutomatic, chooseNotNow, chooseThisEvent } from '@/lib/livePackConsent';
+import { placeOf } from '@/lib/bandTab';
 
 export type LivePackAnswer = 'auto' | 'event' | 'notNow';
 
@@ -44,7 +47,8 @@ const LivePackConsentSheetInner: React.FC<{
   const t = useT();
   const [busy, setBusy] = useState(false);
   const eventId = String(event.id ?? '');
-  const size = packSizeMb(estimatePackBytes(songs));
+  const scores = useScoresToCome(userId, songs, open);
+  const size = localDecimal(packSizeMb(estimatePackBytes(songs) + (scores?.bytes ?? 0)));
 
   const answer = (a: LivePackAnswer) => {
     if (!userId || busy) return;
@@ -72,10 +76,8 @@ const LivePackConsentSheetInner: React.FC<{
       portal
       headerAction={<AcademyHelpButton article="live-mode-offline" size="sm" variant="sheet" />}
       footer={
-        <div className="dark flex flex-col gap-2">
-          <PillButton icon={<Download className="w-4 h-4" />} onClick={() => answer('auto')} disabled={!userId}>
-            {t('Download and keep it automatic')}
-          </PillButton>
+        <div className="flex flex-col gap-2">
+          <BottomAction words={t('Download')} about={t('From now on it downloads by itself')} spoken={t('Download and keep it automatic')} icon={<Download className="w-4 h-4" />} onClick={() => answer('auto')} disabled={!userId} />
           <PillButton variant="outline" onClick={() => answer('event')} disabled={!userId}>
             {rehearsal ? t('Only this rehearsal') : t('Only this gig')}
           </PillButton>
@@ -85,7 +87,7 @@ const LivePackConsentSheetInner: React.FC<{
         </div>
       }
     >
-      <div className="dark flex flex-col gap-4">
+      <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <p className="bw-label-sm text-muted-foreground">{t('What')}</p>
           <p className="bw-body-md">
@@ -104,9 +106,15 @@ const LivePackConsentSheetInner: React.FC<{
         </div>
         <div className="flex flex-col gap-1">
           <p className="bw-label-sm text-muted-foreground">{t('Size')}</p>
-          <p className="bw-body-md">{t('About {size} MB, plus your own files.', { size: localDecimal(size) })}</p>
+          <p className="bw-body-md" aria-live="polite">
+            {!scores
+              ? t('Checking…')
+              : scores.unknown
+                ? t('At least {size} MB: some files don’t say their size.', { size })
+                : t('About {size} MB, plus your own files.', { size })}
+          </p>
         </div>
-        <p className="bw-body-sm text-muted-foreground">{t('You can change this anytime in Settings › Offline & live.')}</p>
+        <p className="bw-body-sm text-muted-foreground">{t('You can change this anytime in {place}.', { place: placeOf('offline', t) })}</p>
       </div>
     </BwSheet>
   );

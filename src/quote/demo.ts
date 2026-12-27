@@ -1,8 +1,9 @@
 // Development only: /quote.html?t=demo shows a sample quote kept in memory
-// (`&state=discussing|accepted|deposit_paid|declined|expired|balance|balance_paid|options`, `&l=it`,
+// (`&state=discussing|accepted|deposit_paid|declined|expired|balance|balance_paid|options|called_off`, `&l=it`,
 // `&brand=0E5E6F`: the band's own colour). Production
 // builds drop it (quote.ts imports it behind import.meta.env.DEV).
 import type { QuoteLinkView } from './types';
+import { springGalaDay } from '../lib/demo/springGala';
 
 const day = (offset: number) => {
   const d = new Date();
@@ -10,6 +11,9 @@ const day = (offset: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** The year the quote was sent in, as the app numbers them. */
+const refNow = () => `Q-${new Date(ago(60 * 24 * 3)).getFullYear()}-0013`;
 
 export function demoQuoteApi(state: string, brand = '') {
   let v: QuoteLinkView = {
@@ -28,10 +32,10 @@ export function demoQuoteApi(state: string, brand = '') {
     messages: [],
     quote: {
       v: 1,
-      ref: 'Q-2026-0013',
-      title: 'Year-end gala',
+      ref: refNow(),
+      title: 'Spring gala',
       eventType: 'Corporate Event',
-      date: day(52),
+      date: springGalaDay(),
       start: '20:30',
       end: '23:30',
       venue: 'Liberty Hall',
@@ -64,7 +68,7 @@ export function demoQuoteApi(state: string, brand = '') {
           { label: 'Routing (ABA)', value: '110000000' },
         ],
         stripeUrl: 'https://buy.stripe.com/test_demo',
-        reference: 'Q-2026-0013 · Deposit',
+        reference: `${refNow()} · Deposit`,
       },
       payOnPage: true,
       validUntil: day(14),
@@ -100,6 +104,9 @@ export function demoQuoteApi(state: string, brand = '') {
       accepted_name: 'Leo M.',
       accepted_at: ago(60 * 24 * 30),
       balance_at: ago(60),
+      deposit_paid: true,
+      deposit_paid_amount: 1410,
+      deposit_paid_currency: 'USD',
       balance_paid: state === 'balance_paid',
       balance_paid_at: state === 'balance_paid' ? ago(30) : null,
       balance: {
@@ -109,8 +116,8 @@ export function demoQuoteApi(state: string, brand = '') {
         received: [{ label: 'Deposit received', amount: 1410 }],
         amount: 3290,
         amountLabel: '$3,290.00',
-        dueDate: day(52),
-        reference: 'Q-2026-0013 · Balance',
+        dueDate: springGalaDay(),
+        reference: `${refNow()} · Balance`,
         bank: [
           { label: 'Beneficiary', value: 'The Night Shift LLC' },
           { label: 'Account number', value: '000123456789' },
@@ -123,6 +130,13 @@ export function demoQuoteApi(state: string, brand = '') {
         // 211: the balance as a numbered invoice (the receipt once paid).
         invoice: { year: new Date().getFullYear(), seq: 14, issuedOn: day(-1), payer: { name: 'Northwind Conferences', email: 'events@northwind.example' } },
       },
+    };
+  }
+  if (state === 'called_off') {
+    // 344: accepted, the deposit in, then the band cancelled the gig: no way to pay in it any more.
+    v = {
+      ...v, status: 'accepted', accepted_name: 'Leo M.', accepted_at: ago(60 * 24 * 2), deposit_paid: true, deposit_paid_amount: 1410, deposit_paid_currency: 'USD',
+      called_off: true,
     };
   }
   if (state === 'declined') v = { ...v, status: 'declined', declined_at: ago(30), decline_reason: 'We chose another date.' };

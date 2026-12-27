@@ -1,4 +1,4 @@
-import { signupUrl } from '../site';
+import { signupUrl, viaWeb } from '../site';
 
 /** rehearsals-polls demo markup (script: ui/demos/rehearsals-polls.ts, styles: styles/demos/rehearsals-polls.css). */
 const phone = (who: 'sara' | 'leo', cap: string) =>
@@ -6,10 +6,10 @@ const phone = (who: 'sara' | 'leo', cap: string) =>
     `<div class="rpp">` +
       `<div class="rpp__home" data-rp-home></div>` +
       (who === 'sara'
-        ? `<button type="button" class="rpp__push" data-rp-push data-k="push" aria-label="Open notification: Vote on Rehearsal Times">` +
+        ? `<button type="button" class="rpp__push" data-rp-push data-k="push" aria-label="Open notification: Vote on “Extra rehearsal next week”">` +
             `<img src="/brand/app-icon.png" alt="" width="38" height="38" />` +
             `<span class="rpp__pushtx"><span class="rpp__pushmeta"><span>BandWith</span><em>now</em></span>` +
-            `<b>Vote on Rehearsal Times</b><span>New availability poll: “Extra rehearsal next week”.</span></span>` +
+            `<b>Vote on “Extra rehearsal next week”</b><span>New availability poll. Tap to select your available dates!</span></span>` +
           `</button>` +
           `<div class="rpp__scrim" data-rp-scrim></div>` +
           `<div class="rpp__sheet" data-rp-sheet role="dialog" aria-label="Rehearsal availability"></div>` +
@@ -36,9 +36,9 @@ export const markup = () =>
     `<p class="rp__note" data-rp-note></p>` +
     `<ol class="rp__log mono" data-rp-log aria-live="polite" aria-label="What happened"></ol>` +
     // After the date is locked in: the same thing with your own band, on the way in that fits the device
-    // (ui/demos/rehearsals-polls.ts sets the address: core/platformLink.ts).
+    // (the address is set by core/startDoor.ts).
     `<div class="rp__next" data-rp-next hidden>` +
-      `<a class="btn btn--lime rp__go" href="${signupUrl('site-poll')}" data-rp-go>Plan your band’s next rehearsal <svg class="ico btn__arrow" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>` +
+      `<a class="btn btn--lime rp__go" href="${signupUrl('site-poll')}" data-rp-go>Plan your band’s next rehearsal <svg class="ico btn__arrow" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>${viaWeb('site-poll')}` +
       `<p class="rp__fine">Free to start. The same poll, with your own band.</p>` +
     `</div>` +
     `<noscript><p class="rp__nojs">The demo needs JavaScript. Here is a poll as it looks in the app:</p><img src="/shots/shot-poll-card@phone.webp" alt="An active availability poll on a phone" width="390" height="844" /></noscript>` +

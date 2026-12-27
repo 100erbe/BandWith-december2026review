@@ -19,7 +19,8 @@ import { trackArrangementFor } from '@/lib/arrangement';
 import { tapLines } from '@/lib/syncLines';
 import { retapLabel, retapLineNumbers } from '@/lib/lineTimingCarry';
 import { loadLineSync, saveLineTiming, type LineSyncSource } from '@/lib/services/lineTimings';
-import { resolveSongFileUrl } from '@/lib/services/songFiles';
+import { playableUrl } from '@/lib/tempoFinder/listen';
+import { recordingKey } from '@/lib/syncLinesDraft';
 import { SyncLinesSheet } from './SyncLinesSheet';
 
 export const SyncLinesField: React.FC<{
@@ -60,7 +61,7 @@ export const SyncLinesField: React.FC<{
       live = false;
     };
   }, [shown, songId, trackSectionsRev]);
-  const trackUrl = React.useCallback(async () => (audio ? resolveSongFileUrl(audio) : null), [audio]);
+  const trackUrl = React.useCallback(async () => (audio ? playableUrl(audio) : null), [audio]);
   if (!shown || !songId) return null;
 
   const savedLyrics = stored?.lyrics ?? '';
@@ -112,6 +113,7 @@ export const SyncLinesField: React.FC<{
       {open && stored && stored.bpm && (
         <SyncLinesSheet
           songId={songId}
+          recording={recordingKey(audio)}
           songTitle={songTitle}
           lyrics={savedLyrics}
           meter={meter}
@@ -125,7 +127,7 @@ export const SyncLinesField: React.FC<{
           stored={cut && timing?.mode === 'tap' ? null : timing}
           onClose={() => setOpen(false)}
           onSave={async (lineTiming: LineTiming | null) => {
-            const { error } = await saveLineTiming({ songId, lineTiming });
+            const { error } = await saveLineTiming({ songId, audio, lineTiming });
             if (!error) {
               setStored((s) => (s ? { ...s, lineTiming } : s));
               onSaved?.(lineTiming);

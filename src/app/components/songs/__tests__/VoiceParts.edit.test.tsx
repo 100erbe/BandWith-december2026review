@@ -67,6 +67,7 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('@/lib/services/setlistNotify', () => ({ notifySongUpdated: vi.fn() }));
 
 import { ChordEditor, openChordEditor, closeChordEditor } from '../ChordEditor';
+import { SongBandScope } from '@/lib/songBand';
 import { VoiceAssignmentScope, clearVocalPartsCache } from '../WhoSingsWhat';
 import { LyricsText } from '@/app/components/ui/LyricsViewer';
 
@@ -136,6 +137,20 @@ describe('the Voice picker in the chord editor', () => {
 });
 
 describe('who sings what', () => {
+  it('nobody marked yet: an admin finds the way to it, except where the page says not to (the song plays)', async () => {
+    const words = '# Verse\nHold the line';
+    const at = (assign?: boolean) => (
+      <VoiceAssignmentScope songId="s1" songTitle="Hudson Line" lyrics={words}>
+        <LyricsText lyrics={words} size={20} assign={assign} />
+      </VoiceAssignmentScope>
+    );
+    fetchSong.mockResolvedValue({ s1: null });
+    const { rerender } = render(at());
+    expect(await screen.findByRole('button', { name: 'Who sings what' })).toBeTruthy();
+    rerender(at(false));
+    expect(screen.queryByRole('button', { name: 'Who sings what' })).toBeNull();
+  });
+
   it('shows the names in the legend and lets an admin assign a part; my part follows', async () => {
     const { container } = render(
       <VoiceAssignmentScope songId="s1" songTitle="Hudson Line" lyrics={LYRICS}>
@@ -171,7 +186,9 @@ describe('who sings what', () => {
     const legend = screen.getByRole('group', { name: 'Voice parts' });
     await waitFor(() => expect(legend).toHaveTextContent('Sam R.'));
     fireEvent.click(within(legend).getByRole('button', { name: 'Who sings what' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'This gig only' }));
+    // From the gig it is about the gig, and it says what Save changes.
+    expect((await screen.findByRole('button', { name: 'This gig only' })).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Save changes only this gig. Who usually sings this song stays the same.')).toBeTruthy();
     // Tonight Leo sings the backing instead of Sam.
     fireEvent.click(screen.getByRole('button', { name: 'Remove Sam R.' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add a voice' }));
@@ -183,6 +200,47 @@ describe('who sings what', () => {
     await waitFor(() => expect(saveSetlist).toHaveBeenCalledWith('r1', expect.objectContaining({ bv: [ME] })));
     expect(saveSong).not.toHaveBeenCalled();
     await waitFor(() => expect(legend).not.toHaveTextContent('Sam R.'));
+  });
+
+  it('“Every gig” is one tap away and says so; Save with nothing changed for the gig makes no copy', async () => {
+    const scope = (
+      <VoiceAssignmentScope songId="s1" setlistSongId="r1" songTitle="Hudson Line" lyrics={LYRICS}>
+        <LyricsText lyrics={LYRICS} size={20} />
+      </VoiceAssignmentScope>
+    );
+    render(scope);
+    const legend = screen.getByRole('group', { name: 'Voice parts' });
+    await waitFor(() => expect(legend).toHaveTextContent('Sam R.'));
+    fireEvent.click(within(legend).getByRole('button', { name: 'Who sings what' }));
+    await screen.findByRole('button', { name: 'Remove Sam R.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'This gig only' })).toBeNull());
+    expect(saveSetlist).not.toHaveBeenCalled();
+    fireEvent.click(within(legend).getByRole('button', { name: 'Who sings what' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Every gig' }));
+    expect(screen.getByText('Save changes who usually sings this song, at every gig.')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Sam R.' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveSong).toHaveBeenCalled());
+    expect(saveSetlist).not.toHaveBeenCalled();
+  });
+
+  it('opened again, the song asks who sings: what was read before shows at once, then the new singers', async () => {
+    const scope = (
+      <VoiceAssignmentScope songId="s1" setlistSongId="r1" songTitle="Hudson Line" lyrics={LYRICS}>
+        <LyricsText lyrics={LYRICS} size={20} />
+      </VoiceAssignmentScope>
+    );
+    const first = render(scope);
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Voice parts' })).toHaveTextContent('Sam R.'));
+    first.unmount();
+    // Meanwhile another admin gave tonight's backing to Leo.
+    let answer: (r: unknown) => void = () => undefined;
+    fetchSetlist.mockReturnValue(new Promise((ok) => (answer = ok)));
+    render(scope);
+    expect(screen.getByRole('group', { name: 'Voice parts' })).toHaveTextContent('Sam R.');
+    await act(async () => answer({ r1: { bv: [ME] } }));
+    expect(screen.getByRole('group', { name: 'Voice parts' })).not.toHaveTextContent('Sam R.');
   });
 
   it('nothing set yet: the sheet starts from each member’s instrument and says so', async () => {
@@ -202,6 +260,18 @@ describe('who sings what', () => {
     expect(screen.getByText('Filled in from each member’s instrument. Change it and save.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(saveSong).toHaveBeenCalledWith('s1', expect.objectContaining({ lead: [ME] })));
+  });
+
+  it('a private song: nobody else sings it, so nothing to hand out', async () => {
+    render(
+      <SongBandScope band={{ selectedBand: null, isAdmin: true, mine: true }}>
+        <VoiceAssignmentScope songId="s1" songTitle="Hudson Line" lyrics={LYRICS}>
+          <LyricsText lyrics={LYRICS} size={20} />
+        </VoiceAssignmentScope>
+      </SongBandScope>,
+    );
+    await waitFor(() => expect(fetchSong).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: /Who sings what/ })).toBeNull();
   });
 
   it('members read it but get no button', async () => {

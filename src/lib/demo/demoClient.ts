@@ -10,8 +10,10 @@ import { buildSeed, DEMO_USER, type DemoDB, type Row } from './seed';
 import { demoInvoke } from './demoFunctions';
 import { demoInvitationRpc } from './demoInvitations';
 import { voicesKey } from '@/lib/voicesKey';
-import { toLocalDateString } from '@/lib/dates';
+import { toLocalDateString, todayLocal } from '@/lib/dates';
 import { memberStatsFromRows } from '@/lib/memberStats';
+import { daysOf, nextDayOf } from '@/lib/recurrenceSkips';
+import { demoKeepNights, demoKeptNights } from './demoNights';
 import { freeSlotsFromRows, type MemberCommitment } from '@/lib/freeSlots';
 import { computeEntitlements, entitlementsRow, limitFor, resolvePlan, type BandPlanRow, type Entitlements, type LimitKey } from '@/lib/plans';
 import { reportPlanLimit } from '@/lib/planLimit';
@@ -19,12 +21,15 @@ import { isDateHoldType, isQuoteStageEvent } from '@/lib/dateHoldRules';
 import { isCancelledStatus } from '@/lib/eventStatus';
 import { applyDemoFixtures, demoFileUrl } from './fixtures/tempoTestSong';
 import { demoScoreFiles, demoScoreRpc } from './fixtures/demoScores';
+import { demoPageFiles, demoPagesRpc } from './demoPages';
 import { realName } from '@/lib/personName';
 import { demoResidencyRpc } from './demoResidency';
 import { demoStageRpc, demoStageVersion } from './demoStage';
 import { demoModerationRpc, isDemoBlocked, demoWordsRefusal } from './demoModeration';
 import { demoAnswerOwnInvite } from './demoAnswerOwnInvite';
 import { demoCopySong } from './demoCopySong';
+import { demoTwoFiles } from './demoSongFiles';
+import { demoMySongsRpc, keepBarSigns } from './demoMySongs';
 import { demoQuoteAnswersRpc } from './demoQuoteAnswers';
 
 // v5: song suggestions (108) refer to seed songs added with them.
@@ -62,6 +67,7 @@ const getDB = (): DemoDB => {
       for (const t of Object.keys(seed)) if (!(t in db)) db[t] = seed[t];
       // A test fixture this device asked for (live v2 part T's emulator gate).
       if (applyDemoFixtures(db)) persist();
+      else demoKeepNights(db);
       return db;
     } catch {
       /* corrupt: reseed */
@@ -73,7 +79,9 @@ const getDB = (): DemoDB => {
   return db;
 };
 const persist = () => {
-  if (db) writeLS(DB_KEY, JSON.stringify(db));
+  if (!db) return;
+  demoKeepNights(db);
+  writeLS(DB_KEY, JSON.stringify(db));
 };
 const table = (name: string): Row[] => {
   const d = getDB();
@@ -131,6 +139,7 @@ const BACK_FK: Record<string, string> = {
   song_proposals: 'proposal_id',
   rehearsal_notes: 'note_id',
   song_scores: 'song_id',
+  song_pages: 'song_id',
 };
 
 const KNOWN_TABLES = new Set([...Object.values(FK_TABLE), ...Object.keys(BACK_FK)]);
@@ -659,7 +668,7 @@ class DemoQuery implements PromiseLike<Result> {
     if (this.name === 'notifications' && out.read === undefined) out.read = false;
     if (this.name === 'messages' && out.deleted === undefined) out.deleted = false;
     // 109: my notes and files are mine (user_id default auth.uid()).
-    if ((this.name === 'song_personal_notes' || this.name === 'song_personal_files') && !out.user_id) out.user_id = demoUid();
+    if ((this.name === 'song_personal_notes' || this.name === 'song_personal_files' || this.name === 'song_personal_marks') && !out.user_id) out.user_id = demoUid();
     // 226: the code is the database's, the link starts off, the venue shows.
     if (this.name === 'public_gigs') {
       out.code = randomHex(16);
@@ -692,6 +701,7 @@ class DemoQuery implements PromiseLike<Result> {
         if (this.name === 'song_suggestions') rows.forEach(fillSuggestion);
         if (this.name === 'rehearsal_notes') rows.forEach((r) => guardNote(r));
         rows.forEach((r) => demoPlanWrite(this.name, r));
+        if (this.name === 'songs') rows.forEach((r) => demoTwoFiles(r, null));
         if (this.name === 'bands') rows.forEach(demoBandCurrency);
         t.push(...rows);
         rows.forEach((r) => emitChange({ table: this.name, eventType: 'INSERT', new: clone(r), old: null }));
@@ -743,6 +753,14 @@ class DemoQuery implements PromiseLike<Result> {
           // so a 264 Undo taken before it sees the change.
           const stamp = Math.max(Date.now(), (Date.parse(String(before.updated_at ?? '')) || 0) + 1);
           Object.assign(r, this.payload, { updated_at: new Date(stamp).toISOString() });
+          if (this.name === 'events') {
+            const no = demoPaidAmount(r, before);
+            if (no) {
+              Object.assign(r, before);
+              return { data: null, error: { message: no, code: '22023' }, count: null, status: 400, statusText: 'Bad Request' };
+            }
+          }
+          if (this.name === 'songs' && this.payload && ['audio_url', 'other_audio_url', 'backing_track'].some((k) => k in this.payload!)) demoTwoFiles(r, before);
           if (this.name === 'bands' && this.payload && 'pricing_settings' in this.payload) demoBandCurrency(r);
           // 242 (F16): a contract keeps its first send date; a rider's new version clears it.
           if (this.name === 'contracts' && before.type !== 'rider' && before.sent_at) r.sent_at = before.sent_at;
@@ -780,7 +798,7 @@ class DemoQuery implements PromiseLike<Result> {
           const now = new Date();
           const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
           for (const m of rows) {
-            const events = table('events').filter((e) => e.band_id === m.band_id && !['cancelled', 'canceled', 'completed'].includes(String(e.status || '')) && (!e.event_date || String(e.event_date) >= today));
+            const events = table('events').filter((e) => e.band_id === m.band_id && !['cancelled', 'canceled', 'completed'].includes(String(e.status || '')) && (!e.event_date || String(nextDayOf(e, today)) >= today));
             const ids = new Set(events.map((e) => e.id));
             for (const em of table('event_members')) {
               if (em.user_id === m.user_id && ids.has(em.event_id) && em.status !== 'declined') {
@@ -1020,21 +1038,32 @@ const auth = {
  * Demo channels: broadcast and presence reach the other tabs of the same demo
  * (BroadcastChannel), so two tabs can try live features such as Stage mode's
  * "follow the leader"; database changes arrive for REALTIME_TABLES only.
+ * Presence as the real one: whoever joins hears who is already there, and a
+ * tab that closes is said to have left.
  */
-const makeChannel = (name: string) => {
+const makeChannel = (name: string, opts?: { config?: { presence?: { key?: string } } }) => {
   const handlers: { type: string; event?: string; cb: (msg: any) => void }[] = [];
   let bc: BroadcastChannel | null = null;
-  const key = randomHex(12);
+  const key = opts?.config?.presence?.key || randomHex(12);
+  /** What this tab said of itself (track): said again to whoever joins later. */
+  let here: { meta: unknown } | null = null;
+  const leave = () => {
+    if (here) bc?.postMessage({ kind: 'leave', key });
+  };
   const open = () => {
     if (bc || typeof BroadcastChannel === 'undefined') return bc;
     bc = new BroadcastChannel(`bw-demo-rt:${name}`);
     bc.onmessage = (e: MessageEvent) => {
       const m = e.data || {};
+      if (m.to && m.to !== key) return;
+      if (m.kind === 'join' && !m.to && here) bc?.postMessage({ kind: 'join', key, meta: here.meta, to: m.key });
       for (const h of handlers) {
         if (m.kind === 'broadcast' && h.type === 'broadcast' && (!h.event || h.event === '*' || h.event === m.event)) {
           h.cb({ type: 'broadcast', event: m.event, payload: m.payload });
         } else if (m.kind === 'join' && h.type === 'presence' && h.event === 'join') {
           h.cb({ event: 'join', key: m.key, newPresences: [m.meta], currentPresences: [] });
+        } else if (m.kind === 'leave' && h.type === 'presence' && h.event === 'leave') {
+          h.cb({ event: 'leave', key: m.key, leftPresences: [], currentPresences: [] });
         }
       }
     };
@@ -1075,6 +1104,9 @@ const makeChannel = (name: string) => {
     },
     unsubscribe: async () => {
       dbListeners.delete(onChange);
+      if (here) window.removeEventListener('pagehide', leave);
+      leave();
+      here = null;
       bc?.close();
       bc = null;
       return 'ok';
@@ -1084,10 +1116,16 @@ const makeChannel = (name: string) => {
       return 'ok';
     },
     track: async (meta?: unknown) => {
-      open()?.postMessage({ kind: 'join', key, meta: meta ?? {} });
+      if (!here) window.addEventListener('pagehide', leave);
+      here = { meta: meta ?? {} };
+      open()?.postMessage({ kind: 'join', key, meta: here.meta });
       return 'ok';
     },
-    untrack: async () => 'ok',
+    untrack: async () => {
+      leave();
+      here = null;
+      return 'ok';
+    },
     presenceState: () => ({}),
   };
   return ch;
@@ -1105,18 +1143,27 @@ const storage = {
     upload: async (path: string, body?: unknown) => {
       keepDemoFile(bucket, path, body);
       if (bucket === 'song-scores') demoScoreFiles.keep(path, body);
+      demoPageFiles.keep(bucket, path, body);
       return { data: { path, id: uuid(), fullPath: `${bucket}/${path}` }, error: null };
     },
     move: async () => ({ data: { message: 'Successfully moved' }, error: null }),
-    copy: async (_from: string, to: string) => ({ data: { path: to }, error: null }),
+    copy: async (from: string, to: string) => {
+      demoPageFiles.copy(bucket, from, to);
+      return { data: { path: to }, error: null };
+    },
     update: async (path: string) => ({ data: { path }, error: null }),
     // As Storage: the objects it removed (nothing is stored in the demo, so all of them).
     remove: async (paths: string[]) => {
       if (bucket === 'song-scores') demoScoreFiles.drop(paths ?? []);
+      demoPageFiles.drop(bucket, paths ?? []);
       return { data: (paths ?? []).map((name) => ({ name, bucket_id: bucket })), error: null };
     },
     list: async () => ({ data: [], error: null }),
-    download: async (path: string) => (bucket === 'song-scores' ? demoScoreFiles.read(path) : { data: null, error: { message: 'Not available in demo mode' } }),
+    download: async (path: string) => {
+      if (bucket === 'song-scores') return demoScoreFiles.read(path);
+      const page = demoPageFiles.read(bucket, path);
+      return page ? { data: page, error: null } : { data: null, error: { message: 'Not available in demo mode' } };
+    },
     getPublicUrl: () => ({ data: { publicUrl: '' } }),
     // A test fixture's files (fixtures/tempoTestSong.ts) are on the dev server; nothing else is.
     createSignedUrl: async (path: string) => ({ data: { signedUrl: (bucket === 'chat-files' && demoChatFiles.get(path)) || demoFileUrl(bucket, path) }, error: null }),
@@ -1225,6 +1272,7 @@ function resetLineupAnswers(ev: Row) {
 /** The demo is always signed in as DEMO_USER (flip their band_members role to try a member). */
 const demoUid = (): string => DEMO_USER.id;
 const isDemoAdmin = (bandId: string, uid = demoUid()) =>
+  table('bands').some((b) => b.id === bandId && b.is_personal && b.personal_owner === uid) ||
   table('band_members').some((m) => m.band_id === bandId && m.user_id === uid && m.role === 'admin' && m.is_active !== false);
 
 // ------------------------------------------------------ date on hold (178) --
@@ -1252,12 +1300,17 @@ function demoReadable(name: string, r: Row): boolean {
       return r.user_id === demoUid();
     case 'chats':
       return !(r.type === 'event' && demoQuoteHidden(r.event_id));
+    // 108: a member reads their own suggestions, an admin the band's.
+    case 'song_suggestions':
+      return r.created_by === demoUid() || isDemoAdmin(r.band_id);
     // 314: nothing from who I blocked.
     case 'messages':
       return !isDemoBlocked(table, demoUid(), r.sender_id);
     case 'notifications':
       // Hold notices go to members only; other notices about a quote, to admins only.
       if (isDateHoldType(r.type)) return !r.band_id || !isDemoAdmin(r.band_id);
+      // A suggestion to review goes to the band's admins.
+      if (r.type === 'song_suggestion') return !r.band_id || isDemoAdmin(r.band_id);
       return !demoQuoteHidden(r.data?.event_id ?? (r.reference_type === 'event' ? r.reference_id : null));
     default:
       return true;
@@ -1365,7 +1418,7 @@ function reviewSuggestion(args: Row): { data: any; error: any } {
   if (args.p_decision === 'reject') {
     g.status = 'rejected';
     if (g.kind === 'new_song' && song && song.status === 'suggested') {
-      files = [song.audio_url, song.chart_url].filter(Boolean);
+      files = [song.audio_url, song.other_audio_url, song.chart_url].filter(Boolean);
       getDB().songs = table('songs').filter((s) => s.id !== song.id);
     }
   } else {
@@ -1378,6 +1431,8 @@ function reviewSuggestion(args: Row): { data: any; error: any } {
       if (g.kind === 'note') {
         apply = args.p_applied && 'notes' in args.p_applied
           ? { notes: args.p_applied.notes }
+          : args.p_applied && !Object.keys(args.p_applied).length
+          ? {} // 267
           : { notes: song.notes?.trim() ? `${String(song.notes).trimEnd()}\n\n${g.proposed.note}` : g.proposed.note };
       } else {
         const src = args.p_applied ?? g.proposed;
@@ -1387,13 +1442,14 @@ function reviewSuggestion(args: Row): { data: any; error: any } {
       }
       g.applied = apply;
       Object.assign(song, apply, { updated_at: now });
+      if ('chord_chart' in apply) keepBarSigns(song, false);
     }
   }
   if (g.created_by !== g.reviewed_by) {
     table('notifications').push({
       id: uuid(), user_id: g.created_by, band_id: g.band_id, type: 'song_suggestion_reviewed',
       title: `${g.status === 'rejected' ? 'Suggestion not accepted' : g.status === 'accepted_edited' ? 'Accepted with changes' : 'Suggestion accepted'} · ${g.song_title}`,
-      body: g.reason || '', data: { suggestion_id: g.id, song_id: g.song_id, status: g.status, reason: g.reason }, read: false,
+      body: [g.reason, g.status === 'rejected' && g.from_my_songs && 'It’s still in My songs: change it and suggest it again when you like.'].filter(Boolean).join(' '), data: { suggestion_id: g.id, song_id: g.song_id, status: g.status, reason: g.reason }, read: false,
       reference_id: g.id, reference_type: 'song_suggestion', created_at: now,
     });
   }
@@ -1410,7 +1466,7 @@ function withdrawSuggestion(args: Row): { data: any; error: any } {
   let files: string[] = [];
   const song = table('songs').find((s) => s.id === g.song_id);
   if (g.kind === 'new_song' && song && song.status === 'suggested') {
-    files = [song.audio_url, song.chart_url].filter(Boolean);
+    files = [song.audio_url, song.other_audio_url, song.chart_url].filter(Boolean);
     getDB().songs = table('songs').filter((s) => s.id !== song.id);
   }
   persist();
@@ -1420,7 +1476,7 @@ function withdrawSuggestion(args: Row): { data: any; error: any } {
 // ------------------------------------------------- song files (197) --
 
 const SONG_REF = 'sb://song-files/';
-const demoFileInUse = (ref: string) => table('songs').some((s) => s.audio_url === ref || s.chart_url === ref);
+const demoFileInUse = (ref: string) => table('songs').some((s) => s.audio_url === ref || s.other_audio_url === ref || s.chart_url === ref);
 
 /**
  * 197's adoption RPCs, as the server answers them for one admin: the
@@ -1787,6 +1843,38 @@ const demoSharesLocked = (eventId: unknown): boolean => {
 };
 const SHARES_LOCKED = { message: 'The client has not paid this gig in full yet', code: 'BW221' };
 /** bw_check_payout_details (207; `methods` = 221's wider list): a known method, a short note, a day up to tomorrow. */
+/**
+ * 338's trigger on a gig just written (`was`: the row of before): what the client had paid, the part that came
+ * later and how much was kept. Words back: refused, nothing may be written.
+ */
+const demoPaidAmount = (r: Row, was: Row | null): string | null => {
+  const paidIs = (e: Row | null) => String(e?.payment_status ?? '').toLowerCase() === 'paid';
+  const num = (v: unknown) => (v == null || v === '' ? null : Math.round(Number(v) * 100) / 100);
+  const [paid, wasPaid] = [paidIs(r), paidIs(was)];
+  const said = r.paid_amount != null && num(r.paid_amount) !== num(was?.paid_amount);
+  const price = !!was && num(r.fee) !== num(was.fee);
+  const both = price && !!was?.currency && !!r.currency && String(r.currency).toUpperCase() !== String(was.currency).toUpperCase();
+  const off = !!was && isCancelledStatus(r.status) && !isCancelledStatus(was.status);
+  if (!paid && !r.deposit_paid) r.kept_amount = null;
+  else if (was && num(r.kept_amount) === num(was.kept_amount) && (paid !== wasPaid || said || both || off || !!r.deposit_paid !== !!was.deposit_paid || num(r.deposit_amount) !== num(was.deposit_amount))) r.kept_amount = null;
+  if (!paid) r.paid_amount = null;
+  else if (!wasPaid) {
+    if (!said) r.paid_amount = Number(r.fee) > 0 ? num(r.fee) : null;
+  } else if (both && !said) r.paid_amount = null;
+  else if (price) r.paid_amount = num(r.paid_amount) ?? (Number(was?.fee) > 0 ? num(was?.fee) : null);
+  if (r.paid_amount == null || !(Number(r.paid_later_amount) > 0)) Object.assign(r, { paid_later_amount: null, paid_later_on: null });
+  else {
+    if (!r.paid_later_on || (was && num(r.paid_later_amount) !== num(was.paid_later_amount) && r.paid_later_on === was.paid_later_on)) r.paid_later_on = todayLocal();
+    r.paid_later_amount = Math.min(Number(r.paid_later_amount), Number(r.paid_amount));
+  }
+  if (r.kept_amount != null) {
+    const quotes = table('quotes').filter((q) => q.id === r.quote_id || q.converted_to_event_id === r.id).map((q) => q.id);
+    const got = paid ? num(r.paid_amount) ?? num(r.fee) ?? 0 : Math.max(Number(r.deposit_amount) || 0, ...table('quote_links').filter((l) => quotes.includes(l.quote_id)).map((l) => Number(l.deposit_received_amount) || 0));
+    if (Number(r.kept_amount) > got || Number(r.kept_amount) < 0) return 'kept_amount is more than what the client had paid';
+  }
+  return null;
+};
+
 const payoutDetailsOf = (args: Row, methods: string[] = METHODS_207): { paid_method: string | null; paid_on: string; paid_note: string | null } | { error: { message: string; code: string } } => {
   const method = args.p_method ?? null;
   const note = String(args.p_note ?? '').trim();
@@ -1831,6 +1919,12 @@ const rpcOnline = (fn: string, args: Row = {}) => {
     const res = { data: stage.data ?? null, error: stage.error ?? null, count: null, status: stage.error ? 400 : 200, statusText: stage.error ? 'Bad Request' : 'OK' };
     return chainable(Promise.resolve(res));
   }
+  // The pages of a score on paper (336).
+  const paged = demoPagesRpc(fn, args, table, (b) => isDemoAdmin(b), demoUid());
+  if (paged) {
+    if (!paged.error) persist();
+    return chainable(Promise.resolve({ ...paged, count: null, status: paged.error ? 400 : 200, statusText: paged.error ? 'Bad Request' : 'OK' }));
+  }
   // Digital scores (320).
   const scored = demoScoreRpc(fn, args, table, demoUid());
   if (scored) {
@@ -1843,6 +1937,9 @@ const rpcOnline = (fn: string, args: Row = {}) => {
       data = `Q-${new Date().getFullYear()}-${String(n).padStart(4, '0')}`;
       break;
     }
+    case 'bw_event_quote_hidden':
+      data = demoQuoteHidden(args.p_event_id);
+      break;
     case 'bw_my_date_holds':
       data = demoDateHolds();
       break;
@@ -1890,6 +1987,19 @@ const rpcOnline = (fn: string, args: Row = {}) => {
       error = r.error;
       break;
     }
+    // 339: the person's own kept nights, for "Export my data".
+    case 'bw_my_kept_nights':
+      data = table('event_member_nights').filter((k) => k.user_id === demoUid()).map((k) => ({ event_id: k.event_id, nights: k.nights, counts_from: k.since === 'infinity' ? null : k.since }));
+      break;
+    // My songs (325 and after).
+    case 'bw_my_space':
+    case 'bw_my_song_links':
+    case 'bw_bring_songs':
+    case 'bw_propose_song':
+    case 'bw_take_band_song':
+    case 'bw_review_song_version':
+      ({ data, error } = demoMySongsRpc(fn, args, { table, persist, uuid, uid: demoUid(), isAdmin: (b) => isDemoAdmin(b) })!);
+      break;
     // 284: Copy to my bands (case 55).
     case 'bw_copy_song_to_band':
       ({ data, error } = demoCopySong(args, { table, persist, uuid, uid: demoUid(), isAdmin: (b) => isDemoAdmin(b) }));
@@ -1981,7 +2091,10 @@ const rpcOnline = (fn: string, args: Row = {}) => {
         error = { code: '42501', message: 'Only band admins see the answers' };
         break;
       }
-      const people = table('band_members').filter((m) => m.band_id === ev.band_id && m.is_active !== false && m.role !== 'admin');
+      // Every active member who is not an admin, and anyone else who answered (178).
+      const asked = table('band_members').filter((m) => m.band_id === ev.band_id && m.is_active !== false && m.role !== 'admin').map((m) => String(m.user_id));
+      const answered = table('event_hold_answers').filter((x) => x.event_id === ev.id).map((x) => String(x.user_id));
+      const people = [...new Set([...asked, ...answered])].map((user_id) => ({ user_id }));
       data = people.map((m) => {
         const a = table('event_hold_answers').find((x) => x.event_id === ev.id && x.user_id === m.user_id);
         const p = table('profiles').find((x) => x.id === m.user_id);
@@ -2286,11 +2399,16 @@ const rpcOnline = (fn: string, args: Row = {}) => {
       const members = table('band_members').filter((r) => r.band_id === bandId && r.user_id);
       const me = members.find((r) => r.user_id === DEMO_USER.id);
       const isAdmin = me?.role === 'admin' && me?.is_active !== false;
+      const repeats = (e: Row) => !!e.is_recurring && !!e.recurrence_rule && String(e.event_type ?? '').toLowerCase() === 'rehearsal';
       const events = new Map(
         table('events')
-          .filter((e) => e.band_id === bandId && e.event_date >= from && e.event_date <= to)
+          .filter((e) => e.band_id === bandId)
+          // 339: a rehearsal that repeats brings each of its nights in the period.
+          .map((e): Row => ({ ...e, nights: repeats(e) ? daysOf({ ...e, date: e.event_date }, from, to) : null }))
+          .filter((e) => (e.nights ? e.nights.length > 0 : e.event_date >= from && e.event_date <= to))
           .map((e) => [e.id, e]),
       );
+      const { kept, sinceOf } = demoKeptNights(getDB(), bandId, from, to);
       const rows = table('event_members')
         .filter((em) => events.has(em.event_id))
         .map((em) => {
@@ -2299,12 +2417,13 @@ const rpcOnline = (fn: string, args: Row = {}) => {
             user_id: String(em.user_id), answer: em.status, fee: em.fee, paid_at: em.paid_at,
             // 223: paid only once the payout has a receipt (221).
             closed: receiptOf(em) != null,
-            event_date: String(e.event_date), event_type: e.event_type, event_status: e.status,
+            event_date: String(e.event_date), event_type: e.event_type, event_status: e.status, nights: e.nights,
+            since: sinceOf(em.event_id, em.user_id),
           };
         });
       const visible = (isAdmin ? members : members.filter((r) => r.user_id === DEMO_USER.id))
-        .map((r) => ({ user_id: String(r.user_id), is_active: r.is_active !== false }));
-      data = memberStatsFromRows(rows, visible, String(args.p_today ?? new Date().toISOString().slice(0, 10)));
+        .map((r) => ({ user_id: String(r.user_id), is_active: r.is_active !== false, joined_at: r.joined_at, left_at: r.left_at }));
+      data = memberStatsFromRows(rows, visible, String(args.p_today ?? new Date().toISOString().slice(0, 10)), kept);
       break;
     }
     // Fees and payouts (071). The demo user is the band admin.
@@ -2336,10 +2455,11 @@ const rpcOnline = (fn: string, args: Row = {}) => {
         ? []
         : table('events')
             .filter((e) => e.band_id === args.p_band_id && e.event_date >= from && e.event_date <= to)
-            .filter((e) => lower(e.event_type) !== 'rehearsal' && ['confirmed', 'completed'].includes(lower(e.status)))
+            .filter((e) => lower(e.event_type) !== 'rehearsal' && (['confirmed', 'completed'].includes(lower(e.status)) || isCancelledStatus(e.status)))
             .flatMap((e) => {
               const em = table('event_members').find((r) => r.event_id === e.id && r.user_id === args.p_user_id && lower(r.status) === 'confirmed');
-              if (!em) return [];
+              // 338: a fee already paid is on it also when the gig was cancelled later.
+              if (!em || (isCancelledStatus(e.status) && !em.paid_at)) return [];
               const { user_id: _user, ...paid } = payoutStamp(em);
               return [{ event_id: e.id, title: e.title, event_date: e.event_date, venue: e.venue_name || e.venue || null, fee: Number(em.fee) || 0, ...paid }];
             })
@@ -2432,6 +2552,10 @@ const rpcOnline = (fn: string, args: Row = {}) => {
             deposit_received_amount: l?.deposit_received_amount ?? null,
             deposit_paid_on: e.deposit_paid ? dayOf(e.deposit_paid_on) ?? dayOf(depositAt) : null,
             paid_on: lower(e.payment_status) === 'paid' ? dayOf(e.paid_on) ?? dayOf(l?.balance_paid_at) : null,
+            paid_amount: e.paid_amount ?? null,
+            paid_later_amount: e.paid_later_amount ?? null,
+            paid_later_on: e.paid_later_on ?? null,
+            kept_amount: e.kept_amount ?? null,
             balance: sent
               ? { amount: sent.amount ?? null, due_date: sent.dueDate ?? null, invoice: sent.invoice ?? null, sent_at: l?.balance_sent_at ?? null, paid_at: l?.balance_paid_at ?? null }
               : null,
@@ -2442,6 +2566,7 @@ const rpcOnline = (fn: string, args: Row = {}) => {
             within(g.event_date) ||
             within(g.deposit_paid_on) ||
             within(g.paid_on) ||
+            within(g.paid_later_on) ||
             table('event_members').some((m) => m.event_id === g.id && m.paid_at && within(m.paid_on ?? m.paid_at)) ||
             expenses.some((t) => t.event_id === g.id && within(t.date)),
         )
@@ -2514,6 +2639,7 @@ const rpcOnline = (fn: string, args: Row = {}) => {
       const PRIVATE = [
         'price', 'fee', 'pay', 'deposit_amount', 'deposit_paid', 'payment_status', 'client_name', 'client_email',
         'client_phone', 'client_company', 'internal_notes', 'contract_url', 'contract_signed',
+        'paid_on', 'paid_amount', 'paid_later_amount', 'paid_later_on', 'kept_amount',
       ];
       data = table('events')
         .filter((e) => ids.includes(e.id) && (e.band_id ? adminOf.has(e.band_id) : e.created_by === DEMO_USER.id))
@@ -2609,7 +2735,9 @@ const rpcOnline = (fn: string, args: Row = {}) => {
         data = 0;
         break;
       }
+      const evWas = { ...ev };
       for (const k of ['fee', 'payment_status', 'internal_notes']) if (k in save) ev[k] = save[k];
+      demoPaidAmount(ev, evWas);
       rows.forEach(({ m, row }) => (row!.fee = m.fee ?? 0));
       persist();
       data = 1;
@@ -2684,6 +2812,27 @@ const rpcOnline = (fn: string, args: Row = {}) => {
           const got = receiptOf(r);
           return got ? [got] : [];
         });
+      break;
+    }
+    // 254: "I haven't received this" (or "Remind the admins"), kept as the server keeps it: one line per payout.
+    case 'bw_flag_payout': {
+      const row = table('event_members').find((r) => r.event_id === args.p_event_id && r.user_id === DEMO_USER.id);
+      if (!row) {
+        error = { message: 'There is no payout to report', code: 'P0002' };
+        break;
+      }
+      const at = new Date().toISOString();
+      const notes = table('payout_notes');
+      const mine = notes.find((n) => n.event_id === row.event_id && n.user_id === row.user_id);
+      if (mine) Object.assign(mine, { flagged_at: at, flag_note: args.p_note ?? null });
+      else notes.push({ event_id: row.event_id, user_id: row.user_id, paid_by: null, paid_by_name: null, flagged_at: at, flag_note: args.p_note ?? null });
+      persist();
+      data = at;
+      break;
+    }
+    case 'bw_payout_notes': {
+      const ids: string[] = Array.isArray(args.p_event_ids) ? args.p_event_ids : [];
+      data = table('payout_notes').filter((n) => ids.includes(n.event_id) && (n.user_id === DEMO_USER.id || demoManagesEvent(n.event_id)));
       break;
     }
     // "Received": the user's own payout of the gig.
@@ -3006,6 +3155,16 @@ const rpcOnline = (fn: string, args: Row = {}) => {
         });
       break;
     }
+    // 253/264: who is booked to play in someone's place (their lineup row, a no included, reads it).
+    case 'bw_event_booked_subs': {
+      const deps = table('band_deputies');
+      const mayRead = table('event_members').some((m) => m.event_id === args.p_event_id && m.user_id === demoUid())
+        || isDemoAdmin(table('events').find((x) => x.id === args.p_event_id)?.band_id);
+      data = table('deputy_requests')
+        .filter((r) => mayRead && r.event_id === args.p_event_id && r.status === 'available' && r.deputy_id)
+        .map((r) => ({ request_id: r.id, deputy_name: r.deputy_name, role: r.role ?? null, instrument: deps.find((x) => x.id === r.deputy_id)?.instrument ?? null, replaces_user_id: r.replaces_user_id ?? null }));
+      break;
+    }
     case 'bw_rehearsal_invite_subs': {
       const rows = table('deputy_requests');
       const ev = table('events').find((x) => x.id === args.p_event_id);
@@ -3129,6 +3288,7 @@ const rpcOnline = (fn: string, args: Row = {}) => {
     // without them, so the app writes the quote and its quote_musicians rows
     // directly (services/quotes.ts fallbacks). Without this a lineup edit came
     // back with nothing and the demo said the quote was not updated.
+    case 'bw_quote_save_current':
     case 'bw_quote_save_with_lineup':
     case 'bw_quote_save_lineup':
     case 'bw_quote_save_musicians':
@@ -3549,8 +3709,10 @@ const rpcOnline = (fn: string, args: Row = {}) => {
       const gigId = q.converted_to_event_id || table('events').find((e) => e.quote_id === q.id)?.id || null;
       const g = gigId ? table('events').find((e) => e.id === gigId && e.band_id === q.band_id) : null;
       if (g) {
+        const gWas = { ...g };
         g.payment_status = paid ? 'paid' : g.deposit_paid ? 'partial' : 'pending';
         if (paid) g.deposit_paid = true;
+        demoPaidAmount(g, gWas);
       }
       const l = table('quote_links').find((x) => x.quote_id === q.id);
       if (l && !!l.balance_paid_at !== paid) {
@@ -3599,9 +3761,11 @@ const rpcOnline = (fn: string, args: Row = {}) => {
       }
       const method = ['transfer', 'cash', 'other'].includes(String(args.p_method || '').toLowerCase()) ? String(args.p_method).toLowerCase() : 'other';
       const was = !!g.deposit_paid;
+      const gWas = { ...g };
       g.deposit_paid = received;
       if (received && Number(args.p_amount) > 0) g.deposit_amount = Number(args.p_amount);
       if (String(g.payment_status || '').toLowerCase() !== 'paid') g.payment_status = received ? 'partial' : 'pending';
+      demoPaidAmount(g, gWas);
       const confirmed = received ? confirm() : String(g.status || '').toLowerCase() === 'confirmed';
       if (was !== received) {
         table('quote_activity').push({ id: uuid(), quote_id: q.id, band_id: q.band_id, kind: received ? 'deposit_received' : 'deposit_reopened', channel: null, version: l?.version ?? 1, body: received ? method : null, created_at: new Date().toISOString() });
@@ -3656,7 +3820,7 @@ const rpcOnline = (fn: string, args: Row = {}) => {
       data = true;
       break;
     }
-    // A setlist saved in one go (188): rows of songs still there keep their id, notes and voice parts.
+    // A setlist saved in one go (188): rows of songs still there keep their id, notes, voice parts and key (340).
     case 'bw_save_setlist_songs': {
       const id = args.p_setlist_id;
       const all = table('setlist_songs');
@@ -3697,8 +3861,10 @@ const rpcOnline = (fn: string, args: Row = {}) => {
           position: i + 1,
           set_number: typeof e.set_number === 'number' && e.set_number >= 1 ? Math.floor(e.set_number) : 1,
           notes: 'notes' in e ? (e.notes ?? null) : (old?.notes ?? null),
+          key: 'key' in e ? e.key || null : (old?.key ?? null),
         };
       });
+      const keysSent = list.some((e) => 'key' in e);
       for (let i = all.length - 1; i >= 0; i--) if (all[i].setlist_id === id) all.splice(i, 1);
       all.push(...next);
       const s = table('setlists').find((r) => r.id === id);
@@ -3713,7 +3879,7 @@ const rpcOnline = (fn: string, args: Row = {}) => {
         saved: true,
         song_count: next.length,
         previous: before.map((r) => ({ song_id: r.song_id, set_number: r.set_number ?? 1, position: r.position })),
-        rows: next.map((r) => ({ id: r.id, song_id: r.song_id, set_number: r.set_number, position: r.position })),
+        rows: next.map((r) => ({ id: r.id, song_id: r.song_id, set_number: r.set_number, position: r.position, ...(keysSent ? { key: r.key } : {}) })),
       };
       break;
     }
@@ -3818,8 +3984,8 @@ export const createDemoClient = () => {
       // Invites (block 5 H3): invite-member and send-email act on the demo's rows.
       invoke: (name: string, opts?: { body?: Record<string, unknown> }) => (asked('function', name), demoInvoke(name, opts, { table, persist, uuid, me: DEMO_USER.id })),
     },
-    channel: (name: string) => {
-      const ch = makeChannel(name);
+    channel: (name: string, opts?: Parameters<typeof makeChannel>[1]) => {
+      const ch = makeChannel(name, opts);
       channels.add(ch);
       return ch;
     },

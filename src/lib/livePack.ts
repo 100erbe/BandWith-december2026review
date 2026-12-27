@@ -13,11 +13,15 @@
  * personal notes.
  */
 import { bar1For } from './trackBar1';
-import { asSongChart, type SongChart } from './ireal';
+import { keyLabel, type SongChart } from './ireal';
+import { openMarks, type BandMarks } from './songPage/bandMarks';
 import type { PersonalNote } from './personalNotes';
 import type { RehearsalNote } from './rehearsalNotes';
+import { nextNight, type NightRow } from './nextNight';
 import { occurrenceOn } from './recurrenceSkips';
+import { endsAfterMidnightNow } from './upcomingList';
 import { sha256Hex } from './sha256';
+import { playedKeyOf, setShift } from './songPage/setKeys';
 
 /** Gigs and rehearsals this many days ahead come down by themselves (owner, 11-21). */
 export const LIVE_PACK_WINDOW_DAYS = 7;
@@ -62,6 +66,8 @@ export type LiveSongExtras = {
   tempoMap?: Record<string, unknown>;
   /** Live-ready songs (215, D4): songs.track_arrangement, raw: the sections the track plays (arrangement.trackArrangementFor checks it against `audio`). */
   trackArrangement?: Record<string, unknown>;
+  /** songs.band_marks (333): the band's signs, styles and colors on it. */
+  bandMarks?: BandMarks;
   /** songs.notes: the band's note on the song (shown in the setlist peek). */
   songNotes?: string;
   /** setlist_songs.notes: this gig's note on the song. */
@@ -76,7 +82,10 @@ export type LiveSong = LiveSongExtras & {
   title: string;
   artist?: string;
   duration?: string;
+  /** The key it is played in: this setlist's (setlist_songs.key, 330), else the song's. */
   key?: string;
+  /** Only when this setlist moves it: the song's own key, the one its lyrics and chart are written in. */
+  ownKey?: string;
   bpm?: number;
   lyrics?: string;
   chart?: SongChart;
@@ -90,7 +99,7 @@ export type LiveSong = LiveSongExtras & {
 /** The song columns live mode reads today. */
 export const BASE_SONG_COLUMNS = 'title, artist, duration_seconds, key, bpm, lyrics, chord_chart, audio_url, chart_url, updated_at';
 /** And the ones the other parts add (asked for, and dropped while a database doesn't have them yet). */
-export const EXTRA_SONG_COLUMNS = 'time_signature, count_in_bars, pickup_beats, backing_track, line_timing, vocal_parts, notes, first_downbeat_ms, start_cue, arrangement, tempo_map, track_arrangement';
+export const EXTRA_SONG_COLUMNS = 'time_signature, count_in_bars, pickup_beats, backing_track, line_timing, vocal_parts, notes, first_downbeat_ms, start_cue, arrangement, tempo_map, track_arrangement, band_marks';
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 const posNum = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined);
@@ -103,6 +112,7 @@ const obj = (v: unknown): Record<string, unknown> | undefined =>
 export function songFromRow(row: any, unknownTitle: string): LiveSong {
   const song = row?.song ?? {};
   const secs = song.duration_seconds;
+  const { chart, marks } = openMarks(song);
   const out: LiveSong = {
     id: str(row?.id),
     songId: str(row?.song_id),
@@ -113,7 +123,7 @@ export function songFromRow(row: any, unknownTitle: string): LiveSong {
     key: str(song.key),
     bpm: posNum(song.bpm),
     lyrics: str(song.lyrics),
-    chart: asSongChart(song.chord_chart) || undefined,
+    chart: chart || undefined,
     // The Regia (stage manager mode) plays it; nobody else loads it.
     audio: str(song.audio_url),
     updatedAt: str(song.updated_at),
@@ -150,10 +160,18 @@ export function songFromRow(row: any, unknownTitle: string): LiveSong {
   if (tempo) out.tempoMap = tempo;
   const trackArr = obj(song.track_arrangement);
   if (trackArr) out.trackArrangement = trackArr;
+  if (marks) out.bandMarks = marks;
   const notes = str(typeof song.notes === 'string' ? song.notes.trim() : undefined);
   if (notes) out.songNotes = notes;
   const gigNotes = str(typeof row?.notes === 'string' ? row.notes.trim() : undefined);
   if (gigNotes) out.setlistNotes = gigNotes;
+  // Only here it is played in another key: the words and the chart stay as written, whoever draws them moves them (useKeyInSet).
+  const own = out.key ?? (out.chart ? keyLabel(out.chart.key) : undefined);
+  const inSet = str(row?.key);
+  if (own && inSet && setShift(inSet, own)) {
+    out.key = playedKeyOf(inSet, own);
+    out.ownKey = own;
+  }
   return out;
 }
 
@@ -242,7 +260,8 @@ export interface LivePackFile {
   ref: string;
   size?: number | null;
   created_at?: string;
-  local?: { path: string; directory: string };
+  /** `whole`: known to be all here (a copy 1.1.0 made may have broken off: livePackFiles packFileCut). */
+  local?: { path: string; directory: string; whole?: boolean };
   /** Downloads that failed in a row while online (the next automatic try waits longer: livePackStore). */
   tries?: number;
   /**
@@ -250,10 +269,7 @@ export interface LivePackFile {
    * such a file is not ready; the next refresh tries the file again.
    */
   unavailable?: boolean;
-  /**
-   * A band chart over PACK_CHART_MAX_BYTES (hub egress rule, 12-15): not
-   * downloaded by itself, opens online only, doesn't hold the pack back.
-   */
+  /** Up to 1.1.0 only (no longer written): over 5 MB, left online only. Not on the device: the pack isn't ready. */
   big?: boolean;
 }
 
@@ -324,6 +340,17 @@ export const bandChartFile = (songId: string, ref: string): LivePackFile => {
   return { id: `chart2-${songId}-${sha256Hex(ref).slice(0, 32)}`, song_id: songId, name: name || 'chart.pdf', kind: 'chart', ref };
 };
 
+/** A file in our own storage, whatever the bucket or the age of its reference: it can be kept on the device. A link to another site can't. */
+export const isOwnFile = (ref: string): boolean => ref.startsWith('sb://') || /\/storage\/v1\/object\//.test(ref);
+
+/** The songs whose score is a link to another site: it opens only online. */
+export const linkedScores = (songs: readonly Pick<LiveSong, 'id' | 'songId' | 'score'>[]): number =>
+  new Set(songs.filter((s) => s.score && !isOwnFile(s.score)).map((s) => s.songId ?? s.id)).size;
+
+/** What "ready" leaves out. Null: nothing. */
+export const linksText = (n: number | undefined, t: (text: string, vars?: Record<string, string | number>) => string): string | null =>
+  !n ? null : n === 1 ? t('1 score is a link: it opens only online') : t('{n} scores are links: they open only online', { n });
+
 /** My files an older pack gave up on (round 7's dead links). */
 export const unavailablePackFiles = (p: LivePack | null | undefined): LivePackFile[] =>
   Object.values(p?.personal ?? {}).flatMap((x) => x.files.filter((f) => f.unavailable));
@@ -341,7 +368,7 @@ export const isPackReady = (p: LivePack | null | undefined): boolean =>
  * so devices can report it (live_pack_status) and admins see who is behind.
  */
 export function packVersion(
-  songs: Array<Pick<LiveSong, 'id' | 'songId' | 'setNumber' | 'updatedAt' | 'setlistNotes' | 'setlistStartCue' | 'setlistArrangement'>>,
+  songs: Array<Pick<LiveSong, 'id' | 'songId' | 'setNumber' | 'updatedAt' | 'setlistNotes' | 'setlistStartCue' | 'setlistArrangement' | 'key' | 'ownKey'>>,
   personal: Record<string, { notes: Array<{ id: string; updated_at?: string }>; files: Array<{ id: string; created_at?: string }> }>,
 ): string {
   // This gig's note, start cue and arrangement live on the setlist row (no
@@ -350,7 +377,7 @@ export function packVersion(
     s.setlistNotes || s.setlistStartCue || s.setlistArrangement
       ? `:${fnv(`${s.setlistNotes ?? ''}|${s.setlistStartCue ? JSON.stringify(s.setlistStartCue) : ''}${s.setlistArrangement ? `|${JSON.stringify(s.setlistArrangement)}` : ''}`)}`
       : '';
-  const order = songs.map((s) => `${s.id ?? ''}:${s.songId ?? ''}:${s.setNumber ?? ''}:${s.updatedAt ?? ''}${gig(s)}`).join('|');
+  const order = songs.map((s) => `${s.id ?? ''}:${s.songId ?? ''}:${s.setNumber ?? ''}:${s.updatedAt ?? ''}${gig(s)}${s.ownKey ? `:in ${s.key}` : ''}`).join('|');
   const mine = Object.keys(personal)
     .sort()
     .map((id) => {
@@ -380,6 +407,14 @@ export function eventEndsAt(e: { event_date: string; start_time?: string; end_ti
   return end;
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+/** From 6 hours before it starts until it ends. With no end time: its day, and 4 hours at least. */
+export function isTonight(e: { event_date: string; start_time?: string; end_time?: string }, now: Date = new Date()): boolean {
+  const start = at(e.event_date, e.start_time, '00:00').getTime();
+  const end = eventEndsAt(e).getTime();
+  return now.getTime() >= start - 6 * HOUR_MS && now.getTime() <= (e.end_time ? end : Math.max(end, start + 4 * HOUR_MS));
+}
+
 export const packExpiresAt = (e: { event_date: string; start_time?: string; end_time?: string }): string =>
   new Date(eventEndsAt(e).getTime() + LIVE_PACK_KEEP_AFTER_MS).toISOString();
 
@@ -399,6 +434,8 @@ export interface LivePackCandidate {
   setlistId?: string;
   /** I said I can't make it. */
   declined?: boolean;
+  /** Its times, for last night's still on past midnight. */
+  row?: Record<string, unknown>;
 }
 
 /**
@@ -418,8 +455,8 @@ export function packAutoFor(e: { eventType?: string; status?: string }): boolean
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /**
- * Band gigs and rehearsals with a setlist, from today to 7 days ahead, that I
- * didn't decline. A recurring event once, at its next occurrence.
+ * Band gigs and rehearsals with a setlist, from today (last night's still on
+ * past midnight too) to 7 days ahead, that I didn't decline. A recurring event once, at its next occurrence.
  */
 export function prefetchCandidates<T extends LivePackCandidate>(events: T[], now: Date = new Date()): T[] {
   const from = ymd(now);
@@ -430,7 +467,7 @@ export function prefetchCandidates<T extends LivePackCandidate>(events: T[], now
   for (const e of events) {
     if (!e.eventId || !e.bandId || !e.setlistId || e.declined) continue;
     if (!packAutoFor(e)) continue;
-    if (!e.date || e.date < from || e.date > to) continue;
+    if (!e.date || e.date > to || (e.date < from && !endsAfterMidnightNow({ ...e.row, event_date: e.date }, now))) continue;
     const seen = byEvent.get(e.eventId);
     if (!seen || e.date < seen.date) byEvent.set(e.eventId, e);
   }
@@ -440,23 +477,23 @@ export function prefetchCandidates<T extends LivePackCandidate>(events: T[], now
 /**
  * The app's event list holds a repeating event once, on its first date (the
  * calendar views expand it themselves). Each series here moves to its next
- * date still on from today (deleted dates and the end of the series
- * respected), or leaves the list when none is left (Codex review 12-13 A11).
+ * date still on (nextNight: last night's while it is on past midnight, deleted
+ * dates and the end of the series respected), or leaves the list when none is
+ * left (Codex review 12-13 A11).
  * Events that don't repeat come back as they are.
  */
 export function upcomingOccurrences<T extends { date?: string; is_recurring?: boolean | null; recurrence_rule?: unknown }>(
   events: T[],
   now: Date = new Date(),
 ): T[] {
-  const today = ymd(now);
   const out: T[] = [];
   for (const e of events) {
     if (!e.is_recurring || !e.recurrence_rule) {
       out.push(e);
       continue;
     }
-    const next = occurrenceOn({ ...e, date: (e.date || '').slice(0, 10) }, null, today);
-    if (next) out.push(next as T);
+    const night = nextNight(e as NightRow, now);
+    if (night !== null) out.push(night ? (occurrenceOn({ ...e, date: (e.date || '').slice(0, 10) }, night) as T) : e);
   }
   return out;
 }

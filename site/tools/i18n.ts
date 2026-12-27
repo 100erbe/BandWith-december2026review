@@ -23,7 +23,10 @@ import { makeTranslator, translateTree, type Translator } from '../src/i18n/tran
 import { SAME } from '../src/i18n/same';
 import { it } from '../src/i18n/dict/it';
 import { es } from '../src/i18n/dict/es';
-import { applySeo, UNLISTED } from './seo';
+import { applySeo, cardKey, UNLISTED } from './seo';
+import { APP_STORE_URL, appStoreUrlFrom } from '../../src/lib/storeBanner';
+import { playUrlFrom } from '../src/content/site';
+import { STORE_HAS_V2, dayIn, inBothStores, whereV2 } from '../src/content/release';
 import { IOS_LIVE } from '../src/content/store';
 import { listMailto } from '../src/content/guides/bringYourBand';
 
@@ -73,6 +76,9 @@ export type Misses = Map<string, Set<string>>;
  * The finished HTML of a page in `lang`, from its English HTML (partials
  * already filled). `misses` collects untranslated units per page.
  */
+/** The pages whose promises need 2.0: the tools, their overview, the questions, the two guides and the comparison that lean on them. */
+export const V2_PAGES = /^(app|faq|band-management-app|sheet-music-app|features\/[a-z-]+|guides\/transpose-a-song|compare\/onsong|compare\/bandhelper)\/index\.html$/;
+
 export function finalizePage(html: string, enRel: string, lang: Lang, misses?: Misses): string {
   // The 404 page answers any path: its switcher offers the three home pages.
   const enPath = UNLISTED.includes(enRel) ? '/' : pagePath(enRel);
@@ -81,8 +87,20 @@ export function finalizePage(html: string, enRel: string, lang: Lang, misses?: M
   const doc = dom.window.document;
   doc.documentElement.lang = lang;
 
-  // What depends on the App Store is in the page twice: the build shows the state the switch has in production (content/store.ts).
+  // What depends on the App Store is written twice (content/store.ts). While the app is not there, the page holds both and
+  // the browser picks; once it is, only the sentence of today goes out: no "on its way" left in the page, not even hidden.
+  if (IOS_LIVE) doc.querySelectorAll('[data-ios="soon"]').forEach((el) => el.remove());
   doc.querySelectorAll<HTMLElement>('[data-ios]').forEach((el) => el.toggleAttribute('hidden', (el.getAttribute('data-ios') === 'live') !== IOS_LIVE));
+
+  // What changes when a store has 2.0 (content/release.ts): "ios" stays once the App Store has it, "no-ios" until then.
+  doc.querySelectorAll('[data-v2]').forEach((el) => {
+    const [, no, store] = /^(no-)?(ios|android|both)$/.exec(el.getAttribute('data-v2')!)!;
+    if ((store === 'both' ? inBothStores() : STORE_HAS_V2[store as 'ios' | 'android']) === !no) el.removeAttribute('data-v2'); else el.remove();
+  });
+  // A page that shows what only 2.0 can do says where 2.0 is, right under its first screen.
+  if (!inBothStores() && V2_PAGES.test(enRel)) {
+    doc.querySelector('main > .hero, main > section')!.insertAdjacentHTML('afterend', `<aside class="v2n"><div class="in"><p>This page shows version 2.0.</p><p>${whereV2()}</p><a href="/whats-new/">What’s new in 2.0</a></div></aside>`);
+  }
 
   let tr = (s: string) => s;
   if (lang !== 'en') {
@@ -98,6 +116,8 @@ export function finalizePage(html: string, enRel: string, lang: Lang, misses?: M
         if (v?.startsWith('/videos/install/en/')) el.setAttribute(attr, v.replace('/videos/install/en/', `/videos/install/${lang}/`));
       }
     });
+    // The app's pictures come in English and Italian (site/public/shots/app).
+    if (lang === 'it') doc.querySelectorAll('img[src^="/shots/app/"]').forEach((el) => el.setAttribute('src', el.getAttribute('src')!.replace('.en.webp', '.it.webp')));
     doc.querySelectorAll('a[href]').forEach((a) => {
       if (a.closest('[data-lang-switch]')) return;
       const h = a.getAttribute('href')!;
@@ -118,6 +138,12 @@ export function finalizePage(html: string, enRel: string, lang: Lang, misses?: M
     const say = (x: string) => { const o = t.text(x); if (o == null && !t.skip(x) && misses) (misses.get(x) ?? misses.set(x, new Set()).get(x)!).add(`/${lang}${enPath}`); return o ?? x; };
     doc.querySelectorAll<HTMLElement>('[data-sl]').forEach((el) => { el.outerHTML = setlistHtml(fromTemplate('original', say), say); });
   }
+
+  // The day of the release, as this language writes it (content/release.ts).
+  doc.querySelectorAll<HTMLTimeElement>('time[data-day]').forEach((el) => { el.textContent = dayIn(el.getAttribute('datetime')!, lang); });
+  // A store link says which page sent the visitor: Google Play's install referrer, the App Store's campaign once there is a token.
+  doc.querySelectorAll('[data-stores] a[href*="play.google.com"]').forEach((a) => a.setAttribute('href', playUrlFrom('footer', `${cardKey(enRel)}-${lang}`)));
+  doc.querySelectorAll(`a[href="${APP_STORE_URL}"]`).forEach((a) => a.setAttribute('href', appStoreUrlFrom(`site-${cardKey(enRel)}`)));
 
   const head = doc.head;
   head.querySelectorAll('link[rel="canonical"], link[rel="alternate"][hreflang], meta[property="og:locale"], meta[property="og:locale:alternate"], meta[property="og:url"]').forEach((n) => n.remove());

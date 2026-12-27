@@ -2,7 +2,7 @@
  * Plan F4: "My money" opens from where a member already sees their money,
  * their own row of the member stats ("Your year"). Never on someone else's row.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 
 const stats = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
@@ -21,6 +21,7 @@ vi.mock('@/app/components/money/MyMoneySheet', () => ({
     p.open ? <div role="dialog" aria-label="My money" data-user={p.userId} data-name={p.name} data-band={p.bandId} /> : null,
 }));
 
+import { setLocalePref as setLocale } from '@/lib/i18n';
 import { MemberStatsCard } from '../MemberStatsCard';
 
 const row = (user_id: string, earned: number) => ({ user_id, is_active: true, gigs_played: 2, gigs_upcoming: 1, rehearsals: 3, declined: 0, pending: 0, earned, paid: 0 });
@@ -57,11 +58,11 @@ describe('member stats: money sent and not confirmed', () => {
     stats.rows = [{ ...row('me', 500), paid: 200, sent: 250 }, { ...row('u2', 400), paid: 400, sent: 0 }];
     render(<MemberStatsCard bandId="b1" isAdmin currentUserId="me" bandName="Velvet Static" />);
     const mine = (await screen.findByText('Marta C.')).closest('li')!;
-    expect(within(mine).getByText(/^[€$]250(\.00)? not confirmed$/)).toBeTruthy();
+    expect(within(mine).getByText(/^[€$]250(\.00)? not received yet$/)).toBeTruthy();
     // 500 earned - 200 paid - 250 sent.
     expect(within(mine).getByText(/^[€$]50(\.00)? owed$/)).toBeTruthy();
     const jonah = screen.getByText('Jonah R.').closest('li')!;
-    expect(within(jonah).queryByText(/not confirmed/)).toBeNull();
+    expect(within(jonah).queryByText(/not received yet/)).toBeNull();
     expect(within(jonah).queryByText(/ owed$/)).toBeNull();
   });
 
@@ -69,7 +70,7 @@ describe('member stats: money sent and not confirmed', () => {
     stats.rows = [{ ...row('me', 500), paid: 0, sent: 500 }];
     render(<MemberStatsCard bandId="b1" isAdmin={false} currentUserId="me" bandName="Velvet Static" />);
     const mine = (await screen.findByText('Marta C.')).closest('li')!;
-    expect(within(mine).getByText(/^[€$]500(\.00)? not confirmed$/)).toBeTruthy();
+    expect(within(mine).getByText(/^[€$]500(\.00)? not received yet$/)).toBeTruthy();
     expect(within(mine).queryByText(/ owed$/)).toBeNull();
   });
 });
@@ -83,5 +84,48 @@ describe('member stats: the whole own row opens My money', () => {
     expect(screen.queryByRole('dialog', { name: 'My money' })).toBeNull();
     fireEvent.click(screen.getByText('Marta C.'));
     expect(screen.getByRole('dialog', { name: 'My money' }).getAttribute('data-user')).toBe('me');
+  });
+});
+
+// 2.0: Money had "Musicians · year totals" and "Members" one after the other: one list now.
+describe('with the overview: one row a musician, their money and what they played', () => {
+  const totals = [
+    { userId: 'u2', name: 'Jonah R.', gigs: 2, total: 400, paid: 100, closed: 50, sent: 0, due: 250, other: {} },
+    { userId: 'sub', name: 'Kim S.', gigs: 1, total: 150, paid: 150, closed: 0, sent: 0, due: 0, other: {} },
+  ];
+  it('says both on the same row, and nothing twice', async () => {
+    stats.rows = [row('u2', 400)];
+    render(<MemberStatsCard bandId="b1" isAdmin currentUserId="me" totals={totals} />);
+    await screen.findByText(/2 played/);
+    expect(screen.getAllByText('Jonah R.')).toHaveLength(1);
+    const jonah = screen.getByText('Jonah R.').closest('li')!;
+    expect(jonah.textContent).toMatch(/400/);
+    expect(jonah.textContent).toMatch(/Received .100 · still owed .250/);
+    expect(within(jonah).getByTestId('money-musician-closed').textContent).toMatch(/^.50 closed by the admin$/);
+    expect(jonah.textContent).toContain('3 rehearsals');
+    expect(within(jonah).queryByText(/ owed$/)).toBeNull();
+  });
+  it('keeps someone only the overview knows (a sub), with their gigs and money', async () => {
+    stats.rows = [row('u2', 400)];
+    render(<MemberStatsCard bandId="b1" isAdmin currentUserId="me" totals={totals} />);
+    const kim = (await screen.findByText('Kim S.')).closest('li')!;
+    expect(kim.textContent).toContain('1 gig');
+    expect(kim.textContent).toMatch(/Received .150/);
+  });
+});
+
+// 12-26: the same "$50 owed" is money the band has to pay to somebody else, and money I wait for on my own row.
+describe('member stats: who pays whom', () => {
+  afterEach(() => setLocale('en'));
+
+  it('an admin reads what the band has to pay, and what they wait for themselves', async () => {
+    await setLocale('it');
+    stats.rows = [{ ...row('me', 500), paid: 200 }, { ...row('u2', 400), paid: 100 }];
+    render(<MemberStatsCard bandId="b1" isAdmin currentUserId="me" bandName="Velvet Static" />);
+    const mine = (await screen.findByText('Marta C.')).closest('li')!;
+    expect(within(mine).getByText(/300.* da ricevere$/)).toBeTruthy();
+    const jonah = screen.getByText('Jonah R.').closest('li')!;
+    expect(within(jonah).getByText(/300.* da pagare$/)).toBeTruthy();
+    expect(within(jonah).queryByText(/da ricevere/)).toBeNull();
   });
 });

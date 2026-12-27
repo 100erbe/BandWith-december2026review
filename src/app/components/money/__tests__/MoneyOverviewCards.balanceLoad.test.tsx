@@ -1,5 +1,5 @@
 /**
- * 177 (Dec 20 feedback): "Ask for the balance" in Analytics did nothing when
+ * 177 (Dec 20 feedback): "Request balance" in Analytics did nothing when
  * the quote did not load (no sheet, no message), and tapping again stayed
  * stuck until the page was left. Now the sheet opens at once: it says it is
  * loading, then shows the balance, or "Couldn’t load the quote" with Try again.
@@ -61,6 +61,8 @@ const emma: OwingClient = {
   gigDate: '2026-12-06',
   due: 2520,
   dueDate: '2026-12-06',
+  state: 'notYet',
+  since: '2026-12-06',
   late: false,
   daysLate: 0,
   asked: false,
@@ -84,7 +86,7 @@ describe('177: the balance sheet always opens', () => {
   it('a failed quote read says so with Try again, and Try again opens the balance', async () => {
     reads.next.push({ data: null, error: { message: 'TypeError: Failed to fetch' } });
     renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Ask for the balance' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Request balance: / }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Couldn’t load the quote');
     // Never the server's own words.
@@ -99,9 +101,9 @@ describe('177: the balance sheet always opens', () => {
 
   it('a slow read shows the sheet at once, saying it is loading', async () => {
     renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Ask for the balance' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Request balance: / }));
     const sheet = await screen.findByRole('dialog', { name: 'Final balance' });
-    expect(within(sheet).getByText('Loading…')).toBeTruthy();
+    expect(within(sheet).getByRole('status', { name: 'Loading' })).toBeTruthy();
     reads.pending?.({ data: [quoteRow], error: null });
     expect((await screen.findByTestId('balance-sheet')).textContent).toBe('q-wedding');
   });
@@ -109,14 +111,14 @@ describe('177: the balance sheet always opens', () => {
   it('closed after a failure, the next tap reads the quote again (no longer stuck)', async () => {
     reads.next.push({ data: null, error: { message: 'boom' } });
     renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Ask for the balance' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Request balance: / }));
     await screen.findByRole('alert');
     const sheet = screen.getByRole('dialog', { name: 'Final balance' });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close sheet' }));
     await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 
     reads.next.push({ data: [quoteRow], error: null });
-    fireEvent.click(screen.getByRole('button', { name: 'Ask for the balance' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Request balance: / }));
     expect((await screen.findByTestId('balance-sheet')).textContent).toBe('q-wedding');
     expect(reads.count).toBe(2);
   });
@@ -125,7 +127,7 @@ describe('177: the balance sheet always opens', () => {
 describe('177 review', () => {
   it('L4: the balance takes the loading sheet’s place without rising again', async () => {
     renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Ask for the balance' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Request balance: / }));
     await screen.findByRole('dialog', { name: 'Final balance' });
     reads.pending?.({ data: [quoteRow], error: null });
     const sheet = await screen.findByTestId('balance-sheet');
@@ -136,7 +138,7 @@ describe('177 review', () => {
     reads.next.push({ data: [], error: null });
     const openGig = vi.fn();
     renderCard(openGig);
-    fireEvent.click(screen.getByRole('button', { name: 'Ask for the balance' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Request balance: / }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('This quote is no longer there');
     expect(within(alert).queryByRole('button', { name: 'Try again' })).toBeNull();

@@ -27,6 +27,13 @@ const mocks = vi.hoisted(() => ({
   gigFromAcceptedQuote: vi.fn(),
   wizardPayload: null as any,
 }));
+const pose = vi.hoisted(() => ({ laptop: false }));
+const news = vi.hoisted(() => ({ signals: null as Record<string, unknown> | null }));
+vi.mock('@/lib/services/quoteSignals', async (orig) => {
+  const real = await orig<typeof import('@/lib/services/quoteSignals')>();
+  return { ...real, getQuoteSignals: async (...a: Parameters<typeof real.getQuoteSignals>) => (news.signals as never) ?? real.getQuoteSignals(...a) };
+});
+vi.mock('@/app/components/duo/FoldSplit', async (orig) => ({ ...(await orig<typeof import('@/app/components/duo/FoldSplit')>()), useLaptopPose: () => pose.laptop }));
 vi.mock('@/lib/supabase', () => {
   const chain: any = new Proxy(function () {}, {
     get: (_t, prop) => (prop === 'then' ? (res: (v: unknown) => void) => res({ data: null, error: null }) : chain),
@@ -67,9 +74,9 @@ vi.mock('@/app/components/quotes/QuoteCreationWizard', () => ({
   ),
 }));
 vi.mock('@/app/components/quotes/QuoteDetailModal', () => ({
-  QuoteDetailModal: (p: { quote: any; onDuplicate: (q: any) => void; onEdit: (q: any) => void; onSetOutcome: (q: any, o: string) => void; onUndoOutcome?: () => void; onRetryGig?: (q: any) => void }) => (
+  QuoteDetailModal: (p: { quote: any; start?: string; onDuplicate: (q: any) => void; onEdit: (q: any) => void; onSetOutcome: (q: any, o: string) => void; onUndoOutcome?: () => void; onRetryGig?: (q: any) => void }) => (
     <>
-      <button type="button" onClick={() => p.onDuplicate(p.quote)}>
+      <button type="button" data-start={p.start ?? ''} onClick={() => p.onDuplicate(p.quote)}>
         detail duplicate
       </button>
       <button type="button" onClick={() => p.onEdit(p.quote)}>
@@ -89,7 +96,7 @@ vi.mock('@/app/components/quotes/QuoteDetailModal', () => ({
     </>
   ),
 }));
-vi.mock('@/app/components/quotes/QuoteShareModal', () => ({ QuoteShareModal: () => null }));
+vi.mock('@/app/components/quotes/QuoteShareModal', () => ({ QuoteShareModal: (p: { quote?: { id: string } | null; kind?: string; initialKind?: string }) => (p.quote ? <div data-testid="share">{p.quote.id}</div> : null) }));
 
 globalThis.ResizeObserver = class {
   observe() {}
@@ -97,6 +104,7 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 } as unknown as typeof ResizeObserver;
 
+import { setActiveCurrency } from '@/lib/currency';
 import { QuotesExpanded } from '../QuotesExpanded';
 import type { Quote as DbQuote } from '@/lib/services/quotes';
 import { LINEUP_BY_HAND, lineupOwed, quoteHoldFailed } from '@/lib/quoteHoldFailed';
@@ -166,18 +174,27 @@ afterEach(() => {
   mocks.wizardPayload = null;
 });
 
+/** 2.0: search and filters are behind the magnifying glass. */
+const openSearch = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Search quotes' }));
+  return screen.getByRole('searchbox', { name: 'Search quotes' });
+};
+const openTotal = (currency: string) => screen.getByTestId(`quotes-pipeline-${currency}`).lastElementChild!.textContent;
+
 describe('#150: the cards, search and filters', () => {
   it('a card shows the gig date and when it was sent, not the day it was made', () => {
     renderList(ALL);
-    expect(within(card('Year-End Gala')).getByTestId('quote-card-dates').textContent).toBe('Gig Dec 31 · sent Oct 27');
+    expect(within(card('Year-End Gala')).getByTestId('quote-card-dates').textContent).toBe('Dec31');
+    expect(card('Year-End Gala').textContent).toContain('sent Oct 27');
     // A draft was never sent: the gig date only.
-    expect(within(card('40th birthday party')).getByTestId('quote-card-dates').textContent).toBe('Gig Nov 21');
+    expect(within(card('40th birthday party')).getByTestId('quote-card-dates').textContent).toBe('Nov21');
+    expect(card('40th birthday party').textContent).not.toMatch(/sent \w{3} \d/);
     expect(card('40th birthday party').textContent).not.toContain('Jan 5');
   });
 
   it('a search by client or by event keeps only the matching quotes', () => {
     renderList(ALL);
-    const search = screen.getByRole('searchbox', { name: 'Search quotes' });
+    const search = openSearch();
     fireEvent.change(search, { target: { value: 'parker' } });
     expect(screen.getByText('Hudson Valley Wedding')).toBeTruthy();
     expect(screen.queryByText('Year-End Gala')).toBeNull();
@@ -188,6 +205,7 @@ describe('#150: the cards, search and filters', () => {
 
   it('Sent shows the quotes out with the client, Accepted the accepted ones', () => {
     renderList(ALL);
+    openSearch();
     fireEvent.click(screen.getByRole('tab', { name: /^Sent/ }));
     expect(screen.getByText('Year-End Gala')).toBeTruthy();
     expect(screen.queryByText('Hudson Valley Wedding')).toBeNull();
@@ -199,15 +217,18 @@ describe('#150: the cards, search and filters', () => {
 
   it('nothing found: says so, with a way back to every quote', () => {
     renderList(ALL);
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search quotes' }), { target: { value: 'zzz' } });
-    expect(screen.getByText('No quotes match your search.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Show all quotes' }));
+    fireEvent.change(openSearch(), { target: { value: 'zzz' } });
+    expect(screen.getByText('No match for “zzz”')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.getByText('Year-End Gala')).toBeTruthy();
   });
 
   it('an empty list has a button to create the first quote', async () => {
     renderList([]);
-    const create = within(screen.getByTestId('quotes-empty')).getByRole('button', { name: 'Create quote' });
+    // One way to it: the page's main button, at its foot. The + in the header is back with the first quote.
+    const create = screen.getByRole('button', { name: 'New quote' });
+    expect(create.closest('[data-page-action]')).toBeTruthy();
+    expect(within(screen.getByTestId('quotes-empty')).queryByRole('button')).toBeNull();
     await clickAndSettle(create);
     expect(await screen.findByText('wizard save', undefined, { timeout: 10_000 })).toBeTruthy();
   });
@@ -218,16 +239,56 @@ describe('#155: one rule for the pipeline, one total per currency', () => {
     renderList(ALL);
     const usd = screen.getByTestId('quotes-pipeline-USD');
     // Draft $1,900 + discussing $4,700; the accepted $3,600 and the euros are not in it.
-    expect(within(usd).getByLabelText(/^Pipeline/).getAttribute('aria-label')).toBe('Pipeline $6,600');
-    expect(usd.textContent).toContain('2 quotes');
+    expect(usd.textContent).toBe('2 open quotes·$6,600');
     const eur = screen.getByTestId('quotes-pipeline-EUR');
-    expect(within(eur).getByLabelText(/^Pipeline/).getAttribute('aria-label')).toBe('Pipeline €1,000');
-    expect(eur.textContent).toContain('1 quote');
+    expect(eur.textContent).toBe('1 open quote·€1,000');
     expect(screen.getByTestId('quotes-pipeline').textContent).not.toMatch(/deals?/);
+  });
+
+  it('on the Duo as a laptop the total is big on the upright half, with the open quotes drawn under it', () => {
+    pose.laptop = true;
+    // The band's own currency is the first, big one.
+    setActiveCurrency('USD', BAND, true);
+    renderList(ALL);
+    pose.laptop = false;
+    setActiveCurrency('EUR', BAND, true);
+    const head = screen.getByRole('heading', { level: 1, name: 'Quotes' }).closest('header')!;
+    const up = within(head).getByTestId('quotes-pipeline');
+    expect(up.textContent).toContain('2 open quotes');
+    expect(within(up).getByRole('img', { name: '$6,600' })).toBeTruthy();
+    expect(up.textContent).toContain('€1,000');
+    // Nothing to unfold: they are there, each with its amount and its day.
+    expect(up.closest('section')!.querySelector('[aria-expanded]')).toBeNull();
+    expect(within(head).getByRole('button', { name: /^Year-End Gala: / }).textContent).toBe('$4.7kDec 31');
+  });
+
+  // The black display is for music only (setlist, Live).
+  it('the chart is a light card, dots in ink; the quote waiting for you has the lime mark, like its row', async () => {
+    news.signals = { [GALA.id]: { question: 'Could you add a DJ set?', replied: false, changed: false, newClient: false, linkOff: false, gig: 'none' } };
+    for (const laptop of [false, true]) {
+      pose.laptop = laptop;
+      renderList(ALL);
+      pose.laptop = false;
+      if (!laptop) fireEvent.click(screen.getByTestId('quotes-pipeline').closest('button')!);
+      const chart = screen.getByTestId('quotes-chart');
+      expect(chart.closest('.dark, .bg-sheet')).toBeNull();
+      expect(chart.className).toContain('bg-card');
+      expect(chart.innerHTML).toContain('var(--dot-on)');
+      expect(chart.innerHTML).not.toContain('--sheet-fg');
+      // Marked here when the list has it under "Your turn", and said to who can't see the mark.
+      expect((await screen.findByTestId('quotes-turn')).textContent).toContain('Year-End Gala');
+      const marked = [...chart.querySelectorAll('button')].filter((b) => b.querySelector('.bg-accent'));
+      expect(marked).toHaveLength(1);
+      expect(marked[0].getAttribute('aria-label')).toBe('Year-End Gala: $4,700 · Asked you a question');
+      cleanup();
+    }
+    news.signals = null;
   });
 
   it('the chart tooltip shows each quote in its own currency', () => {
     renderList(ALL);
+    // The chart opens under the total.
+    fireEvent.click(screen.getByTestId('quotes-pipeline').closest('button')!);
     const column = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('button[aria-label]')].find((b) => name.test(b.getAttribute('aria-label') || ''))!;
     // Festival Lyon is in euros: its column reads €1.0k, not $1.0k.
     expect(column(/^Festival Lyon: /).querySelector('span')!.textContent).toBe('€1.0k');
@@ -236,7 +297,7 @@ describe('#155: one rule for the pipeline, one total per currency', () => {
 
   it('an expired quote is not in the pipeline', () => {
     renderList([GALA, quote(5, { status: 'sent', client_name: 'Old Client', event_name: 'Old gig', valid_until: `${Y - 1}-01-01`, total: 900 })]);
-    expect(within(screen.getByTestId('quotes-pipeline-USD')).getByLabelText(/^Pipeline/).getAttribute('aria-label')).toBe('Pipeline $4,700');
+    expect(openTotal('USD')).toBe('$4,700');
   });
 });
 
@@ -504,7 +565,7 @@ describe('review 2 L3-L5: a copy and the lineup retry', () => {
     // The list refetches and still has the copy (the delete never reached the server): it is not shown.
     view.rerender(<OpenedQuotes bandId={BAND} onClose={vi.fn()} realQuotes={[COPY, GALA]} onShowToast={vi.fn()} />);
     expect(screen.queryByText('Year-End Gala (copy)')).toBeNull();
-    expect(within(screen.getByTestId('quotes-pipeline-USD')).getByLabelText(/^Pipeline/).getAttribute('aria-label')).toBe('Pipeline $4,700');
+    expect(openTotal('USD')).toBe('$4,700');
     mocks.deleteQuote.mockResolvedValue({ error: null, eventError: null });
     await act(async () => {
       window.dispatchEvent(new Event('online'));
@@ -828,5 +889,46 @@ describe('review 3 M3 + L5', () => {
     await waitFor(() => expect(screen.queryByText('detail duplicate')).toBeNull());
     expect(screen.queryByText(/Year-End Gala/)).toBeNull();
     expect(screen.getByText('Couldn’t load your quotes')).toBeTruthy();
+  });
+});
+
+// Two-day walk, Dec 25: "Dana Whitfield / DANA WHITFIELD", and "Sent today / sent Nov 16".
+describe('a quote with no title of its own', () => {
+  it('says its client once', () => {
+    renderList([quote(9, { status: 'draft', client_name: 'Dana Whitfield', event_name: 'Dana Whitfield', event_date: `${Y}-11-28`, total: 1300 })]);
+    expect(card('Dana Whitfield').textContent!.match(/Dana Whitfield/g)).toHaveLength(1);
+  });
+});
+
+// Dec 26: from Home every one of these only opened the quote: "Reply" and "Open balance" did less than here.
+describe('opened from Home’s row: what the same button does here', () => {
+  const from = (q: DbQuote, turn: { state: string; step: string }) => {
+    mocks.gigFromAcceptedQuote.mockResolvedValue({ data: { eventId: 'e1', confirmed: true, created: false }, error: null });
+    renderList(ALL, { focusQuoteId: q.id, focusTurn: { group: 'turn', ...turn } });
+  };
+  it.each([
+    ['reply', GALA, 'question'],
+    ['balance', WEDDING, 'balance_due'],
+  ])('%s: the quote, on it', async (step, q, state) => {
+    from(q, { state, step });
+    expect((await screen.findByRole('button', { name: 'detail duplicate' })).dataset.start).toBe(step);
+  });
+  it.each(['send', 'update', 'remind'])('%s: the sheet that sends it', async (step) => {
+    from(LYON, { state: 'changed', step });
+    expect((await screen.findByTestId('share')).textContent).toBe(LYON.id);
+  });
+  it('a new date: the editor', async () => {
+    from(LYON, { state: 'expired', step: 'renew' });
+    expect((await screen.findByRole('button', { name: 'wizard save' })).dataset.quoteId).toBe(LYON.id);
+  });
+  it('the gig: made, once', async () => {
+    from(WEDDING, { state: 'gig_waiting', step: 'gig' });
+    await waitFor(() => expect(mocks.gigFromAcceptedQuote).toHaveBeenCalledWith(WEDDING.id));
+    await act(async () => {});
+    expect(mocks.gigFromAcceptedQuote).toHaveBeenCalledTimes(1);
+  });
+  it('no step (its notice): the quote', async () => {
+    renderList(ALL, { focusQuoteId: GALA.id });
+    expect((await screen.findByRole('button', { name: 'detail duplicate' })).dataset.start).toBe('');
   });
 });

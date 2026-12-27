@@ -1,11 +1,11 @@
 import { test, expect, type App } from '../fixtures';
 import type { Locator } from '@playwright/test';
 import { openEvent, eventDetail, SEED, systemBack } from '../support/flows';
-import { editSheet, openEditor, sectionEdit } from '../support/event';
+import { editSheet, openEditor, openLineupEditor, sectionEdit } from '../support/event';
 
 /**
  * Leaving an overview editor (#178) with changes that aren't saved must ask
- * first, whichever way the user leaves: Cancel, ✕ or Escape (system Back).
+ * first, whichever way the user leaves: ✕ or Escape (system Back).
  * Keep editing goes back to the sheet with the change still there. With no
  * change the sheet just closes.
  *
@@ -17,6 +17,8 @@ interface Editor {
   name: string;
   event: string;
   open: (app: App) => Locator;
+  /** When opening it takes more than one tap. */
+  openIt?: (app: App) => Promise<Locator>;
   title: string;
   /** Makes one change; returns a check that the change is still there. */
   change: (app: App, sheet: Locator) => Promise<() => Promise<void>>;
@@ -50,6 +52,7 @@ const EDITORS: Editor[] = [
     name: 'lineup',
     event: SEED.gigToday,
     open: (app) => sectionEdit(app, 'LINEUP'),
+    openIt: openLineupEditor,
     title: 'Lineup',
     change: async (app, sheet) => {
       const box = sheet.getByRole('checkbox', { name: SEED.members[0], exact: true });
@@ -95,7 +98,6 @@ const EDITORS: Editor[] = [
 ];
 
 const WAYS: { name: string; leave: (app: App, sheet: Locator) => Promise<void> }[] = [
-  { name: 'Cancel', leave: (app, sheet) => sheet.getByRole('button', { name: app.t('Cancel'), exact: true }).click() },
   { name: '✕', leave: (app, sheet) => sheet.getByRole('button', { name: app.t('Close'), exact: true }).first().click() },
   { name: 'Escape (system Back)', leave: (app) => systemBack(app) },
 ];
@@ -109,8 +111,8 @@ for (const ed of EDITORS) {
       await openEvent(app, ed.event);
     });
 
-    test('with a change, Cancel, ✕ and Escape each ask before discarding', async ({ app }) => {
-      const sheet = await openEditor(app, ed.open(app), ed.title);
+    test('with a change, ✕ and Escape each ask before discarding', async ({ app }) => {
+      const sheet = await (ed.openIt?.(app) ?? openEditor(app, ed.open(app), ed.title));
       const stillChanged = await ed.change(app, sheet);
       for (const way of WAYS) {
         await test.step(way.name, async () => {
@@ -130,7 +132,7 @@ for (const ed of EDITORS) {
     });
 
     test('with no change, Escape just closes', async ({ app }) => {
-      await openEditor(app, ed.open(app), ed.title);
+      await (ed.openIt?.(app) ?? openEditor(app, ed.open(app), ed.title));
       await systemBack(app);
       await expect(editSheet(app, ed.title)).toBeHidden();
       await expect(discardChoice(app)).toHaveCount(0);

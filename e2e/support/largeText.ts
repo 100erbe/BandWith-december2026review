@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { App } from '../fixtures';
 
 /**
@@ -68,6 +68,8 @@ export function cutText(root: Locator): Promise<string[]> {
       const el = n.parentElement;
       if (!text || !el || el.closest('.sr-only, [hidden], option')) continue;
       const style = getComputedStyle(el);
+      // Read out only, from a class of its state ("group-data-[tight]/tabs:sr-only", the count of a tab with no room).
+      if (style.position === 'absolute' && style.overflow === 'hidden' && el.offsetWidth <= 1 && el.offsetHeight <= 1) continue;
       if (style.visibility === 'hidden' || style.display === 'none') continue;
       const range = document.createRange();
       range.selectNodeContents(n);
@@ -137,8 +139,10 @@ export function cutText(root: Locator): Promise<string[]> {
       let box: Element = f;
       while (box.parentElement && box.getBoundingClientRect().height >= box.parentElement.getBoundingClientRect().height - 4 && box.parentElement !== top) box = box.parentElement;
       if (box.getBoundingClientRect().height < parseFloat(c.fontSize) * 1.15 || f.clientHeight < parseFloat(c.fontSize)) say('field too low', f.value || f.placeholder);
-      if (pen && !f.value && f.placeholder && !f.matches('textarea')) {
-        pen.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
+      // Its example is drawn beside it, on as many lines as it needs (HintField): those words are looked at above.
+      if (pen && !f.value && f.placeholder && !f.matches('textarea') && !f.parentElement?.querySelector(':scope > [data-field-hint]')) {
+        // The example has a size of its own (large-text.css).
+        pen.font = `${c.fontWeight} ${getComputedStyle(f, '::placeholder').fontSize || c.fontSize} ${c.fontFamily}`;
         const room = f.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight);
         if (pen.measureText(f.placeholder).width > room + 1) say('field too narrow', f.placeholder);
       }
@@ -162,4 +166,11 @@ export function brokenWords(root: Locator): Promise<string[]> {
     }
     return broken;
   });
+}
+
+/** The titles in sight, and the words of theirs that go on on the next line ("SUPERS / TITION"). */
+export async function brokenTitles(page: Page): Promise<string[]> {
+  const out: string[] = [];
+  for (const title of await page.locator('h1, h2, h3, .bw-row-title, .bw-whole-words').filter({ visible: true }).all()) out.push(...(await brokenWords(title)));
+  return Array.from(new Set(out));
 }

@@ -1,6 +1,6 @@
 import { calculateQuoteTotals as calculateSharedQuoteTotals, roundCents } from '@/lib/services/quoteMath';
 import { toLocalDateString, todayLocal } from '@/lib/dates';
-import { intlLocale } from '@/lib/i18n';
+import { dateName } from '@/lib/i18n';
 
 // Quote Status enum matching backend
 export type QuoteStatus = 'DRAFT' | 'SENT' | 'VIEWED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'NEGOTIATING' | 'ARCHIVED';
@@ -320,6 +320,8 @@ export interface Quote {
    * quotes don't have it and are guessed from their fees.
    */
   musicianFeesTyped?: boolean;
+  /** What the quote said at the client's yes, for each term changed since (lib/acceptedAs). */
+  acceptedAs?: import('@/lib/acceptedAs').AcceptedAs;
   /** 245 (point 8): the option the client chose on the quote page (its id in quoteOptions); the quote is that option now. */
   acceptedOptionId?: string;
 }
@@ -548,20 +550,6 @@ export const calculateTotal = (subtotal: number, discount: number, tax: number):
 };
 
 // Status display helpers
-export const getStatusColor = (status: QuoteStatus): string => {
-  switch (status) {
-    case 'DRAFT': return 'bg-gray-200 text-gray-700';
-    case 'SENT': return 'bg-blue-100 text-blue-700';
-    case 'VIEWED': return 'bg-blue-100 text-blue-700';
-    case 'ACCEPTED': return 'bg-green-100 text-green-700';
-    case 'DECLINED': return 'bg-red-100 text-red-700';
-    case 'EXPIRED': return 'bg-orange-100 text-orange-700';
-    case 'NEGOTIATING': return 'bg-yellow-100 text-yellow-700';
-    case 'ARCHIVED': return 'bg-gray-100 text-gray-500';
-    default: return 'bg-gray-200 text-gray-700';
-  }
-};
-
 export const getStatusLabel = (status: QuoteStatus): string => {
   switch (status) {
     case 'DRAFT': return 'Draft';
@@ -853,7 +841,7 @@ export const toLegacyQuote = (quote: Quote): LegacyQuote => {
     amount: quote.total,
     probability: probabilityMap[quote.status],
     status: statusMap[quote.status],
-    date: new Date(quote.createdAt).toLocaleDateString(intlLocale()),
+    date: dateName(new Date(quote.createdAt), { month: 'short', day: 'numeric', year: 'numeric' }),
   };
 };
 

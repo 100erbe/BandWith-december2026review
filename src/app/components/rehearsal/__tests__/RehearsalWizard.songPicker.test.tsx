@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, render, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 // 12-11 one song picker: the new rehearsal's songs are picked in the same
 // sheet as a gig's sets (#536): several at once, "In set" on songs already
@@ -65,6 +65,7 @@ vi.mock('@/app/components/ui/VenueAutocomplete', () => ({
   ),
 }));
 
+import { APP_TOAST_EVENT, type AppToast } from '@/lib/appToast';
 import { RehearsalCreationWizard } from '../RehearsalCreationWizard';
 
 afterEach(() => {
@@ -74,12 +75,7 @@ afterEach(() => {
 
 async function toSongs() {
   render(<RehearsalCreationWizard onClose={vi.fn()} onCreate={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
-  fireEvent.change(screen.getByLabelText('Location / studio'), { target: { value: 'Studio 9, Brooklyn' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  // Who and fees, then Check and create, where the songs are (Dec 20 feedback 96).
-  fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
-  fireEvent.click(await screen.findByRole('button', { name: /^Setlist/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /^What to practice/ }));
 }
 const picker = () => screen.getAllByRole('dialog').find((d) => within(d).queryByPlaceholderText('Title or artist'))!;
 
@@ -99,8 +95,26 @@ describe('New rehearsal: the one song picker', () => {
     expect(within(row).getByText('In set')).toBeTruthy();
     // Unticking a picked song takes it out of the rehearsal.
     fireEvent.click(row);
-    fireEvent.click(within(picker()).getByRole('button', { name: 'Update setlist' }));
+    fireEvent.click(within(picker()).getByRole('button', { name: 'Save: Update setlist' }));
     await waitFor(() => expect(screen.queryByText('Brooklyn Lights')).toBeNull());
     expect(screen.getByText('Harbor Fog')).toBeTruthy();
+  });
+
+  it('a song taken out has an Undo: back at its place', async () => {
+    const toasts: AppToast[] = [];
+    const hear = (e: Event) => toasts.push((e as CustomEvent<AppToast>).detail);
+    window.addEventListener(APP_TOAST_EVENT, hear);
+    await toSongs();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add songs' })[0]);
+    fireEvent.click(await within(picker()).findByRole('button', { name: /Brooklyn Lights/ }));
+    fireEvent.click(within(picker()).getByRole('button', { name: /Harbor Fog/ }));
+    fireEvent.click(within(picker()).getByRole('button', { name: 'Add 2 songs' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Brooklyn Lights' }));
+    expect(screen.queryByRole('button', { name: 'Remove Brooklyn Lights' })).toBeNull();
+    const last = toasts[toasts.length - 1];
+    expect([last?.message, last?.action?.label]).toEqual(['“Brooklyn Lights” removed', 'Undo']);
+    act(() => last.action!.onClick());
+    expect(screen.getAllByRole('button', { name: /^Remove (Brooklyn|Harbor)/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Remove Brooklyn Lights', 'Remove Harbor Fog']);
+    window.removeEventListener(APP_TOAST_EVENT, hear);
   });
 });

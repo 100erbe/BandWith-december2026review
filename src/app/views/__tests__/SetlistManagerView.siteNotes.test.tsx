@@ -5,9 +5,10 @@ import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/re
 // A setlist from the website shows what came with it: the description under
 // the title and each song's note. No other setlist shows either. Made-up band.
 
-vi.mock('@/lib/BandContext', () => ({
-  useBand: () => ({ selectedBand: { id: 'band-1', name: 'Hudson Line' }, isAdmin: true }),
-}));
+vi.mock('@/lib/BandContext', () => {
+  const useBand = () => ({ selectedBand: { id: 'band-1', name: 'Hudson Line' }, isAdmin: true });
+  return { useBand, useOptionalBand: useBand };
+});
 vi.mock('@/lib/supabase', () => ({ supabase: {}, isDemoMode: false }));
 vi.mock('@/lib/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' } }) }));
 vi.mock('@/lib/haptics', () => ({
@@ -65,10 +66,21 @@ afterEach(() => {
 
 const openSetlist = async () => {
   render(<SetlistManagerView onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole('button', { name: /^setlists/i }));
+  fireEvent.click(await screen.findByRole('tab', { name: /^setlists/i }));
   fireEvent.click(await screen.findByText('Rooftop Session'));
   await screen.findByText('Brooklyn Bridge');
 };
+
+// At 320 px and twice the text a row is narrow: the names go down a line, as in the one list.
+it('a song and its artist are written whole in a setlist, never cut', async () => {
+  svc.about = '';
+  await openSetlist();
+  for (const name of ['Brooklyn Bridge', 'Trad.']) {
+    const el = [...document.querySelectorAll('[data-setlist-row] span')].find((x) => x.textContent === name)!;
+    expect(el.className, name).not.toMatch(/truncate|line-clamp/);
+    expect(el.className, name).toContain('[overflow-wrap:anywhere]');
+  }
+});
 
 describe('M3: what came from the website is on the setlist’s screen', () => {
   it('the description under the title, the whole of it on request, and the notes under their songs', async () => {

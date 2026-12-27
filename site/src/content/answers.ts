@@ -12,13 +12,17 @@
  * facts the channel page and the Academy already state. No plan prices.
  * Every string needs its IT and ES key (src/i18n/dict), like the rest of the copy.
  */
+import { LIMITS } from './limits';
+import { SCORES_LIVE } from './site';
+
 /** `aLive`: the answer once the Apple app is in the App Store; until then `a` is shown (content/store.ts). */
 export type QA = { q: string; a: string; aLive?: string };
 
+/** The stores' first line (store/texts/release, description.txt): the same sentence there, here, in llms.txt and in the schema. */
+export const ONE_LINE = 'BandWith is the band manager app for working bands.';
 export const DEFINITION =
-  'BandWith is a band-management app for working bands, their musicians and the subs who cover for them. ' +
-  'It keeps gigs, rehearsals, quotes, contracts, setlists, fees and chat in one shared place, shows each person only their part, ' +
-  'and runs the show itself with Live. It works on phones, tablets, computers and the web.';
+  `${ONE_LINE} Gigs, rehearsals, setlists, quotes and fees live in one place, so nobody digs through chats for the load-in time. ` +
+  'Each person sees only their part, and Live runs the show itself. It works on phones, tablets, computers and the web.';
 
 export const HOME_ANSWERS: QA[] = [
   {
@@ -27,15 +31,15 @@ export const HOME_ANSWERS: QA[] = [
   },
   {
     q: 'Is BandWith free?',
-    a: 'Yes. The Free plan is free forever and has every tool in BandWith: songs, Live, rehearsals, members, subs and all your money data. Pro and Bandleader are paid plans for bands that work with clients every month.',
+    a: `Yes. BandWith’s Free plan costs nothing, doesn’t expire and has every tool, with no limit on members. From January 1, 2027 it includes ${LIMITS.free.clientEvents} new client event a month, ${LIMITS.free.admins} admin and ${LIMITS.free.storage} of storage per band. Pro and Bandleader are optional paid plans for bands that work with clients every month.`,
   },
   {
     q: 'Which devices does BandWith run on?',
-    a: 'BandWith runs on phones and tablets, dual-screen phones, and in any web browser. It’s the same account and the same data everywhere; only the layout changes with the screen.',
+    a: 'BandWith runs on Android phones and tablets, on iPhone and iPad, and in any web browser. Get it from Google Play or the App Store, or open it in the browser. It’s the same account and the same data everywhere; only the layout changes with the screen.',
   },
   {
     q: 'How does a band share one calendar?',
-    a: 'In BandWith, gigs, rehearsals and quotes share one month calendar for the whole band. An admin books a gig in four steps, and every musician on the lineup gets the date, the venue, the call times and their own fee.',
+    a: 'In BandWith, gigs, rehearsals and quotes share one calendar for the whole band. An admin books a gig on one page, and every musician on the lineup gets the date, the venue, the call times and their own fee.',
   },
   {
     q: 'Can band members see each other’s fees?',
@@ -54,8 +58,12 @@ export const HOME_ANSWERS: QA[] = [
 export const ANSWERS: Record<string, QA[]> = {
   'calendar-gigs': [
     {
+      q: 'What is a good gig management app for a band?',
+      a: 'BandWith keeps every gig on one page: the times, the venue, the lineup, the setlist, the gear and the pay, on a calendar the whole band shares. An admin books it once and every musician gets the gig’s call times and their own fee. The Free plan includes it, on phones, tablets and computers.',
+    },
+    {
       q: 'How do I book a gig for the whole band?',
-      a: 'In BandWith, tap Create, then New gig. Step 1 says what it is, step 2 the date and the venue, step 3 the lineup and each musician’s fee, step 4 reviews it. Tap Create gig and every musician gets an invitation with the date, the call times and their own fee.',
+      a: 'In BandWith, tap Create, then New gig. It’s one page: pick the day, then the times, the place and who plays, with each musician’s fee. Only the day is needed now; the rest can wait. Tap Create gig and every musician gets an invitation with the date, the call times and their own fee.',
     },
     {
       q: 'How do I find a date when every member is free?',
@@ -68,12 +76,20 @@ export const ANSWERS: Record<string, QA[]> = {
   ],
   'quotes-contracts': [
     {
+      q: 'Is there an app for band quotes, contracts and invoices?',
+      a: 'Yes. In BandWith a band prices a show on one page and sends the client a private link. The client accepts it in the browser, with no account. The contract starts from the same quote, and the final balance goes out as a numbered invoice. BandWith keeps track; it doesn’t move the money.',
+    },
+    {
       q: 'How do I send a quote for a gig?',
-      a: 'In BandWith, tap Create, then New quote: client and event type, the lineup from your pricing sheet, then date and venue. Save & share builds the PDF and sends a personal link by WhatsApp, text message or email.',
+      a: 'In BandWith, tap Create, then New quote. One page takes the client, the date and times, the place and the lineup from your pricing sheet. Look over the PDF, page by page, and send a personal link by email, WhatsApp or text message.',
     },
     {
       q: 'Does the client need an account to accept a quote?',
       a: 'No. The client opens a personal link in any browser and accepts with their name, declines, or writes to you. BandWith notifies you of each answer, and an accepted quote becomes the gig with one tap.',
+    },
+    {
+      q: 'Can I invoice the client for a gig?',
+      a: 'Yes, for the final balance. When you send it, BandWith gives it the next number of your band’s own series and a PDF, and once you mark it paid the same document is the receipt. It is not a tax invoice: where the law asks for one, issue it the way you do today.',
     },
     {
       q: 'Does the client see what each musician earns?',
@@ -81,24 +97,40 @@ export const ANSWERS: Record<string, QA[]> = {
     },
     {
       q: 'Do band members know about a gig before the client confirms?',
-      a: 'They see a hold, not the quote. When an admin saves a quote in BandWith, every member gets a Possible gig row under Your turn on Home. Answer opens the card, Possible gig – keep the date free, with the day, time and place, and I’m free or I can’t. No client and no fee. If the quote falls through, they’re told the date is free again.',
+      a: 'They see a hold, not the quote. When an admin saves a quote in BandWith, every member gets a Possible gig row under Your turn on Home, with I’m free and I can’t right on it. Tap the row for the day, the time and the place. No client and no fee. If the quote falls through, they’re told the date is free again.',
+    },
+    {
+      q: 'What if I change a quote after the client accepted it?',
+      a: 'From version 2.0, BandWith keeps what the client accepted and shows you what is different now. You can keep the accepted version, or ask the client about the change with the same link. Until they answer, the PDF and the contract carry what they said yes to.',
     },
   ],
   money: [
     {
+      q: 'Can I track a gig’s expenses and mileage?',
+      a: 'Yes. On the gig, open Money and tap Add expense: mileage, rental, commission, parking and tolls, food or gear. For a US band BandWith fills in the IRS rate per mile for the gig’s date, and you can change it. Every expense comes off the band fund. Only admins see them.',
+    },
+    {
+      q: 'What does BandWith give our accountant at the end of the year?',
+      a: 'Three CSV files by payment date, for income, expenses and payouts, and one with the year’s totals per musician. US bands can tick W-9 on file and see who reached the 1099-NEC threshold. It is a bookkeeping helper, not tax advice, and it is complete on the Free plan.',
+    },
+    {
       q: 'How do I keep track of what the band owes each musician?',
-      a: 'In BandWith you set each musician’s fee on the gig, or Fee to be discussed until it’s agreed. After the show, once the client has paid in full, Home lists Payouts due: the admin taps Pay, the payout reads Sent, and it is Paid when the musician taps Received.',
+      a: 'In BandWith you set each musician’s fee on the gig, or Fee to be discussed until it’s agreed. After the show, once the client has paid in full, Home lists Payouts due: the admin taps Mark as sent, and the payout reads Sent until the musician taps Received.',
     },
     {
       q: 'Can a gig be confirmed before the fee is agreed?',
-      a: 'Yes. Tick Fee to be discussed (TBD) in the gig wizard: the date is confirmed now and the money later. Invitations say the fee is to be discussed until an admin sets it.',
+      a: 'Yes. On the new gig, under Who plays, tap Fee to be discussed (TBD): the date is confirmed now and the money later. Invitations say the fee is to be discussed until an admin sets it.',
     },
     {
       q: 'Which currencies does BandWith support?',
-      a: 'BandWith works in euros, US dollars, British pounds and Swiss francs, with your country’s VAT rate. Each quote keeps the currency it was made in.',
+      a: 'BandWith works in euros, US dollars, British pounds and Swiss francs, with VAT or sales tax at the rate you set. Each quote keeps the currency it was made in.',
     },
   ],
   'rehearsals-polls': [
+    {
+      q: 'What app can a band use to schedule rehearsals?',
+      a: 'BandWith has rehearsal polls. Offer a few dates, everyone taps the ones they can make, and an admin locks in the best. The rehearsal lands on the whole band’s calendar with the room, each person’s share of the cost and the songs to work on. It’s in the Free plan, on phones, tablets and computers.',
+    },
     {
       q: 'How do I schedule a band rehearsal everyone can make?',
       a: 'In BandWith, send an availability poll with a few dates and a vote-by time. Everyone taps the dates they can make, votes update live, and an admin locks in the top pick: the rehearsal is created and the poll closes.',
@@ -128,13 +160,33 @@ export const ANSWERS: Record<string, QA[]> = {
   ],
   songs: [
     {
+      q: 'Is there a setlist app that works offline?',
+      a: 'Yes. BandWith keeps the setlists, lyrics and chords you’ve opened on your device, so they still open with no signal. In the phone and tablet apps, say yes once and the setlists of your next 7 days download by themselves. What you change offline waits, and is sent when you’re back online.',
+    },
+    {
       q: 'How do I build a setlist for a gig?',
-      a: 'In BandWith, open Setlists and tap Add songs, filter by genre, tap songs in, drag them into order and save. Load the setlist into a gig and the gig gets its own copy, which admins can change on the night.',
+      a: 'In BandWith, open Setlists in the Repertoire, name a new one and tap Add songs. Filter by genre, tap songs in, drag them into order and save. Load the setlist into a gig and the gig gets its own copy, which admins can change on the night.',
     },
     {
       q: 'Can each musician transpose a song for themselves?',
-      a: 'Yes. In BandWith each player moves the key with − and + on their own screen. Only that screen changes: the band’s copy of the song stays in its key.',
+      a: 'Yes. In BandWith each player moves My key up or down on their own screen. Only that screen changes: the band’s copy of the song stays in its key.',
     },
+    {
+      q: 'Can a song have a different key in one setlist?',
+      a: 'Yes, since version 2.0. In a BandWith setlist an admin taps a song’s key and moves it for that setlist only. The setlist, Live, the rehearsals and the PDF show the new key and how far it is from the usual one, such as D +2. The song and the other setlists stay as they are.',
+    },
+    {
+      q: 'Can I keep my own version of a band’s song?',
+      a: 'Yes, since version 2.0. In BandWith, Make my version copies the song into My songs, where only you see it. Change its key, words or chords: the band’s song stays as it is. An admin can then update the band’s, and a member can suggest it. If you leave the band, your version stays with you.',
+    },
+    {
+      q: 'Can I add PDF sheet music to a song?',
+      a: 'Yes, since version 2.0. A song in BandWith can hold PDFs or photos, up to 40 pages in the order you choose. You can write on them, and only you see what you wrote. If the song’s words or chart are in BandWith too, show once where each part starts and the pages follow when you tap Play. A PDF on its own stays still, and you scroll it.',
+    },
+    ...(SCORES_LIVE ? [{
+      q: 'Can each player have their own part of a score?',
+      a: 'Yes, since version 2.0. An admin adds a MusicXML file to the song in BandWith and says who plays what, and each player opens the song on their own part. In Live the bar being played lights up, and whoever leads can take everyone to a letter or a bar number.',
+    }] : []),
     {
       q: 'Can I import chord charts from iReal Pro?',
       a: 'Yes. Tap a song or a playlist on the iReal Pro forum and BandWith imports the chords, form, key, style and tempo. iReal Pro charts carry no lyrics or melody. ChordPro and MusicXML files work too, and those bring their lyrics.',
@@ -145,25 +197,39 @@ export const ANSWERS: Record<string, QA[]> = {
     },
     {
       q: 'Can the lyrics show who sings which line?',
-      a: 'Yes. In BandWith an admin marks a line, or a few words, as Lead, 2nd voice, Backing, All or Spoken, and says who sings what: each singer gets a color, and their name shows next to their lines. Each part looks different in the lyrics, and with My part every singer sees their own lines bright and the rest dimmed, in the reader and on stage. Everyone shows every line.',
+      a: 'Yes. In BandWith an admin marks a line, or a few words, as Lead, 2nd voice, Backing, All or Spoken, and says who sings what: each singer gets a color, and their name shows next to their lines. Each part looks different in the lyrics, and with My part every singer sees their own lines bright and the rest dimmed, on the song’s page and on stage. Everyone shows every line.',
     },
   ],
   stage: [
     {
+      q: 'Is there an app that shows lyrics and chords to the whole band on stage?',
+      a: 'Yes. In BandWith, Live opens the same song on every phone and tablet in the band, with its lyrics, chords, chart or score. The leader taps Play, everyone is counted in and the screens follow line by line. With no internet, the phone and tablet apps stay together over Bluetooth, once each has opened the gig online.',
+    },
+    {
       q: 'What is Live in BandWith?',
-      a: 'Live is the BandWith gig-day screen: it opens on the song, with its lyrics, chords or chord chart, on every phone in the band. The leader moves to the next song or taps Play, and every phone follows.',
+      a: 'Live is the BandWith gig-day screen: it opens on the song, with its lyrics, chords, chart or score, on every phone in the band. The leader moves to the next song or taps Play, and every phone follows.',
     },
     {
       q: 'Does Live work without internet?',
-      a: 'Yes. Say yes once and the BandWith phone apps keep the setlists of your next 7 days on the phone, with lyrics, chords and your notes. With no signal, the leader’s phone keeps the band on the same song, the same count-in and the same visual click over Bluetooth, with no pairing. The web app has no Bluetooth and no automatic download: a browser keeps a gig you opened readable, and the band’s sync needs the internet.',
+      a: 'Yes. Say yes once and the BandWith phone apps keep the setlists of your next 7 days on the phone, with lyrics, chords and your notes. With no signal, the leader’s phone keeps the band on the same song, the same count-in and the same beat light over Bluetooth, with no pairing. The web app has no Bluetooth and no automatic download: a browser keeps a gig you opened readable, and the band’s sync needs the internet.',
     },
     {
-      q: 'Is the Live click an audible metronome?',
-      a: 'No. The BandWith click is visual only: a glow flashes around the edge of every phone on the beat, brighter on one, as a tempo reference. It isn’t meant for in-ear monitors. It lives in Options, for rehearsals. To start a song there is the count-in, which can add a click sound in headphones.',
+      q: 'What does the stage manager screen do?',
+      a: 'The stage manager is the one device, an admin’s or a named member’s, that plays the songs’ audio into the mixer. In BandWith it shows the setlist, the song that’s playing and the next one, with Prev, Play, Stop and Next. Open another song to check it while the band plays: the band’s phones stay where they are.',
+    },
+    {
+      q: 'Does Live have a metronome?',
+      a: 'It has one you see, not one you hear. The beat light in BandWith Live is a glow around the edge of every phone on the beat, brighter on one, as a tempo reference. It isn’t meant for in-ear monitors. It lives in Options, for rehearsals. To start a song there is the count-in, which can add a click sound in headphones.',
     },
     {
       q: 'How does the band count in a song?',
-      a: 'In BandWith Live the leader taps Play and every phone shows the same countdown, with the song readable under it, one or two bars in the song’s meter, then GO. Stop ends it on every phone; in a rehearsal, Pause keeps the place. Each player can add vibration or a click in headphones. With no internet it reaches the phone and tablet apps over Bluetooth, if the gig was opened once online before; in a browser it needs the internet.',
+      a: 'In BandWith Live the leader taps Play and every phone shows the same countdown, then GO. Stop ends it on every phone: held while the song plays, a tap during the count-in. In a rehearsal, Pause keeps the place. Each player can add vibration or a click in headphones. With no internet it reaches the phone and tablet apps over Bluetooth, if the gig was opened once online; in a browser it needs the internet.',
+    },
+    {
+      q: 'How do I stop calls and notifications during a gig?',
+      // The steps for Apple devices are in the Apple app only: until it is in the App Store, those readers have the web app.
+      a: 'From version 2.0, BandWith’s own notifications wait in the inbox while Live is on the screen. In the Android app, allow it once and Do Not Disturb turns on with Live and off after it. On Android 10 to 14, an app you let through still rings. On Apple phones and tablets and on a computer, turn on Do Not Disturb yourself. Alarms still ring.',
+      aLive: 'From version 2.0, BandWith’s own notifications wait in the inbox while Live is on the screen. In the Android app, allow it once and Do Not Disturb turns on with Live and off after it. On Android 10 to 14, an app you let through still rings. On Apple phones and tablets, BandWith shows how to make a Focus just for it, once: your Do Not Disturb stays as it is. On a computer, turn on Do Not Disturb yourself. Alarms still ring.',
     },
     {
       q: 'Can every phone follow the song bar by bar?',
@@ -172,12 +238,16 @@ export const ANSWERS: Record<string, QA[]> = {
   ],
   'stage-plot-rider': [
     {
+      q: 'Is there a stage plot app for bands?',
+      a: 'Yes. In BandWith every gig has a stage plot you draw with a finger, and the input list fills itself in from it. The plot, the rider and who brings what go to the venue as one link that opens with no account. To make just one plot, our free stage plot maker works in the browser.',
+    },
+    {
       q: 'How do I make a stage plot on my phone?',
       a: 'In BandWith, open the gig, then Rider & stage, and tap Edit under Stage plot. Add the musicians and the gear, hold an item and drag it into place. The input list fills itself in from the plot, in desk order.',
     },
     {
       q: 'How do I send our rider to the venue?',
-      a: 'Tap Share link with the venue, or PDF for a file. The venue opens the rider in a browser with no account: the gig’s times, the stage plot, the input list and who brings what, never the client or any fee.',
+      a: 'Open the gig’s Rider & stage and tap Share link, or Share rider PDF for a file. The venue opens the rider in a browser with no account: the gig’s times, the stage plot, the input list and who brings what, never the client or any fee. It can answer right there: Looks good or Needs changes.',
     },
     {
       q: 'What if the rider changes after we sent it?',
@@ -191,11 +261,11 @@ export const ANSWERS: Record<string, QA[]> = {
     },
     {
       q: 'Does a sub need to install the app?',
-      a: 'No. A sub can answer Yes, Not sure yet or No on a web page with no account, or in Sub gigs if they use BandWith. The street address reaches them only after a yes.',
+      a: 'No. A sub can answer I’m in, Not sure yet or I can’t on a web page with no account, or in Sub gigs if they use BandWith. The street address reaches them only after a yes.',
     },
     {
       q: 'How do I invite musicians to the band?',
-      a: 'In BandWith, open Band members and tap Invite member, then type a name or an email. Anyone not on BandWith gets an email, a link and a code, valid for seven days and renewed once for seven more. Nobody joins without saying yes.',
+      a: 'In BandWith, open Members and tap Invite member, then type a name or an email. Anyone not on BandWith gets an email, a link and a code, valid for seven days and renewed once for seven more. Nobody joins without saying yes.',
     },
     {
       q: 'Can BandWith track the band’s gear?',
@@ -209,7 +279,7 @@ export const ANSWERS: Record<string, QA[]> = {
     },
     {
       q: 'What does a sub see?',
-      a: 'A BandWith sub sees only the request: date, times, venue, city, role and the fee offered. The street address arrives after they say yes. Nothing else of the band.',
+      a: 'A BandWith sub sees only the request: date, times, venue, city, role and the fee offered. After they say yes, they also get the street address, that gig’s setlist and the rehearsals made for it. Nothing else of the band.',
     },
     {
       q: 'Can I export or delete my data?',
@@ -217,18 +287,18 @@ export const ANSWERS: Record<string, QA[]> = {
     },
     {
       q: 'Does BandWith send crash reports?',
-      a: 'Yes, unless you switch it off. When something breaks, BandWith sends the error message, its trace, the screen, the app version and the platform, with no name, email or account id, and deletes it after 14 days. Turn it off on each device in Settings › Privacy & account › Send crash reports. Crash details from the phone apps go to Firebase Crashlytics only if you accepted Anonymous usage statistics.',
+      a: 'Yes, unless you switch it off. When something breaks, BandWith sends the error message, its trace, the screen, the app version and the platform, with no name, email or account id, and deletes it after 14 days. Turn it off on each device in Band › Privacy & account › Send crash reports. Crash details from the phone apps go to Firebase Crashlytics only if you accepted Anonymous usage statistics.',
     },
   ],
   devices: [
     {
       q: 'Is there a BandWith app for phones and tablets?',
       a: 'Yes. BandWith has an app for Android phones and tablets, on Google Play. The Apple app is on its way to the App Store: until it arrives, Apple phones and tablets use BandWith in the browser, with the same account.',
-      aLive: 'Yes. BandWith has apps for Android phones and tablets, on Google Play, and for Apple ones. The same account also works in any web browser.',
+      aLive: 'Yes. BandWith has apps for Android phones and tablets, on Google Play, and for Apple ones, in the App Store. The same account also works in any web browser.',
     },
     {
       q: 'Does BandWith work on tablets and dual-screen phones?',
-      a: 'Yes. On a tablet BandWith shows two panes side by side. On a dual-screen phone it fits every posture: closed, open like a book, and half folded like a laptop.',
+      a: 'Yes. On a tablet held sideways, as on a computer, BandWith shows two panes: the list on the left, what you open on the right. On a dual-screen phone it fits every posture: closed, open like a book, and half folded like a laptop.',
     },
     {
       q: 'What can the phone apps do that the web can’t?',

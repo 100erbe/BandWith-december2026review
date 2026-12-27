@@ -69,6 +69,10 @@ export type BalanceIssueCode =
   | 'deposit_not_recorded'
   | 'currency_mismatch'
   | 'fee_mismatch'
+  /** 2.0: the price was changed after the client's yes (read by the sheet). */
+  | 'accepted_other'
+  /** What they accepted could not be read (read by the sheet). */
+  | 'accepted_unread'
   | 'no_email'
   | 'due_past'
   | 'stripe_amount'

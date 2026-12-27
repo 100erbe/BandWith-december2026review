@@ -4,11 +4,13 @@
  * applies. Plain strings, no React, no browser globals: it runs at build time.
  */
 import type { Block, Device, Role, ShotDevice } from '../content/types';
+import { slotWord } from '../content/slots';
 import { SHOT_FILES, SHOT_SIZES } from '../content/shotFiles';
 import type { Lang } from '../src/langs';
 import { translate } from '../src/uiText';
 import { ICON_TOKEN_SRC, inlineIconSvg, isIconToken, plainIcons } from '../src/inlineIcons';
 import { MUSIC_SYMBOLS, type MusicSymbolId } from '@/lib/musicSymbols';
+import { exampleLine, symbolExample } from '../content/symbolExamples';
 
 export const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -28,8 +30,8 @@ export const t = (ctx: { lang: Lang }, s: string, vars?: Record<string, string |
 const TOKEN = new RegExp(`(\\*\\*(?:\\\\\\*|[^*])+\\*\\*|\\[\\[[^\\]]+\\]\\]|\`[^\`]+\`|${ICON_TOKEN_SRC})`, 'g');
 const unescape = (s: string) => s.replace(/\\\*/g, '*');
 
-const placeholders = (text: string) =>
-  esc(text).replace(/\{([a-zA-Z]+)\}/g, (_, p: string) => `<span class="ph">${p}</span>`);
+const placeholders = (text: string, lang: Lang) =>
+  esc(text).replace(/\{([a-zA-Z]+)\}/g, (_, p: string) => `<span class="ph">${slotWord(p, lang)}</span>`);
 
 /** **label**, [[id|text]], `code` and :icon: → HTML. */
 export function inline(text: string, ctx: Ctx): string {
@@ -37,7 +39,7 @@ export function inline(text: string, ctx: Ctx): string {
     .split(TOKEN)
     .map((part) => {
       if (!part) return '';
-      if (part.startsWith('**') && part.endsWith('**')) return `<strong class="ui">${placeholders(unescape(part.slice(2, -2)))}</strong>`;
+      if (part.startsWith('**') && part.endsWith('**')) return `<strong class="ui">${placeholders(unescape(part.slice(2, -2)), ctx.lang)}</strong>`;
       if (part.startsWith('[[') && part.endsWith(']]')) {
         const [rawId, label] = part.slice(2, -2).split('|');
         const id = rawId.trim();
@@ -47,7 +49,7 @@ export function inline(text: string, ctx: Ctx): string {
       }
       if (part.startsWith('`') && part.endsWith('`')) return `<code>${esc(part.slice(1, -1))}</code>`;
       if (isIconToken(part)) return inlineIconSvg(part, (s) => t(ctx, s));
-      return placeholders(part);
+      return placeholders(part, ctx.lang);
     })
     .join('');
 }
@@ -59,7 +61,7 @@ export const plain = (text: string, titles: Map<string, string>, lang: Lang = 'e
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
     .replace(/\[\[([^\]]+)\]\]/g, (_, id: string) => titles.get(id.trim()) ?? id)
     .replace(/`([^`]+)`/g, '$1')
-    .replace(/\{([a-zA-Z]+)\}/g, '$1');
+    .replace(/\{([a-zA-Z]+)\}/g, (_, p: string) => slotWord(p, lang));
 
 /** Cut at a word boundary, for meta descriptions. */
 export function clip(s: string, max = 160): string {
@@ -197,7 +199,9 @@ export function blocks(list: Block[], ctx: Ctx): string {
               .map((r) => {
                 const def = MUSIC_SYMBOLS[r.symbol as MusicSymbolId];
                 const mark = def?.text ?? r.name ?? (r.n != null ? String(r.n) : '•');
-                return `<div class="symbols__row"><dt>${esc(mark)}</dt><dd>${inline(r.text, ctx)}</dd></div>`;
+                const ex = symbolExample(r);
+                const order = ex ? `<span class="symbols__order">${esc(exampleLine(ex.bars))}<br>${esc(t(ctx, 'You play'))} <b>${ex.plays.join(' ')}</b></span>` : '';
+                return `<div class="symbols__row"><dt>${esc(mark)}</dt><dd><strong>${inline(r.what, ctx)}</strong><span>${inline(r.text, ctx)}</span>${order}</dd></div>`;
               })
               .join('') +
             '</dl></section>'
@@ -239,7 +243,10 @@ export function blocksText(list: Block[], titles: Map<string, string>, shotUrl: 
         }
         case 'symbols':
           return `${b.title ? `${p(b.title)}\n` : ''}${b.rows
-            .map((r) => `- ${MUSIC_SYMBOLS[r.symbol as MusicSymbolId]?.name ?? r.symbol}: ${p(r.text)}`)
+            .map((r) => {
+              const ex = symbolExample(r);
+              return `- ${p(r.what)}: ${p(r.text)}${ex ? ` Bars ${exampleLine(ex.bars)}: you play ${ex.plays.join(' ')}.` : ''}`;
+            })
             .join('\n')}`;
         case 'table':
           return [

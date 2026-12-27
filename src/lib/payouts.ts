@@ -113,7 +113,7 @@ export const sharesLocked = (gig: { bandGig: boolean; fee?: number | string | nu
  * The day a payout counts on: the date the admin entered, or (marked by an
  * app from before 207) the local day the box was ticked. Not paid: none.
  */
-export const payoutDay = (p: PaidLike): string | null => {
+export const payoutDay = (p: Pick<PaidLike, 'paidAt' | 'paidOn'>): string | null => {
   if (!p.paidAt) return null;
   if (p.paidOn) return p.paidOn;
   const at = new Date(p.paidAt);
@@ -121,17 +121,18 @@ export const payoutDay = (p: PaidLike): string | null => {
 };
 
 /**
- * "Paid · Zelle · Dec 6": the line under a paid musician. Sent and not
- * confirmed yet (221): "Sent · Zelle · Dec 6", when `words.sent` is given.
+ * "Received · Zelle · Dec 6": the line under a musician whose money arrived. Sent and not
+ * confirmed yet (221): "Sent · Zelle · Dec 6", when `words.sent` is given. Closed by an admin, who
+ * never says it arrived: `words.closed`.
  * Not paid: ''.
  */
 export const paidSummary = (
-  p: PaidLike & { receivedAt?: string | null },
-  words: { paid: string; sent?: string; methods: Record<PayoutMethod, string>; day: (isoDay: string) => string },
+  p: PaidLike & { receivedAt?: string | null; closedByAdmin?: boolean },
+  words: { paid: string; sent?: string; closed?: string; methods: Record<PayoutMethod, string>; day: (isoDay: string) => string },
 ): string => {
   if (!p.paidAt) return '';
   const on = payoutDay(p);
-  const lead = words.sent && payoutState(p) === 'sent' ? words.sent : words.paid;
+  const lead = words.sent && payoutState(p) === 'sent' ? words.sent : words.closed && p.closedByAdmin ? words.closed : words.paid;
   return [lead, p.method ? words.methods[p.method] : null, on ? words.day(on) : null].filter(Boolean).join(' · ');
 };
 
@@ -156,6 +157,8 @@ export interface StatementRow {
   receivedAt?: string | null;
   /** Closed by an admin after 30 days with no "Received", not by the musician. */
   closedByAdmin?: boolean;
+  /** The gig was cancelled after the fee was paid (338): on the statement all the same, and it says so. */
+  cancelled?: boolean;
 }
 
 export type StatementStatus = 'paid' | 'sent' | 'due' | 'upcoming';
@@ -170,7 +173,10 @@ export const statementStatus = (r: Pick<StatementRow, 'paidAt' | 'date' | 'recei
 
 export interface StatementTotals {
   gigs: number;
+  /** "Received": only what the musician confirmed. */
   paid: number;
+  /** Closed by an admin, never confirmed by the musician: neither received nor owed. */
+  closed: number;
   /** Sent by the band, not confirmed by the musician yet. */
   sent: number;
   due: number;
@@ -180,17 +186,25 @@ export interface StatementTotals {
 
 /** Sums in cents, so 250.10 + 250.20 is 500.30. */
 export function statementTotals(rows: StatementRow[], today: string): StatementTotals {
-  const cents: Record<StatementStatus, number> = { paid: 0, sent: 0, due: 0, upcoming: 0 };
-  for (const r of rows) cents[statementStatus(r, today)] += Math.round((Number(r.fee) || 0) * 100);
+  const cents = { paid: 0, closed: 0, sent: 0, due: 0, upcoming: 0 };
+  for (const r of rows) {
+    const status = statementStatus(r, today);
+    cents[status === 'paid' && r.closedByAdmin ? 'closed' : status] += Math.round((Number(r.fee) || 0) * 100);
+  }
   return {
     gigs: rows.length,
     paid: cents.paid / 100,
+    closed: cents.closed / 100,
     sent: cents.sent / 100,
     due: cents.due / 100,
     upcoming: cents.upcoming / 100,
-    total: (cents.paid + cents.sent + cents.due + cents.upcoming) / 100,
+    total: (cents.paid + cents.closed + cents.sent + cents.due + cents.upcoming) / 100,
   };
 }
+
+/** What the gigs already played are worth, whatever step each payout is at. */
+export const playedTotal = (t: Pick<StatementTotals, 'paid' | 'closed' | 'sent' | 'due'>): number =>
+  Math.round((t.paid + t.closed + t.sent + t.due) * 100) / 100;
 
 export type StatementPeriod = 'this_year' | 'last_year' | 'custom';
 
@@ -238,7 +252,8 @@ export const moneyIn =
   (formatMoney: (n: number) => string, currency?: string | null, locale?: string) =>
   (n: number): string => {
     const k = currencyKey(currency);
-    return k ? moneyWithCents(n, currencySymbol(k), locale ?? intlLocale()) : formatMoney(n);
+    // Money given back: "−€80", never "€-80".
+    return k ? `${Math.round(n * 100) < 0 ? '−' : ''}${moneyWithCents(Math.abs(n), currencySymbol(k), locale ?? intlLocale())}` : formatMoney(n);
   };
 
 /** "$300 · €300": one total per currency that has some (none anywhere: a zero in the first). */

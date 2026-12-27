@@ -9,7 +9,7 @@
  * window of two years at most. The form uses this copy for its live summary,
  * so what it says is what the database makes.
  */
-import { formatList, intlLocale, shortWeekday, t } from '@/lib/i18n';
+import { dateName, formatList, shortWeekday, t } from '@/lib/i18n';
 
 /** Most nights one residency (or one extension) makes. */
 export const RESIDENCY_MAX_NIGHTS = 104;
@@ -73,7 +73,7 @@ export function residencyDaysText(weekdays: number[]): string {
 
 /** "Dec 19" in the app's language. */
 export function residencyDayText(day: string): string {
-  return utc(day).toLocaleDateString(intlLocale(), { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return dateName(utc(day), { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 /** "29 nights · every Fri & Sat · Dec 19 – Mar 27 · Blue Note" (the venue when there is one). */
@@ -113,7 +113,7 @@ export function residencyErrorText(code: string | null | undefined): string {
   if (/until/.test(c)) return t('Choose when it ends: a last date (within two years) or a number of nights.');
   if (/lineup_not_member/.test(c)) return t('Everyone on the lineup must be in the band.');
   if (/admins_only/.test(c)) return t('Only band admins can do this.');
-  if (/invite_gone/.test(c)) return t('This invite has no nights left to answer: they were cancelled or changed.');
+  if (/invite_gone/.test(c)) return t('This invite has no nights left to answer: they were canceled or changed.');
   if (/plan_changed/.test(c)) return t('Something changed meanwhile. Check the nights again.');
   return t('Something went wrong. Please try again.');
 }

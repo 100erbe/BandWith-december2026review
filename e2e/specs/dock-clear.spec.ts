@@ -1,13 +1,13 @@
 import { test, expect, DB_KEY } from '../fixtures';
 import type { Locator } from '@playwright/test';
-import { SEED, escapeRe, openEvent, openEventOptions } from '../support/flows';
+import { SEED, escapeRe, openEvent, openEventOptions, openMonth } from '../support/flows';
 import { openHub } from '../support/hub';
 
 /**
  * The floating dock (the tab bar; on the Duo the rail, laid flat along the
  * Deck's bottom edge in Laptop pose) never keeps a form's field or button
  * under it. Seen on 12-06 in the band details form: "Home base city" sat
- * under the dock in Laptop pose, and Cancel / Save details under the tab bar
+ * under the dock in Laptop pose, and its two buttons under the tab bar
  * on a phone.
  *
  * A control brought into view (focus, Tab, a tap on a half-hidden row) rests
@@ -85,28 +85,26 @@ const revealed = (panel: Locator) =>
 test('@smoke Band details: no field or button rests under the dock', async ({ app }) => {
   await openHub(app);
   const band = app.page.getByRole('region', { name: app.t('Current band') });
-  await band.getByRole('button', { name: app.t('Edit'), exact: true }).click();
-  const form = band.locator('form');
-  await expect(form.getByRole('button', { name: app.t('Save details') })).toBeVisible();
+  await band.getByRole('button', { name: app.t('Edit band details'), exact: true }).click();
+  const form = app.page.getByRole('dialog', { name: app.t('Edit band details') });
+  await expect(form.getByRole('button', { name: app.t('Save changes') })).toBeVisible();
   await app.page.evaluate(() => document.fonts.ready);
-  // The form has finished opening (its height animates).
+  // The page has finished opening.
   await expect.poll(() => form.evaluate((f) => f.getAnimations({ subtree: true }).length)).toBe(0);
 
-  // Opened: it has come into view by itself.
-  await expect.poll(() => revealed(form), { message: 'the band form when it opens' }).toMatch(/^(whole|from its top)$/);
-  // As it stands, and wherever it is scrolled to: the dock is over none of its fields. A phone on
-  // its side and the Deck in Laptop pose are shorter than the form, so the dock steps away while
-  // the form is open (as it does while typing).
+  // As it stands, and wherever it is scrolled to: the dock is over none of its fields: it
+  // steps away while the page is open (as it does while typing).
   expect(await underDockNow(form), 'fields under the dock as the form opens').toEqual([]);
-  await form.evaluate((f) => f.scrollIntoView({ block: 'end' }));
+  await form.locator('#hub-band-bio').evaluate((f) => f.scrollIntoView({ block: 'end' }));
   expect(await underDockNow(form), 'fields under the dock, form scrolled to its end').toEqual([]);
   expect(await covered(form), 'controls of the band form after being brought into view').toEqual([]);
-  await app.check('Account hub, band details open, Save in view');
+  await app.check('Edit band details, Save in view');
 
   // Closed: the dock is back where the device has one.
   const dock = app.page.locator('.bw-nav-bar, .bw-duo-rail').first();
   const had = await dock.count();
-  await form.getByRole('button', { name: app.t('Cancel'), exact: true }).click();
+  // (On the Duo Back is in the rail, outside the page.)
+  await app.page.getByRole('button', { name: app.t('Go back'), exact: true }).filter({ visible: true }).last().click();
   await expect(form).toBeHidden();
   if (had) await expect(dock).toBeVisible();
 });
@@ -130,6 +128,7 @@ test('@smoke Calendar day: no event of the day rests under the dock', async ({ a
   await app.page.reload();
   await app.tab('Calendar');
   await app.settle();
+  await openMonth(app);
   const several = new RegExp(`, ${escapeRe(app.t('{count} events')).replace(escapeRe('{count}'), '\\d+')}`);
   const day = app.page.getByRole('button', { name: several }).filter({ visible: true }).first();
   await day.scrollIntoViewIfNeeded();

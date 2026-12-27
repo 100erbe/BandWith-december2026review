@@ -3,9 +3,13 @@
  * the pure rules of the document form and of a document's state, kept out of
  * the screen so they are tested on their own.
  */
-import { t, intlLocale, LANGUAGES } from '@/lib/i18n';
+import type { QuoteDifference } from '@/lib/services/quoteVersion';
+import { t, dateName, intlLocale, LANGUAGES } from '@/lib/i18n';
+import { dayIn } from '@/lib/dayName';
 import { clockRange } from '@/lib/clock';
 import { parseLocalDate } from '@/lib/dates';
+import { nextNight, type NightRow } from '@/lib/nextNight';
+import { occursOn } from '@/lib/recurrenceSkips';
 import { currencySymbol } from '@/lib/currency';
 import { calculateDepositAmount, formatQuoteMoney, quoteDepositPercent, totalsForQuote } from '@/lib/services/quoteMath';
 import type { Quote } from '@/app/data/quotes';
@@ -32,7 +36,16 @@ export interface GigLike {
   client_company?: string | null;
   client_email: string | null;
   venue_name: string | null;
+  /** It repeats: which nights it is on. */
+  series?: NightRow;
 }
+
+/** A gig's day; one that repeats: its nights. */
+export type GigDate = string | null | NightRow;
+const onNight = (gig: NightRow, day: string | null | undefined): boolean => !!day && occursOn({ date: gig.event_date, is_recurring: true, recurrence_rule: gig.recurrence_rule }, day);
+
+/** A gig that repeats, beside a document for one of its nights: on that night. */
+export const gigOnNight = <G extends GigLike>(gig: G, day: string | null | undefined): G => (gig.series && onNight(gig.series, day) ? { ...gig, event_date: day!.slice(0, 10) } : gig);
 
 /** Who a contract is with: the client's company, else the person. The one rule of every way into a contract. */
 export const contractClient = (who: Pick<GigLike, 'client_name' | 'client_company'>): string => (who.client_company ?? '').trim() || (who.client_name ?? '').trim();
@@ -97,6 +110,8 @@ export interface QuoteTerms {
   cancelClause?: string;
   /** Who the quote is for. */
   client?: Pick<GigLike, 'client_name' | 'client_company'>;
+  /** The quote's price or deposit is not the one the client accepted (2.0): said before the contract leaves, never put back by itself. */
+  apart?: { quoteId: string; lines: QuoteDifference[] };
   /** The contract's "Notes & terms": the quote's money and cancellation, then the standard clauses that don't touch them. */
   notes: string;
 }
@@ -115,7 +130,7 @@ const CLAUSES_BESIDE_QUOTE = [
 export const fullDate = (value?: string | null): string => {
   if (!value) return '';
   const d = parseLocalDate(value.slice(0, 10));
-  return isNaN(d.getTime()) ? '' : d.toLocaleDateString(intlLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
+  return isNaN(d.getTime()) ? '' : dateName(d, { year: 'numeric', month: 'short', day: 'numeric' });
 };
 
 const cancellationClause = (q: Pick<Quote, 'cancellationPolicy' | 'cancellationTerms'>): { label: string; clause: string } => {
@@ -231,10 +246,13 @@ export const riderOfGig = <C extends Pick<Contract, 'event_id' | 'type' | 'creat
  */
 export const gigMovedTo = (
   c: Pick<Contract, 'event_id' | 'event_date'> & Partial<Pick<Contract, 'gig_date_kept'>>,
-  gigDates: Record<string, string | null | undefined>,
+  gigDates: Record<string, GigDate | undefined>,
 ): string | null => {
   if (!c.event_id || !c.event_date) return null;
-  const gig = gigDates[c.event_id];
+  const at = gigDates[c.event_id];
+  // One of the nights it repeats on is its own.
+  if (at && typeof at === 'object' && onNight(at, c.event_date)) return null;
+  const gig = at && typeof at === 'object' ? nextNight(at) : at;
   if (!gig) return null;
   const a = c.event_date.slice(0, 10);
   const b = gig.slice(0, 10);
@@ -272,8 +290,11 @@ export const moveDateInTextChecked = (
   for (const opts of forms) {
     for (const { id } of LANGUAGES) {
       const tag = intlLocale(id);
-      const before = spaces(a.toLocaleDateString(tag, opts));
-      if (!pairs.has(before)) pairs.set(before, b.toLocaleDateString(tag, opts));
+      // As Intl has it ("1 sept."), and as the app writes it ("1 sept").
+      for (const write of [(d: Date) => d.toLocaleDateString(tag, opts), (d: Date) => dayIn(tag, d, opts)]) {
+        const before = spaces(write(a));
+        if (!pairs.has(before)) pairs.set(before, write(b));
+      }
     }
   }
   // One pass, longest first, never inside a number: "Nov 2" is not the

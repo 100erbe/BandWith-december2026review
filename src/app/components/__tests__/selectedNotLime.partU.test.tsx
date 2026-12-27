@@ -70,7 +70,6 @@ const gone: [string, string][] = [
   ['app/components/event/FeePayoutsContent.tsx', "paid ? 'bg-accent"],
   ['app/components/event/rider/StagePlotView.tsx', "selectedItem.lead ? 'bg-accent"],
   ['app/components/event/rider/RiderStage.tsx', "agreed ? 'bg-accent'"],
-  ['app/components/onboarding/IntentSelector.tsx', "selected ? 'text-accent'"],
   ['app/components/rehearsal/RehearsalPollModal.tsx', "? 'bg-accent-rehearsal text-accent-rehearsal-foreground'\n                      : 'text-muted-foreground"],
   ['app/components/quotes/QuoteCreationWizard.tsx', "'bg-[var(--wizard-accent)] text-[var(--wizard-accent-fg)]'\n          : 'bg-surface-inverse"],
 ];
@@ -94,10 +93,16 @@ describe('poll pads', () => {
     expect(b.querySelector('svg')).toBeTruthy();
   });
 
-  it('StepPad on a dark sheet: selected is white with black text and a check', () => {
-    render(<StepPad day="SAT" date={6} selected onDark onClick={() => {}} />);
-    const b = screen.getByRole('button', { pressed: true });
-    expect(b.style.backgroundColor).toMatch(/rgb\(255, 255, 255\)|#fff/i);
-    expect(b.querySelector('svg')).toBeTruthy();
+  it('StepPad and the tick box take the colors of the page they are on, never white of their own', () => {
+    // Dec 26: made for the black sheets, they were white on the light ones.
+    const { container } = render(
+      <>
+        <StepPad day="SAT" date={6} onClick={() => {}} />
+        <DotCheckbox checked />
+        <DotCheckbox checked={false} />
+        <DotCheckbox checked disabled />
+      </>,
+    );
+    expect(container.innerHTML).not.toMatch(/#fff|rgba?\(/i);
   });
 });

@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   undo: vi.fn(),
   open: vi.fn(),
 }));
-vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn(), functions: { invoke: vi.fn() } } }));
+vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn(async () => ({ data: [], error: null })), from: vi.fn(), functions: { invoke: vi.fn() } } }));
 vi.mock('@/lib/nativeFiles', () => ({ openExternal: mocks.open }));
 vi.mock('@/lib/services/pricing', async (orig) => ({
   ...(await orig<typeof import('@/lib/services/pricing')>()),
@@ -29,6 +29,19 @@ const link = {
   sent_at: '2027-04-01T10:00:00Z', first_viewed_at: null, responded_at: null, accepted_name: 'Jordan Lee', accepted_version: 1,
   decline_reason: null, revoked_at: null, balance: null, balance_version: 0, balance_at: null, balance_sent_at: null, balance_paid_at: null,
 };
+const accepted = vi.hoisted(() => ({ apart: [] as unknown[], read: null as null | (() => Promise<void>), gig: {} as Record<string, unknown>, rest: [] as string[] }));
+vi.mock('@/lib/services/gigPayment', async (orig) => ({
+  ...(await orig<typeof import('@/lib/services/gigPayment')>()),
+  setRestPaid: async (id: string) => {
+    accepted.rest.push(id);
+    accepted.gig = { ...accepted.gig, paid_amount: accepted.gig.fee };
+    return { error: null, undo: null };
+  },
+}));
+vi.mock('@/lib/services/acceptedVersion', () => ({ acceptedView: async () => {
+    await accepted.read?.();
+    return { patch: {}, apart: accepted.apart };
+  } }));
 vi.mock('@/lib/services/quoteLinks', async (orig) => ({
   ...(await orig<typeof import('@/lib/services/quoteLinks')>()),
   // As the server: after a publish the link carries its token and balance version (Codex r9 #6 checks them).
@@ -38,12 +51,13 @@ vi.mock('@/lib/services/quoteLinks', async (orig) => ({
     return { data: { link: pub ? { ...link, token: pub.token, balance_version: pub.balance_version } : link, activity: [] }, error: null };
   }),
   getBalanceGig: vi.fn(async () => ({
-    data: { id: 'evt-1', status: 'confirmed', currency: 'EUR', event_date: '2099-06-12', fee: 3000, deposit_amount: null, deposit_paid: false, payment_status: 'pending' },
+    data: { id: 'evt-1', status: 'confirmed', currency: 'EUR', event_date: '2099-06-12', fee: 3000, deposit_amount: null, deposit_paid: false, payment_status: 'pending', ...accepted.gig },
     error: null,
   })),
   publishQuoteBalance: mocks.publish,
   previewQuoteBalance: mocks.preview,
   markQuoteBalanceSent: mocks.markSent,
+  markQuoteBalancePaid: async (_id: string, paid: boolean) => ((accepted.gig = { ...accepted.gig, payment_status: paid ? 'paid' : 'pending' }), { data: { paid, event_id: 'evt-1' }, error: null }),
   sendQuoteBalanceEmail: mocks.email,
   undoQuoteBalanceSend: mocks.undo,
 }));
@@ -53,6 +67,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 import { setLocalePref } from '@/lib/i18n';
 import { BalanceRequestSheet } from '../BalanceRequestSheet';
+import { PAYOUTS_CHANGED } from '@/lib/payoutsDue';
 
 const quote = {
   id: 'q-1', quoteNumber: 'Q-2027-0007', status: 'ACCEPTED', clientName: 'Jordan Lee', clientEmail: 'jordan@brooklynevents.example',
@@ -67,6 +82,7 @@ beforeEach(() => {
   mocks.markSent.mockResolvedValue({ data: 'balance_requested', error: null, pending: true });
   mocks.email.mockResolvedValue({ ok: true });
   mocks.undo.mockResolvedValue({ data: true, error: null });
+  Object.assign(accepted, { apart: [], read: null, gig: {}, rest: [] });
 });
 afterEach(async () => {
   cleanup();
@@ -84,7 +100,7 @@ describe('BalanceRequestSheet: other payments and preview', () => {
     render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
     fireEvent.change(await otherField(), { target: { value: '1.250,00' } });
     const send = await waitFor(() => {
-      const b = screen.getAllByRole('button').find((x) => x.closest('[data-bw-sheet-footer], footer') || /e-mail|email/i.test(x.textContent || ''));
+      const b = screen.getAllByRole('button').find((x) => x.closest('[data-bw-sheet-footer], footer') || /e-mail|email/i.test(x.getAttribute('aria-label') || x.textContent || ''));
       expect(b).toBeTruthy();
       return b!;
     });
@@ -101,8 +117,66 @@ describe('BalanceRequestSheet: other payments and preview', () => {
     render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
     fireEvent.change(await otherField(), { target: { value: '1,2,5' } });
     expect(await screen.findByText(/Enter an amount/)).toBeTruthy();
-    const send = screen.getAllByRole('button').find((x) => /send by email/i.test(x.textContent || ''));
+    const send = screen.getAllByRole('button').find((x) => /send by email/i.test(x.getAttribute('aria-label') || x.textContent || ''));
     expect(send?.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('a price changed after the client’s yes is said before the balance goes, with the way to ask them', async () => {
+    accepted.apart = [{ fact: 'price', client: '€2,000', quote: '€3,000' }];
+    const ask = vi.fn();
+    render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" onAskClient={ask} />);
+    expect(await screen.findByText('The client accepted €2,000. This balance is worked out from €3,000.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask the client about the change' }));
+    expect(ask).toHaveBeenCalled();
+    accepted.apart = [];
+  });
+
+  it('Send waits for what the client accepted', async () => {
+    let done = () => {};
+    accepted.read = () => new Promise((r) => (done = r));
+    accepted.apart = [{ fact: 'price', client: '€2,000', quote: '€3,000' }];
+    render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
+    const send = (await screen.findByRole('button', { name: 'Send by email' })) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    await act(async () => done());
+    expect(await screen.findByText(/^The client accepted €2,000/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Send by email' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('what they accepted can’t be read: said, with Try again', async () => {
+    accepted.read = () => Promise.reject(new Error('offline'));
+    accepted.apart = [{ fact: 'price', client: '€2,000', quote: '€3,000' }];
+    render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
+    expect(await screen.findByText('Couldn’t check what the client accepted. Check the amount before you send it.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Send by email' }) as HTMLButtonElement).disabled).toBe(false);
+    accepted.read = null;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/^The client accepted €2,000/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn’t check/)).toBeNull();
+  });
+
+  it('price raised after it was paid: the rest, and the way to mark it', async () => {
+    accepted.gig = { payment_status: 'paid', fee: 700, paid_amount: 600, paid_later_amount: null, kept_amount: null };
+    render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
+    const gap = await screen.findByTestId('balance-gap');
+    expect(gap.textContent).toContain('Still to collect');
+    expect(gap.textContent).toMatch(/€100/);
+    expect(gap.textContent).toMatch(/€600(.00)? was marked as paid, the price is now €700/);
+    expect(screen.queryByText('Paid')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Use the/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as paid: Mark the rest as paid' }));
+    await waitFor(() => expect(screen.queryByTestId('balance-gap')).toBeNull());
+    expect(accepted.rest).toEqual(['evt-1']);
+    expect(screen.getByText('Paid')).toBeTruthy();
+  });
+
+  it('price lowered after it was paid: not settled, and it asks how much was paid', async () => {
+    accepted.gig = { payment_status: 'paid', fee: 600, paid_amount: 6000, paid_later_amount: null, kept_amount: null };
+    render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
+    expect((await screen.findByTestId('balance-gap')).textContent).toContain('Not settled');
+    fireEvent.click(screen.getByRole('button', { name: 'Enter amount' }));
+    expect(await screen.findByRole('dialog', { name: 'How much did the client pay?' })).toBeTruthy();
   });
 
   it('Preview publishes nothing to the client: a draft with its key', async () => {
@@ -127,7 +201,7 @@ describe('BalanceRequestSheet: other payments and preview', () => {
     render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
     fireEvent.change(await otherField(), { target: { value: '100' } });
     const send = await waitFor(() => {
-      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.textContent || ''));
+      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.getAttribute('aria-label') || x.textContent || ''));
       expect(b && !b.hasAttribute('disabled')).toBe(true);
       return b!;
     });
@@ -146,7 +220,7 @@ describe('BalanceRequestSheet: other payments and preview', () => {
     render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
     fireEvent.change(await otherField(), { target: { value: '100' } });
     const send = await waitFor(() => {
-      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.textContent || ''));
+      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.getAttribute('aria-label') || x.textContent || ''));
       expect(b && !b.hasAttribute('disabled')).toBe(true);
       return b!;
     });
@@ -163,7 +237,7 @@ describe('BalanceRequestSheet: other payments and preview', () => {
     render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
     fireEvent.change(await otherField(), { target: { value: '100' } });
     const send = await waitFor(() => {
-      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.textContent || ''));
+      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.getAttribute('aria-label') || x.textContent || ''));
       expect(b && !b.hasAttribute('disabled')).toBe(true);
       return b!;
     });
@@ -180,7 +254,7 @@ describe('BalanceRequestSheet: other payments and preview', () => {
     render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
     fireEvent.change(await otherField(), { target: { value: '100' } });
     const send = await waitFor(() => {
-      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.textContent || ''));
+      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.getAttribute('aria-label') || x.textContent || ''));
       expect(b && !b.hasAttribute('disabled')).toBe(true);
       return b!;
     });
@@ -194,7 +268,7 @@ describe('BalanceRequestSheet: other payments and preview', () => {
       render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
       fireEvent.change(await otherField(), { target: { value: '100' } });
       const send = await waitFor(() => {
-        const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.textContent || ''));
+        const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.getAttribute('aria-label') || x.textContent || ''));
         expect(b && !b.hasAttribute('disabled')).toBe(true);
         return b!;
       });
@@ -211,7 +285,7 @@ describe('BalanceRequestSheet: other payments and preview', () => {
     render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
     fireEvent.change(await otherField(), { target: { value: '100' } });
     const send = await waitFor(() => {
-      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.textContent || ''));
+      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.getAttribute('aria-label') || x.textContent || ''));
       expect(b && !b.hasAttribute('disabled')).toBe(true);
       return b!;
     });
@@ -228,7 +302,7 @@ describe('BalanceRequestSheet: other payments and preview', () => {
     render(<BalanceRequestSheet open onClose={() => {}} quote={quote} bandId="band-1" bandName="The Night Shift" />);
     fireEvent.change(await otherField(), { target: { value: '100' } });
     const send = await waitFor(() => {
-      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.textContent || ''));
+      const b = screen.getAllByRole('button').find((x) => /send by email/i.test(x.getAttribute('aria-label') || x.textContent || ''));
       expect(b && !b.hasAttribute('disabled')).toBe(true);
       return b!;
     });
@@ -239,5 +313,52 @@ describe('BalanceRequestSheet: other payments and preview', () => {
     // Round 6: recorded first, then put back as the email did not go out.
     expect(mocks.markSent.mock.calls).toEqual([['q-1', 'sent', 'email', 4, true]]);
     expect(mocks.undo).toHaveBeenCalledWith('q-1', 4);
+  });
+});
+
+// Dec 26: only "Mark as paid" said it. After a send Home kept "Played, balance not asked" with the same button.
+describe('what is done here is said to the rest of the app', () => {
+  const heard = vi.fn();
+  const changed = vi.fn();
+  beforeEach(() => {
+    heard.mockReset();
+    changed.mockReset();
+    window.addEventListener(PAYOUTS_CHANGED, heard);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => {}) } });
+  });
+  afterEach(() => {
+    window.removeEventListener(PAYOUTS_CHANGED, heard);
+    vi.restoreAllMocks();
+  });
+  const press = async (name: string) => {
+    const b = (await screen.findByRole('button', { name })) as HTMLButtonElement;
+    await waitFor(() => expect(b.disabled).toBe(false));
+    fireEvent.click(b);
+  };
+  const sheet = () => render(<BalanceRequestSheet open onClose={() => {}} quote={{ ...quote, clientPhone: '+1 555 010 0199' }} bandId="band-1" bandName="The Night Shift" onChanged={changed} />);
+
+  it.each(['Send by email', 'WhatsApp', 'Copy link'])('%s', async (name) => {
+    vi.spyOn(window, 'open').mockReturnValue({ location: {}, close: vi.fn() } as unknown as Window);
+    sheet();
+    await press(name);
+    await waitFor(() => expect(heard).toHaveBeenCalledTimes(1));
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('a send that did not go out says nothing', async () => {
+    mocks.email.mockResolvedValue({ ok: false, code: 'too_soon' });
+    sheet();
+    await press('Send by email');
+    await waitFor(() => expect(mocks.undo).toHaveBeenCalled());
+    await act(async () => {});
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('marked as paid, and its Undo', async () => {
+    sheet();
+    await press('Mark as paid');
+    await waitFor(() => expect(heard).toHaveBeenCalledTimes(1));
+    await press('Undo');
+    await waitFor(() => expect(heard).toHaveBeenCalledTimes(2));
   });
 });

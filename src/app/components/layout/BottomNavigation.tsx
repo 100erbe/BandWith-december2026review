@@ -25,11 +25,16 @@ import { useT } from '@/lib/i18n';
 import { badgeText, unreadName } from '@/lib/a11yNames';
 import { FitText } from '@/app/components/bw/FitText';
 import { longestWord } from '@/lib/textScale';
+import { bandTabWord } from '@/lib/bandTab';
 
-/** Tab labels on the phone: 10 px, down to 8 px for long names ("Einstellungen"). */
-const NAV_LABEL_SIZES = [10, 9, 8] as const;
-/** Tab names in the iPad rail's 68 px tiles: 9 px, down to 7 px ("Einstellungen"). */
-const RAIL_LABEL_SIZES = [9, 8, 7] as const;
+/**
+ * The names under the icons: 12 px, the app's smallest (2.0). Written as a word, not in wide capitals: so "Kalender" and
+ * "Einstellungen" are whole at 12 px on a phone 320 wide. 11 px only where the phone's own font is wider.
+ */
+const NAV_LABEL_SIZES = [12, 11] as const;
+const NAV_LABEL = 'block max-w-full font-sans font-medium leading-none tracking-[-0.02em] whitespace-nowrap';
+/** The unread count: a number to read, on a tablet's bar as on the phone. */
+const NAV_BADGE = 'min-w-[18px] h-[18px] px-1 rounded-full bg-destructive-solid text-white text-[12px] font-bold flex items-center justify-center leading-none pointer-events-none';
 
 interface BottomNavigationProps {
   activeTab: TabName;
@@ -124,12 +129,12 @@ const NavTab: React.FC<{
   void isScrollingDown;
   const badge =
     badgeCount !== undefined && badgeCount > 0 ? (
-      <span data-held-size style={heldSize('9px')} className={cn('absolute min-w-[16px]', labelled && !railTile ? '-top-2 -right-1.5' : '-top-1.5 -right-2.5', 'h-4 px-1 rounded-full bg-destructive-solid text-white text-[9px] font-bold flex items-center justify-center leading-none pointer-events-none ring-2 ring-background')}>
+      <span data-held-size style={heldSize('12px')} className={cn('absolute', railTile ? '-top-2 -right-3' : labelled ? '-top-2.5 -right-2' : '-top-1 -right-3', NAV_BADGE, 'ring-2 ring-background')}>
         {badgeText(badgeCount)}
       </span>
     ) : null;
   if (railTile) {
-    // iPad landscape rail (design a/17): a 68 × 62 tile, icon over its name;
+    // iPad landscape rail (design a/17): a tile as wide as the rail, icon over its name;
     // the active one is the inverse (white on dark, black on light).
     return (
       <button
@@ -140,7 +145,7 @@ const NavTab: React.FC<{
         aria-current={isActive ? 'page' : undefined}
         aria-label={unreadName(t, label, badgeCount)}
         className={cn(
-          'relative z-10 outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0 w-[68px] h-[62px] rounded-[18px] flex flex-col items-center justify-center gap-[5px] cursor-pointer transition-colors duration-150',
+          'relative z-10 outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0 w-full h-[62px] rounded-[18px] flex flex-col items-center justify-center gap-[5px] cursor-pointer transition-colors duration-150',
           isActive ? 'bg-foreground text-background' : 'text-foreground hover:bg-foreground/[0.06]',
         )}
       >
@@ -148,10 +153,10 @@ const NavTab: React.FC<{
           aria-hidden="true"
           data-nav-label=""
           text={label}
-          sizes={RAIL_LABEL_SIZES}
-          style={heldSize('9px', label)}
+          sizes={NAV_LABEL_SIZES}
+          style={heldSize('12px', label)}
           maxLines={1}
-          className="block max-w-full font-mono uppercase leading-none tracking-normal whitespace-nowrap"
+          className={NAV_LABEL}
         />{' '}
         <span className="relative order-first w-6 h-6 flex items-center justify-center">
           <Icon color="currentColor" size={22} strokeWidth={isActive ? 2.2 : 2} />
@@ -165,7 +170,7 @@ const NavTab: React.FC<{
     return (
       <button
         data-held-size
-        style={heldSize('11px')}
+        style={heldSize('14px')}
         data-tab-key={tabKey}
         data-tour={TOUR_ANCHOR[tabKey]}
         onClick={onClick}
@@ -173,7 +178,7 @@ const NavTab: React.FC<{
         aria-label={badgeCount ? unreadName(t, label, badgeCount) : undefined}
         className={cn(
           'relative z-10 outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0 h-[52px] px-[18px] rounded-full flex items-center gap-3 cursor-pointer transition-colors duration-150',
-          'bw-label-sm tracking-[0.06em] whitespace-nowrap',
+          'font-sans font-medium text-[14px] leading-none whitespace-nowrap',
           isActive ? 'bg-foreground text-background' : 'text-foreground hover:bg-foreground/[0.06]',
         )}
       >
@@ -199,9 +204,9 @@ const NavTab: React.FC<{
       aria-label={unreadName(t, label, badgeCount)}
       aria-current={isActive ? 'page' : undefined}
       className={cn(
-        // The tabs share the bar (long names like "Einstellungen" get the room).
-        'relative z-10 outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-[14px] flex-1 min-w-11 max-w-[88px] h-12 flex flex-col items-center justify-center gap-1 transition-colors duration-150 cursor-pointer',
-        isActive ? 'text-foreground' : 'text-foreground/55 hover:text-foreground/80'
+        // Two tabs share their half of the bar by the length of their names ("Einstellungen" gets the room).
+        'relative z-10 outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-[14px] flex-auto min-w-11 max-w-[88px] h-12 flex flex-col items-center justify-center gap-1 transition-colors duration-150 cursor-pointer',
+        isActive ? 'text-foreground' : 'text-foreground/70 hover:text-foreground/85'
       )}
     >
       {/* The name comes first in the DOM (the icon is drawn above it): the
@@ -211,9 +216,9 @@ const NavTab: React.FC<{
         data-nav-label=""
         text={label}
         sizes={NAV_LABEL_SIZES}
-        style={heldSize('10px', label)}
+        style={heldSize('12px', label)}
         maxLines={1}
-        className={cn('block max-w-full font-mono uppercase leading-none tracking-normal whitespace-nowrap', isActive && 'font-semibold')}
+        className={cn(NAV_LABEL, isActive && 'font-semibold')}
       />
       {/* A space between the name and the badge: "Chat 2", not "Chat2". */}{' '}
       <span className="relative order-first w-6 h-6 flex items-center justify-center">
@@ -226,7 +231,7 @@ const NavTab: React.FC<{
 
 /* ═══ BottomNavigation ═══ */
 
-/** One side of the bar: as is, or (grouped) a half of it with its tabs spread out. With the phone's larger text always a half (large-text.css). */
+/** One side of the bar: as is, or (grouped, the phone) a half of it with its tabs spread out, so the + stays in the middle. */
 const TabGroup: React.FC<{ grouped: boolean; children: React.ReactNode }> = ({ grouped, children }) => (
   <div data-nav-half className={grouped ? 'flex-1 min-w-0 flex items-center justify-evenly' : 'contents'}>{children}</div>
 );
@@ -379,7 +384,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
       : [{ key: 'Chat' as const, label: t('Chat'), icon: IconChat, isActive: isChatActive, badgeCount: unreadChatCount, onClick: () => handleTabClick('Chat') }]),
     {
       key: 'Settings',
-      label: t('Settings'),
+      label: bandTabWord(t, isSolo),
       icon: IconMenu,
       isActive: isSettingsActive,
       onClick: () => {
@@ -404,7 +409,6 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
   /** Letters on the fuller side; a short name still takes a finger's width. */
   const lettersOf = (side: TabDescriptor[]) => side.reduce((n, tab) => n + Math.max(6, tab.label.length), 0);
   const sideLetters = Math.max(lettersOf(leftTabs), lettersOf(rightTabs));
-  const unevenSides = !labelled && leftTabs.length !== rightTabs.length;
 
   /** The create button: white (lime is kept for the screen's one primary action). */
   const plusButton = (place: string) => (
@@ -443,13 +447,12 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
     description: string;
     icon: React.ReactNode;
     tile: string;
-    muted?: boolean;
   }[] = [
     ...(!isAdmin || isSolo
       ? [{
           key: 'personal',
           type: 'personal' as CreateEventType,
-          title: t('Add personal gig'),
+          title: t('New personal gig'),
           description: t('Log your outside gig and track personal earnings.'),
           icon: <User />,
           tile: 'bg-accent-personal text-accent-personal-foreground',
@@ -490,11 +493,10 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
           {
             key: 'log-personal',
             type: 'personal' as CreateEventType,
-            title: t('Add personal gig'),
+            title: t('New personal gig'),
             description: t('An outside gig of your own, without inviting band members.'),
             icon: <User />,
-            tile: 'bg-sheet-foreground/[0.08] text-sheet-foreground',
-            muted: true,
+            tile: 'bg-accent-personal text-accent-personal-foreground',
           },
         ]
       : []),
@@ -529,7 +531,6 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
               className={cn(
                 'w-full flex items-center gap-4 p-3 rounded-[16px] bg-sheet-foreground/[0.08] text-left text-sheet-foreground',
                 'active:scale-[0.99] transition-[transform,opacity] cursor-pointer',
-                option.muted && 'opacity-80 hover:opacity-100',
               )}
             >
               <span
@@ -541,7 +542,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
                 {option.icon}
               </span>
               <span className="flex-1 min-w-0 flex flex-col gap-1">
-                <span className={cn('bw-h3', option.muted && 'text-sheet-foreground/85')}>{option.title}</span>
+                <span className="bw-h3">{option.title}</span>
                 <span className="bw-body-sm text-sheet-foreground/85">{option.description}</span>
               </span>
               <ArrowUpRight className="w-5 h-5 shrink-0" aria-hidden />
@@ -560,7 +561,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
             'bw-nav-bar fixed z-[80] select-none [-webkit-touch-callout:none]',
             'bg-white dark:bg-[#1E1E1E] border-border',
             dock === 'left'
-              ? 'top-0 bottom-0 left-0 w-[84px] border-r flex flex-col items-center gap-1.5 px-2 overflow-y-auto overflow-x-hidden [scrollbar-width:none]'
+              ? 'top-0 bottom-0 left-0 w-[84px] border-r flex flex-col items-center gap-1.5 px-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]'
               : 'bottom-0 left-0 right-0 border-t flex items-center justify-around gap-2 px-6 pt-[18px]',
           )}
           style={
@@ -611,23 +612,21 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
           data-tour-bar=""
           className={cn(
             'pointer-events-auto relative flex items-center justify-between rounded-full origin-bottom',
-            'bg-white/[0.86] dark:bg-[#1c1c1c]/[0.86] border border-border',
+            // Solid: the page's words read through the labels.
+            'bg-white dark:bg-sheet border border-border',
             labelled
               ? 'h-16 px-2.5 gap-1 shadow-[0_10px_30px_rgba(0,0,0,0.10)]'
-              : 'h-[60px] w-[calc(100%-32px)] max-w-[420px] px-2',
+              : 'h-[60px] w-[calc(100%-32px)] max-[359px]:w-[calc(100%-16px)] max-w-[420px] px-1',
           )}
           animate={{ scale: isShrunk ? 0.9 : 1 }}
           transition={SPRING}
           style={{
-            backdropFilter: 'blur(12px)',
-            WebkitBackdropFilter: 'blur(12px)',
             willChange: 'transform',
             ...({ '--side-letters': sideLetters } as React.CSSProperties),
           }}
         >
-          {/* Two tabs each side of the +; with one on the right (no Chat with no
-              band) each side becomes a half of the bar, so the + stays in the middle. */}
-          <TabGroup grouped={unevenSides}>
+          {/* Each side is a half of the bar, with two tabs or one (no Chat with no band): the + stays in the middle. */}
+          <TabGroup grouped={!labelled}>
             {leftTabs.map((tab) => (
               <NavTab key={tab.key} tabKey={tab.key} label={tab.label} icon={tab.icon} isActive={tab.isActive} badgeCount={tab.badgeCount} onClick={tab.onClick} isScrollingDown={isShrunk} labelled={labelled} />
             ))}
@@ -637,7 +636,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
             {plusButton(labelled ? 'absolute -top-[20px] w-16 h-16' : 'absolute -top-[24px] w-[60px] h-[60px]')}
           </div>
 
-          <TabGroup grouped={unevenSides}>
+          <TabGroup grouped={!labelled}>
             {rightTabs.map((tab) => (
               <NavTab key={tab.key} tabKey={tab.key} label={tab.label} icon={tab.icon} isActive={tab.isActive} badgeCount={tab.badgeCount} onClick={tab.onClick} isScrollingDown={isShrunk} labelled={labelled} />
             ))}

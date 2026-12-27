@@ -4,10 +4,14 @@
  * cue. Minimal chrome: the live redesign (plan part D) restyles them.
  */
 import React from 'react';
+import { KeyTag } from '@/app/components/songs/reading/SetKey';
+import { SongPlace } from '@/app/components/strong/SongRows';
 import { AccText } from '@/app/components/ui/Accidentals';
+import { useSongTranspose } from '@/app/components/ui/Transpose';
 import { cn } from '@/app/components/ui/utils';
 import { useT } from '@/lib/i18n';
-import { cueLength, isMyCue, resolveStartCue, setlistLine, type CueHow, type StartCue } from '@/lib/setlistAware';
+import { instrumentText } from '@/lib/instruments';
+import { cueLength, isMyCue, playedCue, setlistLine, type CueHow, type StartCue } from '@/lib/setlistAware';
 import { accidentals, keyText } from '@/lib/ireal';
 import { useFollowFrame, type FollowTempo } from './StageFollow';
 
@@ -22,8 +26,12 @@ export interface CrewMember {
 
 interface LineSong {
   id?: string;
+  /** songs.id: this reader's own key (My key) is kept by it. */
+  songId?: string;
   title: string;
   key?: string;
+  /** The song's own key, when this setlist plays it in another. */
+  ownKey?: string;
   bpm?: number;
   startCue?: Record<string, unknown>;
   setlistStartCue?: Record<string, unknown>;
@@ -51,19 +59,27 @@ function lengthText(cue: StartCue, t: T): string | null {
 /**
  * The cue in plain words: "Drums start: drum fill · on Em7 · 1 bar", or
  * "You start: …" when it names this phone's person. Null with no cue.
+ * `inMyKey`: its chord was moved for this reader alone, and says so (the key beside it is the band's).
  */
-export function cueWords(cue: StartCue | null, me: CrewMember | undefined, crew: CrewMember[], t: T): { text: string; mine: boolean } | null {
+function cueWords(cue: StartCue | null, me: CrewMember | undefined, crew: CrewMember[], t: T, inMyKey: boolean): { text: string; mine: boolean } | null {
   if (!cue) return null;
   const mine = isMyCue(cue, { userId: me?.userId, instrument: me?.instrument });
   const named = cue.who?.userId ? crew.find((m) => m.userId === cue.who!.userId)?.name : undefined;
-  const who = mine ? null : named ?? cue.who?.instrument ?? null;
-  const parts = [cue.how ? howText(cue.how, t) : null, cue.first ? t('on {chord}', { chord: accidentals(cue.first) }) : null, lengthText(cue, t), cue.note ?? null].filter(
+  const who = mine ? null : named ?? (instrumentText(cue.who?.instrument) || null);
+  const parts = [cue.how ? howText(cue.how, t) : null, cue.first ? `${t('on {chord}', { chord: accidentals(cue.first) })}${inMyKey ? ` (${t('My key')})` : ''}` : null, lengthText(cue, t), cue.note ?? null].filter(
     (x): x is string => !!x,
   );
   const body = parts.join(' · ');
   const head = mine ? t('You start') : who ? t('{who} starts', { who }) : null;
   if (!head && !body) return null;
   return { text: head ? (body ? `${head}: ${body}` : head) : body, mine };
+}
+
+/** How a song of the setlist starts, in words, its chord in the key it is played in here (playedCue). */
+export function useStartCue(song: LineSong | null | undefined, me: CrewMember | undefined, crew: CrewMember[]) {
+  const t = useT();
+  const [myKey] = useSongTranspose(song?.songId);
+  return cueWords(song ? playedCue(song, myKey) : null, me, crew, t, myKey !== 0);
 }
 
 /** In the last section (or 8 bars): the next song, its key, BPM and how it starts. */
@@ -79,16 +95,15 @@ export const StageUpNext: React.FC<{
 }> = ({ follow, songs, index, skipped, me, crew = [], accent, className }) => {
   const t = useT();
   const frame = useFollowFrame(follow);
-  if (!follow.v2 || !frame?.upNext) return null;
   const line = setlistLine(songs, index, skipped);
   const next = line?.next ? songs[line.next.index] : null;
-  if (!next) return null;
-  const cue = cueWords(resolveStartCue(next.startCue, next.setlistStartCue), me, crew, t);
-  const facts = [keyText(next.key) ? t('Key {key}', { key: keyText(next.key)! }) : null, next.bpm ? t('{bpm} BPM', { bpm: next.bpm }) : null].filter(Boolean);
+  const cue = useStartCue(next, me, crew);
+  if (!follow.v2 || !frame?.upNext || !next) return null;
+  const inKey = keyText(next.key) && t('Key {key}', { key: '|' }).split('|');
+  const bpm = next.bpm ? t('{bpm} BPM', { bpm: next.bpm }) : null;
   // One compact row (the strip already names the next song): its key, BPM and how it starts.
   // When the cue is mine it is the lime card, hard to miss on a dark stage.
-  const text = [facts.join(' · '), cue?.text].filter(Boolean).join(' · ');
-  if (!text) return null;
+  if (!inKey && !bpm && !cue?.text) return null;
   return (
     <div
       data-up-next
@@ -100,7 +115,8 @@ export const StageUpNext: React.FC<{
       <p className={cn('bw-label-xs', cue?.mine ? 'text-black/70' : 'text-white/60')}>
         {t('Up next')}
         {/* Keys keep their case: "Key E♭m", not "KEY EBM". */}
-        {facts.length > 0 && <span className="normal-case"> · <AccText text={facts.join(' · ')} /></span>}
+        {inKey && <span className="normal-case"> · {inKey[0]}<KeyTag own={next.ownKey ?? next.key!} inSet={next.key} />{inKey[1]}</span>}
+        {bpm && <span className="normal-case"> · {bpm}</span>}
       </p>
       {cue && (
         <p data-cue-mine={cue.mine || undefined} className={cn('text-base', cue.mine ? 'font-semibold' : 'text-white/85')}>
@@ -111,9 +127,18 @@ export const StageUpNext: React.FC<{
   );
 };
 
+/** Under a song's title in Live's lists: the artist, and the key with the artist's last word, so it is never alone on a line. All of one size, read from a stand: another key than the song's is bold, never larger than the artist. */
+export const ArtistKey: React.FC<{ song: { artist?: string | null; key?: string | null; ownKey?: string | null }; className?: string; style?: React.CSSProperties }> = ({ song: { artist, key, ownKey }, className, style }) =>
+  artist || key ? (
+    <span data-artist-key className={cn('min-w-0 [&_[data-moved]]:text-[1em] [&_[data-moved]]:items-baseline [&_[data-moved]]:leading-[inherit] [&_[data-by]]:text-[1em]', className)} style={style}>
+      {artist ? <SongPlace name={artist} songKey={key} own={ownKey ?? key} /> : <KeyTag own={ownKey ?? key!} inSet={key} />}
+    </span>
+  ) : null;
+
 /**
  * The last song played out (live v2): "End of the setlist", how many songs,
- * and Exit live. Nothing while it plays, nor when another song comes next.
+ * and Exit Live, the one thing left to do. While its track still sounds Stop
+ * comes first, so here Exit Live is plain (`sounding`). Nothing while it plays, nor when another song comes next.
  */
 export const StageSetEnd: React.FC<{
   follow: FollowTempo;
@@ -122,8 +147,9 @@ export const StageSetEnd: React.FC<{
   skipped?: ReadonlySet<string>;
   onExit: () => void;
   accent: string;
+  sounding?: boolean;
   className?: string;
-}> = ({ follow, songs, index, skipped, onExit, accent, className }) => {
+}> = ({ follow, songs, index, skipped, onExit, accent, sounding, className }) => {
   const t = useT();
   const frame = useFollowFrame(follow);
   if (!follow.v2 || frame?.status.kind !== 'end') return null;
@@ -136,7 +162,7 @@ export const StageSetEnd: React.FC<{
         <p className="text-2xl font-semibold text-white">{t('End of the setlist')}</p>
         <p className="bw-body-sm text-white/70">{played === 1 ? t('1 song played') : t('{n} songs played', { n: played })}</p>
       </div>
-      <button type="button" onClick={onExit} className="min-h-14 px-6 rounded-full text-black text-base font-semibold" style={{ backgroundColor: accent }}>
+      <button type="button" onClick={onExit} className={cn('min-h-14 px-6 rounded-full text-base font-semibold', sounding ? 'border border-white/40 text-white' : 'text-black')} style={sounding ? undefined : { backgroundColor: accent }}>
         {t('Exit Live')}
       </button>
     </div>

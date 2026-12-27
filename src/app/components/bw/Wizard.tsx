@@ -1,8 +1,9 @@
 import React from 'react';
-import { ArrowUpRight, Check, X } from '@/app/components/icons';
+import { ArrowRight, Check, X } from '@/app/components/icons';
 import { cn } from '@/app/components/ui/utils';
 import { useT } from '@/lib/i18n';
 import { IconButton } from './Screen';
+import { SheetTitle } from './SheetTitle';
 import { PillButton } from './Form';
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -10,7 +11,7 @@ import { PillButton } from './Form';
  *   WizardHeader · X top-right (leave), the title in full (it wraps, never
  *                  "New reh…"), "Step 2 of 3" + one bar per step.
  *   WizardFooter · Back on the left, the step's primary on the right
- *                  ("Next" with ↗, the last step's worded action with ✓).
+ *                  ("Next" with →, the last step's worded action with ✓).
  * Back is only in the footer, so the header never has two ways back.
  * ───────────────────────────────────────────────────────────────────────── */
 
@@ -44,7 +45,7 @@ export const WizardHeader: React.FC<WizardHeaderProps> = ({ title, step, total, 
             {progress}
             {name && <span aria-hidden> · {name}</span>}
           </p>
-          <h2 className="bw-h1 [overflow-wrap:anywhere]">{title}</h2>
+          <SheetTitle>{title}</SheetTitle>
         </div>
         <IconButton label={closeLabel ?? t('Close')} icon={<X />} onClick={onClose} />
       </div>
@@ -97,8 +98,7 @@ export const WizardFooter: React.FC<WizardFooterProps> = ({ onBack, onNext, next
           onClick={onNext}
           disabled={!canNext}
           loading={last && loading}
-          icon={last ? <Check className="w-5 h-5" /> : undefined}
-          trailingIcon={last ? undefined : <ArrowUpRight className="w-5 h-5" />}
+          icon={last ? <Check className="w-5 h-5" /> : <ArrowRight className="w-5 h-5" />}
         >
           {nextLabel ?? t('Next')}
         </PillButton>

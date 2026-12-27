@@ -1,11 +1,14 @@
 import { keptRead } from '../offline/keptCopy';
 import { supabase } from '@/lib/supabase';
-import { t } from '@/lib/i18n';
+import { getLocale, t } from '@/lib/i18n';
+import { instrumentText } from '@/lib/instruments';
 import { instrumentKeys } from '@/lib/instruments';
 import { requireWritten } from '@/lib/saveAction';
 import { deleteBandRow } from './deleteRow';
-import { nextDayOf } from '@/lib/recurrenceSkips';
+import { nextNight } from '@/lib/nextNight';
 import { APP_URL } from '../appUrl';
+import type { Cover } from '../covers';
+import { coveredKey } from '@/lib/yourTurn';
 
 /**
  * Deputies: session musicians the band calls when a member can't play
@@ -187,7 +190,6 @@ export async function getDeputyRequestCurrency(requestId: string): Promise<{ dat
   }
 }
 
-/** The gig's requests, newest first, with what changed since each answer. */
 /** Who covers whom on a gig (253, audit 12-15 D-17): name and part, no fee, for the lineup and the admins. */
 export interface BookedSub {
   request_id: string;
@@ -202,6 +204,14 @@ export async function listBookedSubs(eventId: string) {
   return { data: ((data as BookedSub[] | null) ?? []).filter((r) => r && r.deputy_name), error };
 }
 
+/** Who is booked to play this date in my place: their name, or null while my spot is free. Throws when it couldn't be read. */
+export async function whoPlaysForMe(eventId: string, userId: string): Promise<string | null> {
+  const { data, error } = await listBookedSubs(eventId);
+  if (error) throw new Error(error.message);
+  return data.find((s) => s.replaces_user_id === userId)?.deputy_name ?? null;
+}
+
+/** The gig's requests, newest first, with what changed since each answer. */
 export async function listDeputyRequests(eventId: string) {
   const { data, error } = await supabase
     .from('deputy_requests')
@@ -231,9 +241,22 @@ export async function listDeputyRequestsOf(eventIds: string[]) {
   return { data: (data || []) as DeputyRequest[], error };
 }
 
-/** The members a deputy is free to replace, from the gig's requests. */
-export const coveredByDeputies = (requests: Pick<DeputyRequest, 'status' | 'replaces_user_id'>[]): string[] =>
-  requests.filter((r) => r.status === 'available' && !!r.replaces_user_id).map((r) => r.replaces_user_id as string);
+/** Who plays for whom, from the gig's requests (admins): only a yes covers a place. */
+export const coveredByDeputies = (requests: Pick<DeputyRequest, 'status' | 'replaces_user_id' | 'deputy_name' | 'role'>[]): Cover[] =>
+  requests.filter((r) => r.status === 'available' && !!r.replaces_user_id).map((r) => ({ userId: r.replaces_user_id as string, name: r.deputy_name, role: r.role }));
+
+/** The same for the whole lineup, who may read the names and not the fees (253). Throws when it couldn't be read. */
+export async function listCovers(eventId: string): Promise<Cover[]> {
+  const { data, error } = await listBookedSubs(eventId);
+  if (error) throw error;
+  return data.filter((s) => !!s.replaces_user_id).map((s) => ({ userId: s.replaces_user_id as string, name: s.deputy_name, role: s.role }));
+}
+
+/** Several gigs' (the Calendar's rows, Home): a gig that couldn't be read is left out. */
+export async function listCoversOf(eventIds: string[]): Promise<Map<string, Cover[]>> {
+  const read = await Promise.all(eventIds.map((id) => listCovers(id).then((c) => [id, c] as const, () => null)));
+  return new Map(read.filter((r) => r !== null));
+}
 
 /** A sub booked for the gig, as Fee & payouts lists them (admins only). */
 export interface SubFee {
@@ -253,14 +276,12 @@ export const bookedSubs = (requests: Pick<DeputyRequest, 'id' | 'status' | 'depu
     .filter((r) => r.status === 'available')
     .map((r) => ({ id: r.id, name: r.deputy_name, role: r.role, fee: Math.max(0, Number(r.fee_offered) || 0) }));
 
-/** The same for Home, without loading the whole requests (admins only, by the table's policy). */
-export async function listCoveredMembers(eventId: string): Promise<string[]> {
-  const { data, error } = await supabase
-    .from('deputy_requests')
-    .select('status, replaces_user_id')
-    .eq('event_id', eventId)
-    .eq('status', 'available');
-  return error ? [] : coveredByDeputies((data || []) as Pick<DeputyRequest, 'status' | 'replaces_user_id'>[]);
+/** The places subs have said yes to on these gigs ("event:member"); null when it couldn't be read. */
+export async function listCoveredPlaces(eventIds: string[]): Promise<ReadonlySet<string> | null> {
+  if (eventIds.length === 0) return new Set();
+  const { data, error } = await supabase.from('deputy_requests').select('event_id, replaces_user_id').in('event_id', eventIds).eq('status', 'available');
+  if (error) return null;
+  return new Set(((data || []) as { event_id: string; replaces_user_id: string | null }[]).flatMap((r) => (r.replaces_user_id ? [coveredKey(r.event_id, r.replaces_user_id)] : [])));
 }
 
 /**
@@ -288,29 +309,26 @@ export interface DeputyLiveGig {
   status: DeputyRequestStatus;
 }
 
-const isoDay = (d = new Date()) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
 /** The gigs still to come a sub is asked or booked for, soonest first. */
 export async function listDeputyLiveGigs(deputyId: string): Promise<{ data: DeputyLiveGig[]; error: unknown }> {
   try {
     const { data, error } = await supabase
       .from('deputy_requests')
-      .select('id, event_id, status, events(title, event_date, is_recurring, recurrence_rule)')
+      .select('id, event_id, status, events(title, event_date, start_time, end_time, is_recurring, recurrence_rule)')
       .eq('deputy_id', deputyId)
       .in('status', ['pending', 'maybe', 'available']);
     if (error) return { data: [], error };
-    const today = isoDay();
     const rows = ((data || []) as any[])
       .map((r) => ({
         requestId: String(r.id),
         eventId: String(r.event_id),
         title: String(r.events?.title || t('Gig')),
         // A gig that repeats counts by its next date, as 292 does.
-        date: nextDayOf(r.events, today) || null,
+        date: nextNight(r.events ?? {}),
         status: r.status as DeputyRequestStatus,
       }))
-      .filter((g) => !g.date || g.date.slice(0, 10) >= today)
+      .filter((g) => g.date !== null)
+      .map((g) => ({ ...g, date: g.date || null }))
       .sort((a, b) => String(a.date ?? '9999').localeCompare(String(b.date ?? '9999')));
     return { data: rows, error: null };
   } catch (e) {
@@ -346,7 +364,7 @@ export async function cancelDeputyRequest(id: string) {
     .eq('id', id)
     .select('id');
   // A refusal the database answers with no row is not "cancelled" (rule: updates are read back).
-  if (!error && Array.isArray(data) && data.length === 0) return { error: { message: 'Request not cancelled', code: 'not_written' } };
+  if (!error && Array.isArray(data) && data.length === 0) return { error: { message: 'Request not canceled', code: 'not_written' } };
   return { error };
 }
 
@@ -377,12 +395,18 @@ export interface DeputyGigText {
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
+/** The part inside a sentence: small letters, but German names keep theirs. */
+const spokenPart = (role: string) => {
+  const said = instrumentText(role);
+  return getLocale() === 'de' ? said : said.toLowerCase();
+};
+
 /** The request text sent to a deputy. */
 export function deputyRequestText(o: DeputyGigText): string {
   return [
     t("Hi {name}, it's {band}.", { name: firstName(o.deputyName), band: o.bandName }),
     o.role
-      ? t('Are you available to play {role} with us at "{event}"?', { role: o.role.toLowerCase(), event: o.eventTitle })
+      ? t('Are you available to play {role} with us at "{event}"?', { role: spokenPart(o.role), event: o.eventTitle })
       : t('Are you available to play with us at "{event}"?', { event: o.eventTitle }),
     t('Date: {date}', { date: `${o.dateLabel}${o.timeLabel ? ` · ${o.timeLabel}` : ''}` }),
     o.venue ? t('Where: {venue}', { venue: o.venue }) : null,
@@ -397,7 +421,7 @@ const gigLines = (o: DeputyGigText) => [
   t('Date: {date}', { date: `${o.dateLabel}${o.timeLabel ? ` · ${o.timeLabel}` : ''}` }),
   o.loadInLabel ? t('Load-in: {time}', { time: o.loadInLabel }) : null,
   o.venue ? t('Where: {venue}', { venue: o.venue }) : null,
-  o.role ? t('Part: {role}', { role: o.role }) : null,
+  o.role ? t('Part: {role}', { role: instrumentText(o.role) }) : null,
   o.fee ? t('Fee: {fee}', { fee: o.fee }) : null,
 ];
 
@@ -532,6 +556,8 @@ export interface DeputySetlistSong {
   title: string;
   artist: string | null;
   key: string | null;
+  /** 337: the song's own key, sent only where the setlist keeps another. */
+  own_key?: string | null;
   bpm: number | null;
   set: number | null;
 }
@@ -566,10 +592,6 @@ export async function answerDeputyGig(token: string, answer: DeputyAnswer, note?
   return { data: (data as Omit<DeputyGig, 'id' | 'token'> | null) ?? null, error };
 }
 
-export const whatsappUrl = (phone: string, text: string) => {
-  const digits = phone.replace(/[^\d+]/g, '').replace(/^00/, '+').replace(/^\+/, '');
-  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
-};
 export const smsUrl = (phone: string, text: string) =>
   `sms:${phone.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(text)}`;
 export const emailUrl = (email: string, subject: string, text: string) =>

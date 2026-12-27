@@ -6,6 +6,7 @@
  */
 import { isAnsweredLate, isNoAnswer, isOfflineError, isServerUnreachable } from './offline/networkErrors';
 import { assignedTo, changedNoteFields, EDITABLE_NOTE_FIELDS, noteField, type NoteField, type RehearsalNote } from './rehearsalNotes';
+import { whileSending } from './sendingNow';
 
 /** What an edit is made on (final audit M6): only what it changed is sent. */
 export interface NoteEdit {
@@ -23,7 +24,8 @@ export type NoteOp =
    * `refused`: refused for good, but the device had no room to keep its text apart: kept here, never sent again (#296 round 4).
    */
   | ({ kind: 'save'; note: RehearsalNote; before: string[]; refused?: true } & NoteEdit)
-  | { kind: 'delete'; id: string }
+  /** `was`: the note as it was on screen, and as the server had it before a change of mine: anything else is somebody else's, asked about. */
+  | { kind: 'delete'; id: string; was?: RehearsalNote[] }
   | { kind: 'practised'; id: string; userId: string; value: boolean }
   | { kind: 'ok'; id: string; value: boolean }
   /** Hidden from my Home "To practice" (200, plan live v2 Q4): only mine, the note doesn't change. */
@@ -264,7 +266,7 @@ export function isRetryableWriteError(error: unknown, status?: number): boolean 
 type Res = Promise<{ error: unknown; status?: number }>;
 export interface OutboxApi {
   save: (note: RehearsalNote, before: string[], edit?: NoteEdit) => Res;
-  remove: (id: string) => Res;
+  remove: (id: string, was?: RehearsalNote[]) => Res;
   practised: (id: string, userId: string, value: boolean) => Res;
   ok: (id: string, value: boolean) => Res;
   /** Hide from my Home (200). An api without it leaves hides waiting. */
@@ -276,7 +278,7 @@ const send = (api: OutboxApi, op: NoteOp): Res => {
     case 'save':
       return api.save(op.note, op.before, { was: op.was, tried: op.tried, isNew: op.isNew });
     case 'delete':
-      return api.remove(op.id);
+      return op.was ? api.remove(op.id, op.was) : api.remove(op.id);
     case 'practised':
       return api.practised(op.id, op.userId, op.value);
     case 'ok':
@@ -443,7 +445,7 @@ export function flushOutbox(userId: string, api: OutboxApi): Promise<Pass> {
     if (flushing.get(userId) === run) flushing.delete(userId);
   });
   flushing.set(userId, run);
-  return run;
+  return whileSending(run);
 }
 
 const noteOf = (op: NoteOp) => (op.kind === 'save' ? op.note.id : op.id);

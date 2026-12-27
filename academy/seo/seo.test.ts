@@ -16,6 +16,8 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SOURCE } from '../content/source';
 import { LANGS } from '../src/langs';
+import { GUIDE_VERSION, translate } from '../src/uiText';
+import { PLAY_STORE_URL, appStoreUrlFrom } from '../../src/lib/storeBanner';
 import {
   AI_CRAWLERS,
   ACADEMY_ORIGIN,
@@ -167,6 +169,38 @@ describe('static Academy pages', () => {
 
   it('link to the interactive guide at the same place', () => {
     expect(info(byPath.get('/academy/it/a/create-a-gig/')!).hrefs).toContain('/academy/?lang=it#/a/create-a-gig');
+  });
+});
+
+// 2026-12-27: the guide goes out with 2.0 on the web, while a store may still give the app before it.
+describe('which app the guide shows', () => {
+  it('is said once under the title of the home and of every article, in each language, and nowhere else', () => {
+    for (const lang of LANG_IDS) {
+      const line = translate(lang, GUIDE_VERSION);
+      expect(line).toContain('BandWith 2.0');
+      if (lang !== 'en') expect(line, lang).not.toBe(GUIDE_VERSION);
+      for (const p of pages.filter((x) => x.path.startsWith(`/academy/${lang}/`))) {
+        const rel = p.path.slice(`/academy/${lang}/`.length);
+        const at = p.html.indexOf(`<p class="guideFor">${line}</p>`);
+        expect(p.html.split('class="guideFor"').length - 1, p.path).toBe(rel === '' || rel.startsWith('a/') ? 1 : 0);
+        if (rel === '' || rel.startsWith('a/')) expect(at, p.path).toBeGreaterThan(p.html.indexOf('</h1>'));
+      }
+    }
+  });
+  it('the guide inside the app never says it: there the guide comes with the app', () => {
+    expect(readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8')).toMatch(/const GuideVersion = \(\) => \(EMBEDDED \? null : /);
+  });
+});
+
+describe('the stores', () => {
+  it('every page offers Safari’s own App Store banner and links both stores; Google Play hears that the guide sent the reader', () => {
+    for (const p of pages) {
+      expect(p.html, p.path).toContain('<meta name="apple-itunes-app" content="app-id=6833975020">');
+      const play = PLAY_STORE_URL + '&referrer=' + encodeURIComponent(`utm_source=bandwith_web&utm_medium=academy&utm_content=${p.path.split('/')[2]}`);
+      const foot = p.html.slice(p.html.indexOf('<footer')).replace(/&amp;/g, '&');
+      expect(foot, p.path).toContain(`href="${appStoreUrlFrom('academy')}"`);
+      expect(foot, p.path).toContain(`href="${play}"`);
+    }
   });
 });
 

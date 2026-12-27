@@ -148,10 +148,10 @@ const renderAdminGig = () =>
 describe('Overview edit sheets keep unsaved changes until the admin decides', () => {
   // The first test here renders the whole gig detail cold: under a full-suite
   // run it can pass 5 s (seen at 5.4 s), so it gets 10 s (a known flake).
-  it('edit sheet asks before discarding changes (Cancel)', async () => {
+  it('edit sheet asks before discarding changes (✕)', async () => {
     renderAdminGig();
     const dialog = await editTitle();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(await screen.findByText('Save your changes?')).toBeTruthy();
     // Keep editing: the typed title is still there.
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
@@ -186,7 +186,7 @@ describe('Overview edit sheets keep unsaved changes until the admin decides', ()
     renderAdminGig();
     await openOption('Edit title, date & times');
     const dialog = await sheet('Title, date & times');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByText('Title, date & times')).toBeNull());
     expect(screen.queryByText('Save your changes?')).toBeNull();
   });
@@ -227,9 +227,9 @@ describe('Member privacy and RSVP on a gig', () => {
     render(
       <EventDetail event={gig} onClose={vi.fn()} isAdmin={false} userResponse="maybe" onRespond={onRespond} canRespond currentUserId="u-2" />,
     );
-    expect(await screen.findByText("Your answer was Maybe. Choose GOING or CAN'T.")).toBeTruthy();
+    expect(await screen.findByText("Your answer was Maybe. Can you say yes or no now?")).toBeTruthy();
     await act(async () => {
-      fireEvent.click(screen.getByRole('radio', { name: 'GOING' }));
+      fireEvent.click(screen.getByRole('radio', { name: "I'm in" }));
     });
     expect(onRespond).toHaveBeenCalledWith('confirmed');
   });
@@ -237,16 +237,17 @@ describe('Member privacy and RSVP on a gig', () => {
   it('a member who already answered GOING sees no Maybe prompt on a gig', async () => {
     render(<EventDetail event={gig} onClose={vi.fn()} isAdmin={false} userResponse="accepted" onRespond={vi.fn()} canRespond currentUserId="u-2" />);
     await waitFor(() => expect(screen.getAllByText('Bo Bass').length).toBeGreaterThan(0));
-    expect(screen.queryByText("Your answer was Maybe. Choose GOING or CAN'T.")).toBeNull();
+    expect(screen.queryByText("Your answer was Maybe. Can you say yes or no now?")).toBeNull();
   });
 });
 
 describe('Rehearsal focus songs', () => {
-  it('the focus songs sheet of a rehearsal is titled Focus songs, not Setlist', async () => {
+  it('the sheet of a rehearsal’s songs has the title they have on the page, not Setlist', async () => {
     render(<EventDetail event={rehearsal} onClose={vi.fn()} isAdmin currentUserId="u-1" />);
     await waitFor(() => expect(screen.getAllByText('Bo Bass').length).toBeGreaterThan(0));
-    fireEvent.click(screen.getByRole('button', { name: 'EDIT: FOCUS SONGS' }));
-    expect(await screen.findByText('Focus songs · 0')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^EDIT: SONGS/ }));
+    const onPage = screen.getByRole('button', { name: /^EDIT: SONGS/ }).getAttribute('aria-label')!.replace('EDIT: ', '');
+    expect(await screen.findByRole('dialog', { name: onPage })).toBeTruthy();
     expect(screen.queryByText('Setlist · 0')).toBeNull();
   });
 });
@@ -278,7 +279,7 @@ describe('Venue sheet', () => {
     expect(within(dialog).getByRole('button', { name: 'Indoor' }).getAttribute('aria-pressed')).toBe('false');
     expect(within(dialog).getByRole('button', { name: 'Outdoor' }).getAttribute('aria-pressed')).toBe('false');
     // Untouched: closing does not ask (nothing to save).
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByText('Venue & location')).toBeNull());
     expect(screen.queryByText('Save your changes?')).toBeNull();
   });

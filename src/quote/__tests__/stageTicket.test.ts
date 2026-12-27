@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageListeners } from '@/test/pageListeners';
 import type { ClientBalance, QuoteLinkView } from '../types';
 import { QUOTE_STRINGS } from '../strings';
 
@@ -76,7 +77,9 @@ async function openPage(view: QuoteLinkView, query = '') {
 const app = () => document.getElementById('app') as HTMLElement;
 const steps = () => [...app().querySelectorAll<HTMLElement>('[data-step]')].map((el) => `${el.dataset.step}:${el.dataset.state}`);
 
+let closePage: () => void;
 beforeEach(() => {
+  closePage = pageListeners();
   vi.useFakeTimers();
   vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co');
   vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_test');
@@ -92,6 +95,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  closePage();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -194,6 +198,15 @@ describe('the bar that keeps the next action in reach', () => {
     expect(bar.textContent).toContain('June 5, 2027');
     (bar.querySelector('button') as HTMLButtonElement).click();
     expect(document.activeElement?.textContent).toBe(S.howTitle);
+  });
+
+  it('the page keeps as much room under it as the bar is tall: two rows on a narrow phone', async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(123);
+    await openPage(accepted({ deposit_paid: true, deposit_paid_amount: 2670, balance }));
+    tall.mockRestore();
+    expect(document.body.style.getPropertyValue('--bar')).toBe('123px');
+    // The due date may take two lines beside the button; "Total" never needs to.
+    expect(app().querySelector('[data-testid="action-bar"] .what')?.classList.contains('long')).toBe(true);
   });
 
   it('the balance paid: no bar', async () => {

@@ -7,11 +7,15 @@ import { getSessionOfflineSafe, supabase } from '../supabase';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { getActiveChat } from './activeChatTracker';
+import { isReadingChat } from '../chatRead';
+import { noteTouch } from '../someoneHere';
 import { getLocale } from '@/lib/i18n';
 import { localizePushLabel, pushLanguage } from '@/lib/pushLabels';
 import { LIVE_PACK_REFRESH_EVENT } from '@/lib/livePack';
 import { isFlagOn } from '@/lib/appFlags';
+import { quietNow } from '@/lib/liveMode';
+import { notePosted } from './shadeNotices';
+import { noteArrived } from '@/lib/quietLive';
 import {
   beginPushSave,
   confirmPushSave,
@@ -918,6 +922,9 @@ const checkExistingSubscription = async (userId: string): Promise<boolean> => {
   }
 };
 
+/** A push came with the app in front (useAppIconNumber). */
+export const PUSH_IN_FRONT_EVENT = 'bw:push-in-front';
+
 // Setup native listeners for receiving notifications
 export const setupNativePushListeners = (
   onNotification: (n: PushNotificationData) => void,
@@ -961,15 +968,17 @@ export const setupNativePushListeners = (
     }
     // Kill switch live_pack off (docs/flags.md): no "Download for offline" prompt.
     if (notification.data?.type === 'live_pack_ready' && !isFlagOn('live_pack')) return;
+    // iPhone puts the push's own number on the icon also with the app in front.
+    window.dispatchEvent(new CustomEvent(PUSH_IN_FRONT_EVENT));
 
-    // Check if this is a chat notification for the currently open chat
+    // The chat somebody is reading now; left open with nobody there, it is told as any other (chatRead.ts).
     const notificationChatId = notification.data?.chatId || notification.data?.chat_id;
-    const activeChat = getActiveChat();
-    
-    if (notificationChatId && activeChat === notificationChatId) {
+    if (notificationChatId && isReadingChat(String(notificationChatId))) {
       console.log('[Push] Skipping notification - user is already viewing this chat');
       return;
     }
+
+    noteArrived(notification.data, notification.id); // counted while Live is open
 
     // Suppress local notification for event invites - the in-app RSVP sheet handles these
     if (notification.data?.type === 'event_invite') {
@@ -978,6 +987,14 @@ export const setupNativePushListeners = (
       return;
     }
     
+    // Quiet Live (liveMode.ts): nothing over Live or a song that sounds. It is in the inbox already,
+    // with its red count, and one line says how many came once Live is closed.
+    const quiet = quietNow();
+    if (quiet === 'silent') {
+      onNotification({ title: notification.title, body: notification.body, data: notification.data });
+      return;
+    }
+
     // In the foreground the OS does not draw the banner itself
     // (capacitor.config presentationOptions has no "alert"), so this listener is
     // the only place that decides: the open chat is skipped above, everything
@@ -985,8 +1002,11 @@ export const setupNativePushListeners = (
     try {
       // Use a smaller ID that fits in Java int (max ~2 billion)
       const notificationId = Math.floor(Math.random() * 2147483647);
+      notePosted(notificationId, notification.data);
       
-      const channelId = (notification.data?.channel_id as string) || 'bandwith_messages';
+      // Someone reads or practises a song: it shows, without a sound (Android: the channel decides that).
+      const muted = quiet === 'muted';
+      const channelId = muted ? QUIET_CHANNEL : (notification.data?.channel_id as string) || 'bandwith_messages';
       // The payload keeps the English label; the banner shows it in the app language.
       const summaryText = localizePushLabel((notification.data?.subtitle as string) || undefined, pushLanguage(getLocale())) || undefined;
 
@@ -997,7 +1017,7 @@ export const setupNativePushListeners = (
           body: notification.body || '',
           largeBody: notification.body,
           summaryText: summaryText,
-          sound: 'default',
+          ...(muted ? {} : { sound: 'default' }),
           channelId: channelId,
           smallIcon: 'ic_stat_notification',
           iconColor: '#050505',
@@ -1019,6 +1039,7 @@ export const setupNativePushListeners = (
   
   // Listen for push notification actions (when user taps the notification)
   PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+    noteTouch();
     onAction({
       notification: {
         title: action.notification.title,
@@ -1031,6 +1052,7 @@ export const setupNativePushListeners = (
 
   // Also listen for local notification actions
   LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
+    noteTouch();
     onAction({
       notification: {
         title: action.notification.title,
@@ -1052,6 +1074,9 @@ export const setupNativePushListeners = (
   };
 };
 
+/** Android: notifications without sound (Quiet Live). The same id is in BwMessagingService.java. */
+export const QUIET_CHANNEL = 'bandwith_quiet';
+
 // Create notification channel for Android
 export const createNotificationChannel = async (
   id: string,
@@ -1070,8 +1095,8 @@ export const createNotificationChannel = async (
       description,
       importance: importance as any,
       visibility: 1,
-      lights: true,
-      vibration: true,
+      lights: importance > 2,
+      vibration: importance > 2,
     });
     console.log('[Push] Channel created:', id);
   } catch (error) {

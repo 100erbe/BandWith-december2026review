@@ -54,13 +54,13 @@ export const plansTexts: AreaText['articles'] = [
           { role: "member", text: "Vede su quale piano è la band. I membri non pagano mai e non vedono mai i prezzi: un avviso sul piano dice loro di chiedere a un admin della band." },
         ],
       },
-      { type: "note", tone: "tip", text: "Tornare a Free non cancella mai nulla. Quello che supera un limite di Free resta, leggibile e utilizzabile; solo le cose nuove oltre il limite aspettano che ci sia spazio." },
+      { type: "note", tone: "tip", text: "Tornare a Free non elimina mai nulla. Quello che supera un limite di Free resta, leggibile e utilizzabile; solo le cose nuove oltre il limite aspettano che ci sia spazio." },
     ],
   },
   {
     id: "plan-screen",
     title: "Vedere il piano della tua band",
-    summary: "La scheda del piano in cima al menu mostra agli admin il piano della band; toccala per vedere cosa usa la band e cosa puoi fare dopo. I membri la vedono come una riga.",
+    summary: "La scheda del piano nella pagina Band mostra agli admin il piano della band; toccala per vedere cosa usa la band e cosa puoi fare dopo. I membri la vedono come una riga.",
     roles: ["admin", "member"],
     kind: "task",
     keywords: ["piano", "impostazioni", "utilizzo", "indicatore", "spazio usato", "eventi con clienti", "admin", "abbonamento"],
@@ -69,7 +69,7 @@ export const plansTexts: AreaText['articles'] = [
       {
         type: "steps",
         items: [
-          "Apri il menu (l’ultima scheda). Gli admin vedono la scheda scura **Il piano della tua band** subito sotto il profilo, con il piano della band in cui sono. I membri vedono invece una riga sotto **Impostazioni**: il piano della band e che lo gestisce l’admin.",
+          "Apri **Band** (l’ultima scheda). Gli admin vedono la scheda scura **Il piano della tua band** dopo le loro cose, con il piano della band in cui sono. I membri vedono invece una riga dopo le loro cose: il piano della band e che lo gestisce l’admin.",
           "Tocca la scheda. Per un admin di una band Free mostra **Passa a Pro**.",
         ],
       },
@@ -117,16 +117,16 @@ export const plansTexts: AreaText['articles'] = [
         rows: [
           ["Eventi con clienti questo mese", "**Niente spazio per un nuovo evento con un cliente questo mese**. Il preventivo o il contratto resta in bozza. Le revisioni, i nuovi invii e i documenti successivi dello stesso gig non contano mai un’altra volta."],
           ["Spazio", "**Lo spazio della band è pieno**. I file già caricati restano leggibili, riproducibili e scaricabili; un nuovo caricamento aspetta che ci sia spazio."],
-          ["Admin", "**Nessuno spazio per un altro admin**. In **Membri della band**, **Rendi admin** è disattivato, con il numero di admin che il piano prevede."],
-          ["Band Free che gestisci", "**Una band Free per account**. Per gestire un’altra band, passa una delle tue a Pro, oppure lascia che la crei qualcun altro e ti inviti."],
+          ["Admin", "**Nessuno spazio per un altro admin**. In **Membri**, **Rendi admin** è disattivato, con il numero di admin che il piano prevede."],
+          ["Band Free che gestisci", "Una band Free per account. Per gestire un’altra band, passa una delle tue a Pro, oppure lascia che la crei qualcun altro e ti inviti."],
           ["Storico dei grafici", "**Statistiche** mostra gli ultimi giorni compresi nel piano, con una riga che lo dice. Le esportazioni e la panoramica dei soldi non vengono mai tagliate."],
         ],
       },
       {
         type: "roles",
         rows: [
-          { role: "admin", text: "Il foglio ha **Vedi il tuo piano** e **Non ora**, e **Prova Pro gratis per … giorni** quando la band può provare Pro." },
-          { role: "member", text: "Il foglio indica l’admin, per esempio “Del piano si occupa Alex Kim, l’admin.”, con un pulsante per scrivergli, e **OK**." },
+          { role: "admin", text: "Il foglio ha **Vedi il tuo piano** e **Non ora**, e **Prova Pro** quando la band può provare Pro." },
+          { role: "member", text: "Il foglio indica l’admin, per esempio “Del piano si occupa Alex Kim, l’admin.”, con un pulsante per scrivergli, e **Chiudi**." },
         ],
       },
       { type: "note", tone: "tip", text: "Il foglio non si apre mai sopra Live o la regia. Un conteggio che si rinnova ogni mese riparte il primo giorno del mese della band." },
@@ -144,18 +144,18 @@ export const plansTexts: AreaText['articles'] = [
       {
         type: "steps",
         items: [
-          "Apri **Impostazioni e account › Piano**.",
-          "Sotto **Prova Pro gratis per … giorni**, tocca **Avvia la prova**. La band è subito su Pro.",
+          "Apri **Band › Piano**.",
+          "Sotto **Prova Pro gratis per … giorni**, tocca **Prova Pro**. La band è subito su Pro.",
         ],
       },
-      { type: "p", text: "Anche il foglio di un limite offre la prova: lì tocca **Prova Pro gratis per … giorni**." },
+      { type: "p", text: "Anche il foglio di un limite offre la prova: lì tocca **Prova Pro**." },
       {
         type: "list",
         items: [
           "Non serve una carta, e alla fine della prova non viene addebitato nulla.",
           "Ogni account può avviare una sola prova. Una band che ha già avuto un piano non ha la prova.",
           "Nell’ultima settimana un riquadro nella Home dice quando finisce la prova (un tocco sul riquadro apre il piano), e una notifica arriva 7 giorni e 1 giorno prima.",
-          "Quando finisce, la band torna su Free: non si cancella nulla. Per tenere Pro, sceglilo prima della fine ([[choose-a-plan]]).",
+          "Quando finisce, la band torna su Free: non si elimina nulla. Per tenere Pro, sceglilo prima della fine ([[choose-a-plan]]).",
         ],
       },
     ],
@@ -172,7 +172,7 @@ export const plansTexts: AreaText['articles'] = [
       {
         type: "steps",
         items: [
-          "Apri **Impostazioni e account › Piano** nella band che ha bisogno del piano.",
+          "Apri **Band › Piano** nella band che ha bisogno del piano.",
           "Sotto **Scegli Pro per questa band** (o **Scegli Bandleader**), tocca il pulsante mensile o quello annuale. Ognuno mostra il suo prezzo; sul web quello annuale dice anche quanto risparmi. Le eventuali tasse compaiono prima di pagare. Mentre il prezzo si carica i pulsanti dicono **Mensile** e **Annuale**.",
           "Paga nella finestra che si apre. Il prezzo ed eventuali tasse compaiono lì prima di pagare.",
           "Tornato nell’app, il piano cambia in pochi istanti.",
@@ -183,7 +183,6 @@ export const plansTexts: AreaText['articles'] = [
         rows: [
           { devices: ["web"], text: "Il pagamento è un checkout sicuro nel browser. Le ricevute arrivano per email." },
           { devices: ["phone", "tablet"], text: "Il pagamento passa dal tuo account App Store o Google Play. Sotto i pulsanti: quando si rinnova il piano, **Termini di servizio**, **Informativa sulla privacy** e **Ripristina acquisti** (per un piano comprato su un altro dispositivo con lo stesso account dello store)." },
-          { devices: ["android"], text: "L’app installata da bandwith.fun non ha uno store: **Vedi i piani sul web** apre i piani nel browser." },
         ],
       },
       {

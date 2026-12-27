@@ -125,7 +125,7 @@ describe('Event detail: deleting a repeating rehearsal (audit 05 #4)', () => {
     await openOption('Delete this rehearsal');
     fireEvent.click(screen.getByRole('button', { name: 'Delete the whole series' }));
     // The subs asked are read first (#743).
-    await waitFor(() => expect(onDelete).toHaveBeenCalledWith('series', expect.anything()));
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith('series', expect.anything(), expect.anything()));
   });
 
   it('a one-off rehearsal keeps the single confirm', async () => {
@@ -135,14 +135,15 @@ describe('Event detail: deleting a repeating rehearsal (audit 05 #4)', () => {
     // The subs asked are read first (#743).
     await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
-    expect(onDelete).toHaveBeenCalled();
+    // With its to-dos as they are here (none read: not known): what comes in it before a delete kept for later is sent is asked about.
+    expect(onDelete).toHaveBeenCalledWith(undefined, expect.anything(), expect.objectContaining({ todos: [] }));
   });
 
   it('the app takes only that date out of the series, before any delete of the event row', () => {
     const start = appSource.indexOf('const handleEventDelete = async');
     const body = appSource.slice(start, appSource.indexOf("from('events')\n          .delete()", start));
     expect(body).toMatch(/scope === 'date'[\s\S]*deleteRehearsalDate\(selectedEvent\)[\s\S]*return;/);
-    expect(appSource).toMatch(/onDelete=\{\(scope, subs\) => inItemBand\(selectedEvent\.band_id, "delete this event", \(\) => handleEventDelete\(scope, subs\)\)\}/);
+    expect(appSource).toMatch(/onDelete=\{\(scope, subs, inside\) => inItemBand\(selectedEvent\.band_id, "delete this event", \(\) => handleEventDelete\(scope, subs, inside\)\)\}/);
   });
 });
 
@@ -154,8 +155,8 @@ describe('Claude #297 r5: deleted dates (minors 2, 5, 6)', () => {
   it('minor 6: a deleted date opened from its push is shown as cancelled, with no RSVP', async () => {
     showWith(later, { isAdmin: false, canRespond: true, onRespond: vi.fn() });
     expect(await screen.findByTestId('ed-date-cancelled')).toBeTruthy();
-    expect(screen.getByText('This date was cancelled')).toBeTruthy();
-    expect(screen.getByText('CANCELLED')).toBeTruthy();
+    expect(screen.getByText('This date was canceled')).toBeTruthy();
+    expect(screen.getByText('CANCELED')).toBeTruthy();
     expect(screen.queryByText('Are you coming?')).toBeNull();
     // A member has no Restore.
     expect(screen.queryByRole('button', { name: /Restore this date/ })).toBeNull();

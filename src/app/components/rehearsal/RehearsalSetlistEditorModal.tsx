@@ -1,17 +1,21 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { ListMusic, Save, Copy, Clock, Check } from '@/app/components/icons';
+import { Save, Copy, Clock, Check } from '@/app/components/icons';
 import { RehearsalSong, SetlistTemplate } from './types';
 import { BwSheet, PillButton, PillField } from '@/app/components/bw';
 import { SongPicker, type PickedSong } from '@/app/components/ui/SongPicker';
 import { SetBlocks } from '@/app/components/ui/SetBlocks';
-import { useT, intlLocale } from '@/lib/i18n';
+import { useRemovedToast } from '@/app/components/ui/useSetUndo';
+import { putBack } from '@/lib/setBlocks';
+import { dateName, useT } from '@/lib/i18n';
 import { SuggestionAccept } from '@/app/components/bw/SuggestInput';
+import { EmptyState } from '@/app/components/ui/EmptyState';
 
 /** A picked song as the rehearsal wizard's library keeps it. */
 const rehearsalSongOf = (p: PickedSong): RehearsalSong => ({
   id: p.id,
   title: p.title,
   artist: p.artist || '',
+  key: p.key,
   duration: p.duration_seconds ? `${Math.floor(p.duration_seconds / 60)}:${String(p.duration_seconds % 60).padStart(2, '0')}` : '0:00',
   priority: 'medium',
   type: 'song',
@@ -43,6 +47,12 @@ export const RehearsalSetlistEditorModal: React.FC<Props> = ({
 
   const initialNameRef = useRef('');
   const initialSongIdsRef = useRef<string[]>([]);
+
+  const removed = useRemovedToast();
+  const { close: closeRemoved } = removed;
+  useEffect(() => {
+    if (!isOpen) closeRemoved();
+  }, [isOpen, closeRemoved]);
 
   // Initialize
   useEffect(() => {
@@ -87,7 +97,10 @@ export const RehearsalSetlistEditorModal: React.FC<Props> = ({
   };
 
   const handleRemoveSong = (id: string) => {
+    const was = currentSongIds.map((uid) => ({ uid }));
     setCurrentSongIds((prev) => prev.filter((sid) => sid !== id));
+    removed.song(currentSongs.find((s) => s.id === id)?.title ?? '', () =>
+      setCurrentSongIds((prev) => putBack(prev.map((uid) => ({ uid })), { uid: id }, was).map((x) => x.uid)));
   };
 
   const handleSaveAction = (asNew: boolean) => {
@@ -117,6 +130,7 @@ export const RehearsalSetlistEditorModal: React.FC<Props> = ({
               id: `tpl-${Date.now()}`,
               name: asNew && initialTemplate ? `${name} (Copy)` : name,
               songIds: currentSongIds,
+              keys: initialTemplate?.keys,
               version: 1,
               updatedAt: now,
               updatedBy: currentUserInitials,
@@ -130,10 +144,10 @@ export const RehearsalSetlistEditorModal: React.FC<Props> = ({
   const sheetTitle = initialTemplate ? t('Edit setlist') : t('New setlist');
 
   const footer = (
-    <div className="dark">
+    <div>
       {hasChanges ? (
-        <PillButton onClick={() => handleSaveAction(false)} disabled={!name} icon={<Save className="w-[18px] h-[18px]" />}>
-          {initialTemplate ? t('Update setlist') : t('Create setlist')}
+        <PillButton spoken={initialTemplate ? t('Update setlist') : undefined} onClick={() => handleSaveAction(false)} disabled={!name} icon={<Save className="w-[18px] h-[18px]" />}>
+          {initialTemplate ? t('Save') : t('Create setlist')}
         </PillButton>
       ) : (
         <PillButton onClick={onClose} icon={<Check className="w-[18px] h-[18px]" />}>
@@ -154,10 +168,9 @@ export const RehearsalSetlistEditorModal: React.FC<Props> = ({
       footer={footer}
       zIndex={110}
     >
-      <div className="dark flex flex-col gap-4">
+      <div className="flex flex-col gap-4">
         {/* Name + meta */}
         <PillField
-          tone="sheet"
           label={t('Setlist name')}
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -168,7 +181,7 @@ export const RehearsalSetlistEditorModal: React.FC<Props> = ({
           <p className="flex items-center gap-1.5 bw-label-sm text-sheet-foreground/70">
             <Clock className="w-3.5 h-3.5" />
             {t('Edited {date} · v{version} · by {name}', {
-              date: new Date(initialTemplate.updatedAt).toLocaleDateString(intlLocale()),
+              date: dateName(new Date(initialTemplate.updatedAt), { month: 'short', day: 'numeric', year: 'numeric' }),
               version: initialTemplate.version,
               name: initialTemplate.updatedBy,
             })}
@@ -187,16 +200,12 @@ export const RehearsalSetlistEditorModal: React.FC<Props> = ({
         )}
 
         {currentSongs.length === 0 && (
-          <div className="flex flex-col items-center text-center gap-2 py-6">
-            <ListMusic className="w-8 h-8 text-sheet-foreground/40" />
-            <h4 className="bw-h3">{t('List is empty')}</h4>
-            <p className="bw-body-sm text-sheet-foreground/60 max-w-[240px]">{t('Tap Add songs to build your set.')}</p>
-          </div>
+          <EmptyState sheet title={t('List is empty')}>{t('Tap Add songs to build your set.')}</EmptyState>
         )}
 
         {/* The list as a gig's set: long-press to reorder, ✕ to remove, Add songs under it. */}
         <SetBlocks
-          sets={[{ uid: 'list', songs: currentSongs.map((song) => ({ uid: song.id, title: song.title, artist: song.artist })) }]}
+          sets={[{ uid: 'list', songs: currentSongs.map((song) => ({ uid: song.id, title: song.title, artist: song.artist, songKey: initialTemplate?.keys?.[song.id] ?? song.key, ownKey: song.key })) }]}
           canEdit
           layerZ={130}
           onReorder={(_uid, list) => setCurrentSongIds(list.map((it) => it.uid))}

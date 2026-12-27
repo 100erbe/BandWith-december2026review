@@ -21,7 +21,7 @@ import { answerHtml, byIos, operatingSystems, IOS_LIVE } from '../src/content/st
 import { englishPage } from '../tools/pages';
 import { finalizePage } from '../tools/i18n';
 import { llmsFullTxt } from '../tools/seo';
-import { VIEWS } from '../src/ui/demos/songs';
+import { TABS } from '../src/ui/demos/songs';
 import { MUSICIANS } from '../src/ui/demos/money';
 import { memberButton, memberStatus, leaderStatus, initialState, memberStep, memberOwn, setOnline } from '../src/ui/stageModel';
 import REGIONS from '../src/content/regions.json';
@@ -45,7 +45,7 @@ const home = read('index.html') + read('src/content/homeData.ts') + read('partia
 
 describe('finding 1: the Live page and its demo are the new Live (live_v2, on in production)', () => {
   // What the demo's phones write, as StageV2.tsx writes it.
-  const LABELS = ['Following', 'Back now', 'Stay here', 'Looking', 'On your own', 'Follow', 'Options', 'For rehearsals', 'Connection', 'Click', 'Count-in', 'Prev', 'Next', 'Stop', 'Play', 'Last song', 'Offline · band via Bluetooth'];
+  const LABELS = ['Following', 'Back now', 'Stay here', 'Looking', 'On your own', 'Follow', 'Options', 'For rehearsals', 'Connection', 'Beat light', 'Skip', 'Bring back', 'Count-in', 'Prev', 'Next', 'Stop', 'Play', 'Last song', 'Offline · band via Bluetooth'];
 
   it('every label of the demo is a label of the app', () => {
     expect(LABELS.filter((l) => !inApp(l))).toEqual([]);
@@ -58,7 +58,7 @@ describe('finding 1: the Live page and its demo are the new Live (live_v2, on in
 
   it('the phones say what the app says: Following, Looking with Back now, On your own with Follow', () => {
     const s0 = initialState();
-    expect(leaderStatus(s0).label).toBe('Live');
+    expect(leaderStatus(s0).label).toBe('Leading');
     expect([memberStatus(s0, s0.members[0]).label, memberButton(s0.members[0])]).toEqual(['Following', 'Following']);
     const look = memberStep(s0, 'sara', 1);
     expect([memberStatus(look, look.members[0]).label, memberButton(look.members[0])]).toEqual(['Looking', 'Back now']);
@@ -93,7 +93,12 @@ describe('finding 1: the Live page and its demo are the new Live (live_v2, on in
     expect(stage).toMatch(/after 8 seconds the screen goes back to the band by itself/);
     expect(stage).toMatch(/In Options, for rehearsals/);
     expect(stage).toMatch(/Prev, Play or Following, Next/);
-    for (const l of ['Open Live', 'Moving highlight', 'Up next', 'Back now']) expect(inApp(l), l).toBe(true);
+    // Stop has its own place, for who leads, and is held (Dec 27): no "three buttons" any more, and Play is never Stop.
+    for (const s of [stage, stageDemo, answers, read('src/content/heroUi.ts')]) expect(s).not.toMatch(/three (big )?buttons|Play or Stop/);
+    expect(stage).toMatch(/Hold Stop to end it for the whole band/);
+    expect(stageDemo).toMatch(/data-act="stop"/);
+    for (const lang of ['it', 'es'] as const) expect(DICT[lang]['Hold to stop']).toBe(APP[lang]['Hold to stop']);
+    for (const l of ['Live', 'The band follows your screen', 'Moving highlight', 'Up next', 'Back now']) expect(inApp(l), l).toBe(true);
     // The Academy articles of the new Live are the ones linked.
     expect(PAGES.stage.learn.map((l) => l.id)).toEqual(expect.arrayContaining(['live-v2-screen', 'live-v2-lead-a-song', 'live-v2-follow-the-leader', 'live-v2-options']));
     expect(PAGES.stage.learn.map((l) => l.id)).not.toContain('follow-the-tempo');
@@ -106,26 +111,32 @@ describe('finding 1: the Live page and its demo are the new Live (live_v2, on in
       ...[...(read('src/content/featurePage.ts') + read('tools/seo.ts') + read('src/content/demos/stage.ts')).matchAll(/['"/]([a-z0-9-]+)(?:@|['"], ['"]duoLaptop)/g)].map((m) => m[1]),
     ];
     expect(shots.filter((s) => OLD.includes(s))).toEqual([]);
-    expect(read('tools/seo.ts')).toContain("'live-v2-screen'");
+    expect(read('tools/seo.ts')).toContain("['home', 'gig', 'live']"); // the 2.0 pictures of the home (12-26)
+  });
+
+  it('on Songs each step stands over its own capture: the pictures are found by position', () => {
+    const cut = REGIONS as Record<string, { shot: string }>;
+    PAGES.songs.flow.steps.forEach((s, i) => expect(cut[`songs/${i}`].shot, s.title).toBe(s.shot));
   });
 });
 
-describe('findings 2, 3, 4: Home says Your turn, payouts go Pay, Sent, Received, and deputies are not paid in BandWith', () => {
+describe('findings 2, 3, 4: Home says Your turn, payouts go Mark as sent, Sent, Received, and deputies are not paid in BandWith', () => {
   it('the money demo writes the app’s labels', () => {
-    const LABELS = ['Payouts due', 'Payouts locked', 'Until the client has paid in full', 'SHARES LOCKED', 'They unlock when the client has paid in full.',
-      'Pay', 'Received', 'Not confirmed yet', 'Tap when the money has arrived.', 'Nothing needs you right now', 'Confirm', 'Fee & payouts', 'Your assigned fee', 'Band fee'];
+    const LABELS = ['Payouts due', 'Still to collect', 'Request balance', 'The client', 'Not paid yet', 'The client hasn’t paid yet. Mark the payment, then pay the band.',
+      'Mark as sent', 'Received', 'Not received yet', 'Tap when the money has arrived.', 'Nothing needs you right now', 'Confirm', 'Money', 'Your fee', 'Band fee'];
     expect(LABELS.filter((l) => !inApp(l))).toEqual([]);
     for (const l of LABELS) expect(moneyDemo.replace(/&amp;/g, '&'), l).toContain(l);
-    for (const k of ['Your turn · {count}', "You're owed {amount}", '{amount} sent to you', '{amount} to {count}', 'MUSICIANS · {paid} OF {total} PAID', 'PAYOUTS DUE · {count}']) expect(inApp(k), k).toBe(true);
+    for (const k of ['Your turn · {count}', "You're owed {amount}", '{amount} sent to you', '{amount} to {count}', 'MUSICIANS · {paid} RECEIVED OF {total}', 'MUSICIANS · {sent} SENT · {paid} RECEIVED OF {total}', 'PAYOUTS DUE · {count}']) expect(inApp(k), k).toBe(true);
     expect(moneyDemo).toMatch(/Your turn · 1/);
     expect(moneyDemo).toMatch(/You’re owed \$\{usd\(sara\.fee\)\}/);
   });
 
   for (const lang of ['it', 'es'] as const) {
     it(`${lang}: the payout labels read as in the app`, () => {
-      for (const l of ['Payouts due', 'Payouts locked', 'SHARES LOCKED', 'They unlock when the client has paid in full.', 'Pay', 'Received', 'Not confirmed yet', 'Tap when the money has arrived.', 'Nothing needs you right now', 'Confirm']) {
+      for (const l of ['Payouts due', 'Still to collect', 'Request balance', 'The client hasn’t paid yet. Mark the payment, then pay the band.', 'Mark as sent', 'Received', 'Not received yet', 'Tap when the money has arrived.', 'Nothing needs you right now', 'Confirm']) {
         expect(DICT[lang][l], l).toBe(APP[lang][l]);
       }
+      expect(DICT[lang]['The client · Not paid yet']).toBe(`${APP[lang]['The client']} · ${APP[lang]['Not paid yet']}`);
       expect(DICT[lang]['Your turn · {n}']).toBe(APP[lang]['Your turn · {count}'].replace('{count}', '{n}'));
       expect(DICT[lang]['You’re owed {usd}']).toBe(APP[lang]["You're owed {amount}"].replace('{amount}', '{usd}'));
     });
@@ -135,8 +146,10 @@ describe('findings 2, 3, 4: Home says Your turn, payouts go Pay, Sent, Received,
     const old = /Action center|MARK ALL AS PAID|Mark all as paid|Review payouts|View payout|View Analytics|tick(s|ed)? (each|them|off)|togglePaid|markAllPaid/;
     for (const [what, s] of Object.entries({ money, moneyDemo, answers, home, channels: JSON.stringify(CHANNELS), hero: read('src/content/heroUi.ts') })) expect(s, what).not.toMatch(old);
     expect(money).toMatch(/Your turn on Home shows Payouts due/);
-    expect(money).toMatch(/Sent until the musician taps Received, then Paid/);
-    expect(money).toMatch(/shares stay locked until the client has paid in full/);
+    expect(money).toMatch(/Sent until the musician taps Received\./);
+    // The client pays first: nobody can be marked as paid before (12-26, 2.0).
+    expect(money).toMatch(/Until the client has paid, Home says Still to collect/);
+    expect(money + moneyDemo).not.toMatch(/Payouts locked|SHARES LOCKED|shares stay locked/);
     expect(money).toMatch(/Analytics, at the bottom of Home/);
   });
 
@@ -154,7 +167,7 @@ describe('findings 2, 3, 4: Home says Your turn, payouts go Pay, Sent, Received,
 describe('finding 5: the band page is coming, not here', () => {
   it('no button or line says the page can be made today', () => {
     expect(home).not.toMatch(/Make your page|Your page, May 15|Songs on your page|and your page find out/);
-    expect(home).toMatch(/Soon: your band’s own page/);
+    expect(home).not.toMatch(/your band’s own page|Your page/); // 12-26: off the home until it exists (previews.test.ts)
   });
 });
 
@@ -194,13 +207,13 @@ describe('finding 10: what the site says about the Apple app follows the ios sto
     for (const rel of ['index.html', 'get/index.html', 'features/devices/index.html']) {
       const html = built(rel);
       const graph = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)![1])['@graph'] as { '@type': string | string[]; operatingSystem?: string }[];
-      const app = graph.find((n) => n['@type'] === 'SoftwareApplication')!;
+      const app = graph.find((n) => [n['@type']].flat().includes('SoftwareApplication'))!;
       expect(app.operatingSystem, rel).toBe(operatingSystems(STORE_SWITCHES_GUESS.ios));
       expect(/iOS|iPadOS/.test(app.operatingSystem!), rel).toBe(STORE_SWITCHES_GUESS.ios);
     }
   });
 
-  it('a sentence about Apple is written twice, and the build shows the one the switch says', () => {
+  it('a sentence about Apple is written twice, and only the one the switch says goes out once the app is in the App Store', () => {
     expect(byIos('soon', 'live', 'p', false)).toBe('<p data-ios="soon">soon</p><p data-ios="live" hidden>live</p>');
     expect(byIos('soon', 'live', 'p', true)).toBe('<p data-ios="soon" hidden>soon</p><p data-ios="live">live</p>');
     expect(answerHtml({ a: 'one' })).toBe('<p>one</p>');
@@ -209,11 +222,12 @@ describe('finding 10: what the site says about the Apple app follows the ios sto
       const els = [...d.querySelectorAll('[data-ios]')];
       expect(els.length, rel).toBeGreaterThan(0);
       for (const el of els) expect(el.hasAttribute('hidden'), `${rel} ${el.getAttribute('data-ios')}`).toBe((el.getAttribute('data-ios') === 'live') !== STORE_SWITCHES_GUESS.ios);
+      expect(d.querySelectorAll('[data-ios="soon"]').length > 0, rel).toBe(!STORE_SWITCHES_GUESS.ios);
     }
   });
 
   it('the devices answer, the footer and the first step each have both states, so the flip needs no copy edit', () => {
-    const q = ANSWERS.devices.find((x) => x.aLive)!;
+    const q = ANSWERS.devices.find((x) => x.aLive && /apps? for phones/.test(x.q))!;
     expect(q.a).toMatch(/Apple app is on its way to the App Store/);
     expect(q.aLive).toMatch(/and for Apple ones/);
     expect(read('index.html')).toMatch(/<span data-ios="soon">Web · Android · Apple soon<\/span><span data-ios="live" hidden>Web · Android · Apple<\/span>/);
@@ -225,29 +239,55 @@ describe('finding 10: what the site says about the Apple app follows the ios sto
     const html = built('faq/index.html');
     const graph = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)![1])['@graph'] as { mainEntity?: { name: string; acceptedAnswer: { text: string } }[] }[];
     const qa = graph.flatMap((n) => n.mainEntity ?? []).find((x) => x.name === 'Is there a BandWith app for phones and tablets?')!;
-    const q = ANSWERS.devices.find((x) => x.aLive)!;
+    const q = ANSWERS.devices.find((x) => x.aLive && /apps? for phones/.test(x.q))!;
     expect(qa.acceptedAnswer.text).toBe(STORE_SWITCHES_GUESS.ios ? q.aLive : q.a);
     const full = llmsFullTxt([{ rel: 'features/devices/index.html', html: built('features/devices/index.html') }]);
     expect(full.includes('and for Apple ones')).toBe(STORE_SWITCHES_GUESS.ios);
     expect(full.includes('on its way to the App Store')).toBe(!STORE_SWITCHES_GUESS.ios);
   });
 
-  it('the browser applies the switch on every page, and the release checklist says what to flip at approval', () => {
+  // Do Not Disturb on Apple devices: the steps are in the Apple app, so nobody is promised them before it is out.
+  it('quiet during Live: the steps for Apple devices are promised only once the Apple app is out', () => {
+    const q = ANSWERS.stage.find((x) => /calls and notifications/.test(x.q))!;
+    expect(q.a).toMatch(/In the Android app, allow it once.*On Apple phones and tablets and on a computer, turn on Do Not Disturb yourself\. Alarms still ring\.$/);
+    expect(q.aLive).toMatch(/BandWith shows how to make a Focus just for it, once: your Do Not Disturb stays as it is/);
+    // What the app can't silence: Android lets through what the person let through, up to Android 14.
+    for (const a of [q.a, q.aLive!]) expect(a).toMatch(/^From version 2\.0, BandWith’s own notifications wait in the inbox while Live is on the screen\. .*On Android 10 to 14, an app you let through still rings\./);
+    const steps = /how to make a Focus|shows you how/;
+    for (const rel of ['features/stage/index.html', 'faq/index.html']) {
+      const html = built(rel), d = new JSDOM(html).window.document;
+      const shown = [...d.querySelectorAll('[data-ios]:not([hidden])')].map((e) => e.textContent).join(' ');
+      expect(shown, rel).toMatch(STORE_SWITCHES_GUESS.ios ? steps : /In the Android app, allow it once/);
+      d.querySelectorAll('[data-ios="live"]').forEach((e) => e.remove());
+      expect(d.documentElement.textContent, rel).not.toMatch(STORE_SWITCHES_GUESS.ios ? /^$/ : steps);
+    }
+    // The home says one plain sentence, true on every device; what each one does is on the Live page.
+    const live = new JSDOM(built('index.html')).window.document.documentElement.textContent!;
+    expect(live).toContain('While Live is on the screen, BandWith’s own notifications wait.');
+    expect(live).not.toMatch(/Do Not Disturb|nothing interrupts/i);
+    const full = llmsFullTxt(['index.html', 'features/stage/index.html', 'faq/index.html'].map((rel) => ({ rel, html: built(rel) })));
+    expect(steps.test(full)).toBe(STORE_SWITCHES_GUESS.ios);
+  });
+
+  it('the browser applies the switch on every page, and the release checklist says it is done', () => {
     expect(read('src/ui/storeBanner.ts')).toMatch(/export async function applyIosState/);
     for (const f of ['src/core/frame.ts', 'src/core/boot.ts']) expect(read(f), f).toMatch(/void applyIosState\(\)/);
     const checklist = readFileSync(path.resolve(SITE, '../docs/release-checklist.md'), 'utf8');
-    expect(checklist).toMatch(/TODO at the App Store approval[\s\S]*STORE_SWITCHES_GUESS\.ios[\s\S]*redeploy the site/);
+    expect(checklist).toMatch(/\[x\] \*\*The App Store has the app[\s\S]*STORE_SWITCHES_GUESS\.ios/);
   });
 });
 
 describe('findings 7, 8: the song views and the setlist button are the app’s', () => {
-  it('Lyrics, Lyrics & chords, Chord chart; Add songs', () => {
-    expect(VIEWS.map((v) => v.label)).toEqual(['Lyrics', 'Lyrics & chords', 'Chord chart']);
-    for (const l of [...VIEWS.map((v) => v.label), 'Add songs']) expect(inApp(l), l).toBe(true);
+  it('the song page: Lyrics, Chart, Chords, My key; Live: Lyrics & chords, Chord chart; Add songs', () => {
+    expect(TABS.map((v) => v.label)).toEqual(['Lyrics', 'Chart']);
+    for (const l of [...TABS.map((v) => v.label), 'Chords', 'My key', 'Transpose for the band', 'Edit song', 'Lyrics & chords', 'Chord chart', 'Add songs']) expect(inApp(l), l).toBe(true);
     const songs = JSON.stringify(PAGES.songs) + read('src/ui/demos/songs.ts') + read('src/content/demos/songs.ts') + answers;
     expect(songs).not.toMatch(/Add songs from library|Chords and Structure|Structure for drums|· Chords<|'Structure'/);
     expect(songs).toMatch(/Tap Add songs, filter by genre/);
-    for (const lang of ['it', 'es'] as const) for (const l of ['Lyrics & chords', 'Chord chart']) expect(DICT[lang][l], `${lang} ${l}`).toBe(APP[lang][l]);
+    for (const lang of ['it', 'es'] as const) {
+      for (const l of ['Lyrics & chords', 'Chord chart', 'Chords', 'My key', 'Edit song']) expect(DICT[lang][l] ?? APP[lang][l], `${lang} ${l}`).toBe(APP[lang][l]);
+      expect(DICT[lang].Chart, `${lang} Chart`).toBe(APP[lang]['Chart|song']);
+    }
   });
 });
 
@@ -272,10 +312,10 @@ describe('findings 11 to 19 and 21 to 30: the small claims', () => {
     expect(answers).not.toMatch(/Melodies and lyrics are not imported/);
   });
 
-  it('the hold is a Your turn row with Answer; the gig chat is for the lineup that has not declined', () => {
-    for (const l of ['Possible gig', 'Answer', 'Possible gig – keep the date free']) expect(inApp(l), l).toBe(true);
-    expect(JSON.stringify(PAGES['quotes-contracts'])).toMatch(/Your turn shows Possible gig with Answer/);
-    expect(answers).toMatch(/a Possible gig row under Your turn on Home\. Answer opens the card/);
+  it('the hold is a Your turn row with both answers on it; the gig chat is for the lineup that has not declined', () => {
+    for (const l of ['Possible gig', "I'm free", "I can't"]) expect(inApp(l), l).toBe(true);
+    expect(JSON.stringify(PAGES['quotes-contracts'])).toMatch(/Your turn shows Possible gig, with I’m free and I can’t right on the row/);
+    expect(answers).toMatch(/a Possible gig row under Your turn on Home, with I’m free and I can’t right on it/);
     expect(JSON.stringify(PAGES.chat)).toMatch(/On the lineup, not declined/);
     expect(JSON.stringify(PAGES.chat)).not.toMatch(/After answering going/);
   });
@@ -286,21 +326,7 @@ describe('findings 11 to 19 and 21 to 30: the small claims', () => {
     expect(JSON.stringify(PAGES['rehearsals-polls'])).toMatch(/Pick a day, up to the first date, and a time/);
   });
 
-  it('the film says what a sub gets: the address and the times, not the whole gig sheet', () => {
-    const cue = (lang: string) => /\n16\n[^\n]+\n([\s\S]*?)\n\n/.exec(read(`public/videos/film/one-gig.${lang}.vtt`))![1];
-    expect(cue('en')).toBe('The sub says yes, and gets the\naddress and the times, instantly.');
-    expect(cue('en') + cue('it') + cue('es')).not.toMatch(/whole gig sheet|tutta\s+la scheda|toda\s+la hoja/);
-    // Two lines, none longer than the longest of the film (42 characters).
-    for (const lang of ['en', 'it', 'es']) {
-      const lines = cue(lang).split('\n');
-      expect(lines.length, lang).toBe(2);
-      expect(Math.max(...lines.map((l) => l.length)), lang).toBeLessThanOrEqual(42);
-    }
-    // The timing is the film's.
-    for (const lang of ['en', 'it', 'es']) expect(read(`public/videos/film/one-gig.${lang}.vtt`)).toContain('16\n00:01:09.240 --> 00:01:13.180\n');
-  });
-
-  it('the small labels: Live in the /app/ description, Open Live, Line-up, Thank you!, AUDIENCE, CREATE RIDER, party bands', () => {
+  it('the small labels: Live in the /app/ description, Live on the gig, Line-up, Thank you!, AUDIENCE, CREATE RIDER, party bands', () => {
     expect(read('app/index.html')).not.toMatch(/Stage and rider/);
     expect(read('app/index.html')).toMatch(/songs, Live and rider\./);
     expect(stage).not.toMatch(/tap Play, or Go live/);
@@ -308,9 +334,13 @@ describe('findings 11 to 19 and 21 to 30: the small claims', () => {
     expect(read('src/content/demos/quotes-contracts.ts')).not.toMatch(/Anna Rossi/);
     expect(read('src/ui/demos/quotes-contracts.ts')).toMatch(/Accepted\. Thank you!/);
     expect(read('src/ui/demos/rehearsals-polls.ts')).toMatch(/Rehearsal Confirmed!/);
+    expect(inApp('Accepted') && inApp("You're booked")).toBe(true);
     for (const l of ['AUDIENCE', 'CREATE RIDER']) expect(inApp(l), l).toBe(true);
     expect(read('src/content/heroUi.ts')).not.toMatch(/Front of stage/);
-    expect(JSON.stringify(PAGES['stage-plot-rider'])).toMatch(/Tap CREATE RIDER, then SHARE LINK WITH THE VENUE/);
+    expect(JSON.stringify(PAGES['stage-plot-rider'])).toMatch(/the button at the bottom is CREATE RIDER first, then Share link\. Share rider PDF sends a file instead/);
+    // On the button since Dec 26; the long name is only what a screen reader says.
+    for (const l of ['Share link', 'SHARE RIDER PDF', 'Directions']) expect(inApp(l), l).toBe(true);
+    for (const f of ['src/ui/demos/people.ts', 'src/ui/demos/stage-plot-rider.ts', 'src/content/heroUi.ts']) expect(read(f), f).not.toMatch(/Open in Maps|Share link with the venue/);
     expect(answers).not.toMatch(/function,|function bands/);
   });
 
@@ -325,10 +355,53 @@ describe('findings 11 to 19 and 21 to 30: the small claims', () => {
 
 test('every page, in English: none of the old claims is in the text people read', () => {
   const rels = ['index.html', 'get/index.html', 'app/index.html', 'faq/index.html', ...readdirSync(path.join(SITE, 'features')).filter((d) => !d.includes('.')).map((d) => `features/${d}/index.html`)];
-  const old = /Action center|MARK ALL AS PAID|Mark all as paid|Review payouts|View payout|View Analytics|Count in\b|Follow leader|Follow the tempo|Song only|Floor wedge|Make your page|Add songs from library|No Bluetooth or Live offline|You land straight in your band|whole gig sheet|Stage and rider/;
+  const old = /Action center|MARK ALL AS PAID|Mark all as paid|Review payouts|View payout|View Analytics|Count in\b|Follow leader|Follow the tempo|Song only|Floor wedge|Make your page|Add songs from library|No Bluetooth or Live offline|You land straight in your band|whole gig sheet|Stage and rider|Share link with the venue|SHARE LINK WITH THE VENUE|FROM LAST TIME|Open in Maps/;
   for (const rel of rels) {
     const html = built(rel);
     expect(textOf(html), rel).not.toMatch(old);
     expect([...html.matchAll(/(?:alt|content|aria-label)="([^"]*)"/g)].map((m) => m[1]).join(' | '), rel).not.toMatch(old);
   }
 }, 60_000);
+
+describe('what a screen does with no internet, and what it never does (12-26)', () => {
+  const all = [stage, answers, read('src/content/guides/bandManagementApp.ts'), read('src/content/guides/compareBandhelper.ts'), read('src/content/guides/compareOnsong.ts')].join('\n');
+  it('without internet only the phone and tablet apps follow, and phones never play the recording', () => {
+    expect(stage).toMatch(/With no internet only the phone and tablet apps follow\. Phones never play the recording\./);
+    // The count-in can click, in headphones or through the phone's speaker (countInPrefs.ts).
+    expect(all).not.toMatch(/never make a sound|count-in, in headphones/);
+  });
+  it('the milliseconds are each phone against the leader’s, on a good connection (stageClick.ts)', () => {
+    expect(stage).toMatch(/On a good connection each phone stays within about 20–40 ms of the leader’s\./);
+  });
+  it('a rehearsal poll: the app’s title, and a push when the date is locked in', () => {
+    const demo = read('src/ui/demos/rehearsals-polls.ts') + read('src/content/demos/rehearsals-polls.ts') + read('src/ui/heroScreen.ts');
+    const app = readFileSync(path.resolve(SITE, '../src/lib/services/rehearsalPolls.ts'), 'utf8');
+    expect(app).toContain('title: `Vote on "${title}"`');
+    expect(app).toContain("body: 'New availability poll. Tap to select your available dates!'");
+    expect(demo).toContain('Vote on “Extra rehearsal next week”');
+    expect(demo).toContain('New availability poll. Tap to select your available dates!');
+    expect(demo).not.toMatch(/no push|Vote on [Rr]ehearsal [Tt]imes/);
+  });
+});
+
+describe('the short main buttons (12-27): the site names each button as the app writes it', () => {
+  it('the new words are on the pages, in the three languages, and the old ones are gone', () => {
+    const said: [page: string, key: string, words: string[]][] = [
+      ['stage', 'tap Live, under The band follows your screen', ['Live', 'The band follows your screen']],
+      ['quotes-contracts', 'On the accepted quote, tap Create gig', ['Create gig']],
+      ['quotes-contracts', 'Tap Send, under The update, to tell them', ['Send']],
+      ['quotes-contracts', 'Mark received, under Deposit, then Mark as paid', ['Mark received', 'Mark as paid']],
+      ['songs', 'drag them into order and tap Save.', ['Save']],
+    ];
+    for (const [page, sentence, words] of said) {
+      const key = Object.keys(DICT.it).find((k) => k.includes(sentence))!;
+      expect(JSON.stringify(PAGES[page]), sentence).toContain(sentence);
+      for (const w of words) {
+        expect(inApp(w), w).toBe(true);
+        for (const lang of ['it', 'es'] as const) expect(DICT[lang][key], `${lang}: ${w}`).toContain(APP[lang][w] ?? w);
+      }
+    }
+    const OLD = /Open Live|Create gig from quote|Confirm & open gig|Mark deposit received|Ask for the balance|Send the update|Send to client|Save setlist|Save changes|Remind client|Download statement|Share statement/;
+    for (const p of ['index.html', 'faq/index.html', ...Object.keys(PAGES).map((s) => `features/${s}/index.html`)]) expect(built(p), p).not.toMatch(OLD);
+  });
+});

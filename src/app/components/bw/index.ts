@@ -1,15 +1,17 @@
 export { DotText } from './DotText';
 export { EventMark, eventKindOf, type EventKind } from './EventMark';
 export { DotMeter, Metric } from './Metric';
-export { SectionHeader, StepPad, DateTile, UpcomingRow } from './Blocks';
+export { SectionHeader, StepPad } from './Blocks';
 export { Toggle } from './Toggle';
 export { BandAvatar, type BandAvatarProps } from './BandAvatar';
 export { BandDot, type BandDotProps } from './BandDot';
 export { BrandMark, BrandLockup, BrandWordmark } from './BrandMark';
 export { PillButton, BackButton, Kicker, PillField, OrDivider, FormError, AuthScreen, Selector } from './Form';
 export { HeaderAction, IconButton, NavBackButton, Tag, ScreenHeader, SearchField, Card, ListRow, BwSheet, type TagStyle, type IconButtonStyle } from './Screen';
+export { PaneHead } from './PaneHead';
 export { ContextLine, SectionBack, type ContextTone } from './Screen';
 export { ActionSheet, OptionsSheet, OptionsButton, FormSheet, ConfirmSheet, FullScreenSheet, useConfirm, type SheetAction } from './Sheets';
+export { BottomAction, type BottomActionProps } from './BottomAction';
 export { WizardHeader, WizardFooter } from './Wizard';
 export { QuickAddField, DetailsRow } from './QuickAdd';
 export { SegmentedTabs, type SegmentedTab } from './SegmentedTabs';

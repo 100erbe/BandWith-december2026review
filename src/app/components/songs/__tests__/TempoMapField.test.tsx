@@ -40,7 +40,7 @@ const field = (over: Partial<React.ComponentProps<typeof TempoMapField>> = {}) =
 describe('Song form › Tempo map (plan part T)', () => {
   it('an admin, live v2, a stored track: the row says what the song has', async () => {
     field();
-    await waitFor(() => expect(screen.getByRole('button', { name: /Tempo changes/ })).toHaveTextContent('1 tempo change'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Tempo changes/ })).toHaveTextContent('BPM · 1 tempo change'));
   });
 
   it('live v2 off, a member, a new song, or no stored track (a link): no row', () => {
@@ -76,8 +76,8 @@ describe('Song form › Tempo map (plan part T)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Tempo changes/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add the first tempo' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(svc.save).toHaveBeenCalledWith({ songId: 'song-1', tempoMap: { v: 1, audio: audioKey(AUDIO), source: 'tap', segments: [{ at: 0, bpm: 120 }] }, firstDownbeatMs: 0 }));
-    await waitFor(() => expect(screen.getByRole('button', { name: /Tempo changes/ })).toHaveTextContent('One tempo all through'));
+    await waitFor(() => expect(svc.save).toHaveBeenCalledWith({ songId: 'song-1', audio: AUDIO, tempoMap: { v: 1, audio: audioKey(AUDIO), source: 'tap', segments: [{ at: 0, bpm: 120 }] }, firstDownbeatMs: 0 }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Tempo changes/ })).toHaveTextContent('Steady, 120 BPM'));
   });
 });
 

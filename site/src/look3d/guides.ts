@@ -8,6 +8,8 @@ const PADS = {
   'compare-bandhelper': [['', '@cal'], ['Quote', 'Sent'], ['', '@people'], ['Live', 'Valerie', '~My Girl', '~Sir Duke'], ['', '@mic'], ['Tempo', '104'], ['', '@cash'], ['', '@ck']],
   'split-band-pay': [['Leo', '$396'], ['Sara', '$396'], ['Nico', '$396'], ['After the show', 'Leo paid', 'Sara paid', 'Nico paid', '~Tom', '~Lena'], ['Tom', '$396'], ['Lena', '$396'], ['', '@cash'], ['PAID', '3']],
   'stage-plot-maker': [['Drums', '4 ch'], ['Bass', 'DI'], ['Keys', 'L/R'], ['Input list', 'Kick', 'Snare', 'OH L', '~OH R', '~Bass'], ['Lead vox', 'Beta 58'], ['Wedge', '1'], ['Stage', '24 ft'], ['', '@mic']],
+  'free-tools': [['Set 1', '11 songs'], ['', '@doc'], ['Key', 'Em'], ['Templates', 'Contract', 'Rider', '~Invoice'], ['Channels', '10'], ['Deposit', '$600'], ['', '@mic'], ['', '@ck']],
+  guides: [['1 hour', '12'], ['', '@note'], ['Leo', '$396'], ['First gig', 'People', 'Songs', 'Name', '~Stage'], ['Key', 'A'], ['', '@cash'], ['', '@people'], ['', '@ck']],
   templates: [['Contract', 'Signed'], ['', '@doc'], ['Deposit', '$600'], ['Templates', 'Contract', 'Rider', '~Invoice'], ['', '@mic'], ['Invoice', '001'], ['', '@cash'], ['', '@ck']],
   'tech-rider': [['Load-in', '3:00'], ['Kick', 'Beta 52'], ['', '@mic'], ['We bring', 'Drums', 'Bass amp', 'Keys', '~Cables'], ['Monitors', '5'], ['Channels', '10'], ['', '@people'], ['', '@doc']],
   'band-contract': [['Fee', '$2,400'], ['Deposit', '$600'], ['', '@cal'], ['Agreement', 'Date', 'Times', 'Fee', '~Deposit'], ['', '@people'], ['Balance', '$1,800'], ['', '@doc'], ['', '@ck']],
@@ -16,6 +18,9 @@ const PADS = {
   'compare-onsong': [['', '@note'], ['Quote', 'Sent'], ['', '@people'], ['Live', 'Valerie', '~My Girl', '~Sir Duke'], ['', '@cal'], ['Key', 'Eb'], ['', '@cash'], ['', '@ck']],
   'bring-your-band': [['Songs', '18'], ['Length', '3:35'], ['', '@note'], ['Second set', 'September', 'Superstition', 'Valerie', '~My Girl', '~Sir Duke'], ['Key', 'Eb'], ['', '@doc'], ['Tempo', '104'], ['', '@ck']],
   'setlist-maker': [['Set 1', '11 songs'], ['To spare', '0:48'], ['Encore', '1'], ['Set 1', 'Borrowed Amp', 'Exit 14', '~Slow Ferry Home'], ['Key', 'Em'], ['Tempo', '118'], ['', '@mic'], ['', '@note']],
+  'whats-new': [['Load-in', '4:30'], ['', '@note'], ['Key', 'Eb'], ['Live', 'Exit 14', '~Borrowed Amp', '~Slow Ferry Home'], ['', '@cal'], ['Version', '2.0'], ['', '@cash'], ['', '@ck']],
+  'sheet-music-app': [['', '@note'], ['Pages', '3'], ['Key', 'Eb'], ['Tonight', 'Exit 14', 'Borrowed Amp', '~Slow Ferry Home'], ['', '@doc'], ['Verse', '2'], ['', '@mic'], ['', '@ck']],
+  'transpose-a-song': [['Key', 'G'], ['Up', '2'], ['Key', 'A'], ['Chords', 'A', 'E', 'F#m', '~D'], ['Capo', '2'], ['', '@note'], ['', '@mic'], ['', '@ck']],
   'songs-in-a-setlist': [['1 hour', '12'], ['Length', '3:35'], ['Tempo', '104'], ['Second set', 'September', 'Superstition', 'Valerie', '~My Girl', '~Sir Duke'], ['Key', 'Eb'], ['90 minutes', '18'], ['', '@mic'], ['', '@note']],
 };
 

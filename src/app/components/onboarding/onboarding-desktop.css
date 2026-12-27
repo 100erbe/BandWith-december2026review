@@ -85,13 +85,15 @@
      once the screen is longer than the window, the button stays in reach at
      the bottom edge and what scrolls under it fades out instead of being
      cut. Not on the forms, where it would cover a field's hint. */
-  :root[data-bw-wide][data-bw-two-pane] .bw-auth-trailing .bw-auth-pin-cta > .shrink-0:last-child {
+  :root[data-bw-wide][data-bw-two-pane] .bw-auth-trailing .bw-auth-pin-cta > .shrink-0:last-child,
+  :root[data-bw-wide][data-bw-two-pane] .bw-auth-trailing .bw-auth-screen > .flex-1 > [data-page-action] {
     position: sticky;
     bottom: 0;
     z-index: 2;
     background-color: inherit;
   }
-  :root[data-bw-wide][data-bw-two-pane] .bw-auth-trailing .bw-auth-pin-cta > .shrink-0:last-child::before {
+  :root[data-bw-wide][data-bw-two-pane] .bw-auth-trailing .bw-auth-pin-cta > .shrink-0:last-child::before,
+  :root[data-bw-wide][data-bw-two-pane] .bw-auth-trailing .bw-auth-screen > .flex-1 > [data-page-action]::before {
     content: '';
     position: absolute;
     inset: -24px 0 100%;
@@ -125,11 +127,8 @@
     max-width: 30rem;
   }
 
-  /* A top bar that only holds Back: on the Duo it moves under the clock, in
-     the system column (duo-panes.css). A window has no such column, and the
-     rule left Back alone at the far edge: here it leads the top bar. */
-  :root[data-bw-wide][data-bw-two-pane] .bw-auth-trailing .bw-duo-rail-back {
-    position: static;
+  /* A top bar that only holds Back: it leads the bar, in line with the title. */
+  :root[data-bw-wide][data-bw-two-pane] .bw-auth-trailing .bw-lone-back {
     margin: -0.25rem;
   }
 
@@ -198,7 +197,8 @@
     /* 560 − 2 × 16 − 128 = 400 */
     padding-inline-end: calc(1rem + 128px);
   }
-  :root[data-bw-wide][data-bw-two-pane] .bw-code-field > div {
+  :root[data-bw-wide][data-bw-two-pane] .bw-code-field > div,
+  :root[data-bw-wide][data-bw-two-pane] .bw-code-paste {
     height: 64px;
   }
   :root[data-bw-wide][data-bw-two-pane] .bw-code-field input {

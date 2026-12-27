@@ -24,15 +24,18 @@ import {
   type OfflineMutation,
 } from './syncQueue';
 import { isNoAnswer, isOfflineError } from './networkErrors';
+import { diffSetlist, hasSetlistChange } from '@/lib/setlistChanges';
+import { newsBefore } from '@/lib/tellBand';
 import { beforeCutoff, SEND_CUTOFF_MS } from './cutoff';
 import { requestSync } from './syncNow';
-import { readRepertoire, type KeptSetlist } from './repertoire';
+import { readRepertoire, rowsInOrder, type KeptSetlist } from './repertoire';
 import { createSetlist, createSong, replaceSetlistSongs, type SavedSetlistRow, type Setlist, type SetlistState, type Song } from '@/lib/services/songs';
+import { overMine } from '@/lib/setlistOver';
 import { LIVE_REFUSED_EVENT, readRefusedLiveOps, type RefusedRepertoireChange } from '@/lib/liveOutbox';
 import { songIdentity } from '@/lib/songPayload';
 import { carryLineTiming } from '@/lib/lineTimingCarry';
 import { lrcPlacedAgain, type ClockRow } from '@/lib/lrc';
-import { tellSongAdded, type QueuedSetlist, type QueuedSetlistSong, type QueuedSong } from './repertoireReplay';
+import type { QueuedSetlist, QueuedSetlistSong, QueuedSong } from './repertoireReplay';
 import { keepSentRepertoire } from './repertoireSent';
 
 import { MINE_KEPT, touchedFields, withSongEdit, type QueuedSongEdit } from './songEditReplay';
@@ -62,12 +65,11 @@ const enqueueOpts = (owner: string | null | undefined) => (owner !== undefined ?
 
 /**
  * A new song: sent now, or kept on the phone (no signal, a network error, no
- * answer by `cutoffAt`). The band is told only once it is on the server
- * (the caller tells it for `song`; the queue for `queued`).
+ * answer by `cutoffAt`). The server tells the band as it lands there (337).
  */
 export async function createSongOrQueue(
   row: Partial<Song> & { title: string },
-  opts: { bandId: string; owner?: string | null; suggested?: boolean; byName?: string; cutoffAt?: number },
+  opts: { bandId: string; owner?: string | null; suggested?: boolean; cutoffAt?: number },
 ): Promise<SongSent> {
   const id = typeof row.id === 'string' && row.id ? row.id : generateClientId();
   const full = { ...row, id } as QueuedSong['row'];
@@ -77,7 +79,6 @@ export async function createSongOrQueue(
     ...(opts.owner ? { owner: opts.owner } : {}),
     row: full,
     suggested: opts.suggested ?? row.status === 'suggested',
-    ...(opts.byName ? { byName: opts.byName } : {}),
   };
   const keep = async (timedOut: boolean): Promise<SongSent> => {
     try {
@@ -95,7 +96,6 @@ export async function createSongOrQueue(
     void sending.then(async (late) => {
       if (!late?.data || late.error) return;
       await removeQueuedMutations((m) => m.type === 'create_song' && m.payload?.clientId === id && !m.payload?.edited);
-      tellSongAdded(payload, late.data);
     });
     return keep(true);
   }
@@ -207,6 +207,8 @@ export async function saveSetlistOrQueue(opts: {
   songs: QueuedSetlistSong[];
   /** The setlist as loaded: saved only over it (188). */
   expected?: SetlistState;
+  /** An order made in Live, part of this save: what the server may hold of it, saved over too (versionsUnder). */
+  mine?: { song_id: string; set_number: number }[][];
   previousName?: string;
   owner?: string | null;
   cutoffAt?: number;
@@ -214,13 +216,14 @@ export async function saveSetlistOrQueue(opts: {
   const { setlistId, name, songs } = opts;
   // 4 s from the tap, whatever the queue reads below take.
   const cutoffAt = opts.cutoffAt ?? Date.now() + SEND_CUTOFF_MS;
+  const under = (opts.mine ?? []).map((songs) => ({ name: opts.expected?.name ?? opts.previousName ?? name, songs: songs.map(({ song_id, set_number }) => ({ song_id, set_number })) }));
   // The version it replaces may have been sent already, its reply lost: met on the server, it is mine.
   const withThis = (m: OfflineMutation) => {
     const p = m.payload as QueuedSetlist;
     const before = { name: p.name, songs: p.songs.map(({ song_id, set_number }) => ({ song_id, set_number })) };
     const { keepName: _keep, eventId: _gig, ...rest } = p;
     // Its name as set in Songs & setlists stays, whoever changes the songs after.
-    return { ...(opts.keepName ? p : { ...rest, name }), songs, mine: [...(p.mine ?? []), before] };
+    return { ...(opts.keepName ? p : { ...rest, name }), songs, mine: [...(p.mine ?? []), before, ...under] };
   };
   // A new setlist still waiting: its create carries the songs.
   if (await changeQueuedMutation(isSetlistOp(setlistId, 'create_setlist'), withThis, opts.owner)) return { queued: true };
@@ -235,6 +238,7 @@ export async function saveSetlistOrQueue(opts: {
     songs,
     ...(opts.expected ? { expected: opts.expected } : {}),
     ...(opts.previousName !== undefined ? { previousName: opts.previousName } : {}),
+    ...(under.length ? { mine: under } : {}),
   };
   const keep = async (timedOut: boolean): Promise<SetlistSaved> => {
     try {
@@ -249,12 +253,21 @@ export async function saveSetlistOrQueue(opts: {
   );
   if (offlineNow() || songs.some((s) => waitingSongs.has(s.song_id))) return keep(false);
   const sent = songs.map(({ title: _title, ...s }) => s);
+  // Closed before its answer: who plays it still hears what changed, if it was saved.
+  const change = diffSetlist((opts.expected?.songs ?? []).map((s) => ({ songId: s.song_id, setNumber: s.set_number })), sent.map((s) => ({ songId: s.song_id, setNumber: s.set_number })));
+  const renamed = !opts.keepName && name !== (opts.previousName ?? name);
+  const news = opts.expected && (renamed || hasSetlistChange(change))
+    ? newsBefore({ what: 'setlist', setlistId, eventId: opts.keepName && opts.eventId, change, renamed, want: { songs: sent.map(({ song_id, set_number }) => ({ song_id, set_number })), ...(renamed ? { name } : {}) } })
+    : null;
   const answer = await beforeCutoff(
-    replaceSetlistSongs(setlistId, sent, { ...(opts.keepName ? {} : { name }), ...(opts.expected ? { expected: opts.expected } : {}) }),
+    opts.expected
+      ? overMine((expected: SetlistState) => replaceSetlistSongs(setlistId, sent, { ...(opts.keepName ? {} : { name }), expected }), opts.expected, opts.mine, sent)
+      : replaceSetlistSongs(setlistId, sent, { ...(opts.keepName ? {} : { name }) }),
     cutoffAt,
   );
   // Late, it may still land: the queued copy then meets the setlist already so, and counts as saved.
-  if (!answer.done) return keep(true);
+  if (!answer.done) return keep(true).finally(() => news?.done());
+  news?.done();
   const res = answer.value;
   if (res.error) return keepable(res.error) ? keep(false) : { error: res.error };
   if (res.conflict) return { conflict: res.conflict };
@@ -376,8 +389,9 @@ const asSetlist = (p: QueuedSetlist): KeptSetlist =>
     song_count: p.songs.length,
     created_at: stamp(),
     updated_at: stamp(),
+    lengths: {},
     // Rows never saved have no id (the editor treats them as new): none is made up here.
-    rows: p.songs.map((s, i) => ({ ...(s.id ? { id: s.id } : {}), setlist_id: p.setlistId, song_id: s.song_id, set_number: s.set_number, position: i + 1, created_at: stamp() })),
+    rows: p.songs.map((s, i) => ({ ...(s.id ? { id: s.id } : {}), setlist_id: p.setlistId, song_id: s.song_id, set_number: s.set_number, position: i + 1, ...(s.key !== undefined ? { key: s.key } : {}), created_at: stamp() })),
   }) as unknown as KeptSetlist;
 
 export async function pendingRepertoire(bandId: string, userId?: string | null): Promise<PendingRepertoire> {
@@ -453,6 +467,15 @@ export function songsWithEdits<S extends Song>(songs: S[], edits: PendingReperto
   return songs.map((s) => (edits[s.id] ? withSongEdit(s, edits[s.id]) : s));
 }
 
+/** The band's setlists as this phone shows them: name and songs of the saves that wait, one row per song. */
+export function setlistsWithSaves(setlists: KeptSetlist[], saves: PendingRepertoire['saves']): KeptSetlist[] {
+  if (!Object.keys(saves).length) return setlists;
+  return setlists.map((sl) => {
+    const save = saves[sl.id];
+    return save ? { ...sl, name: save.name ?? sl.name, song_count: save.songs.length, rows: rowsInOrder(sl.id, save.songs, sl.rows), lengths: sl.lengths ?? {} } : sl;
+  });
+}
+
 /** The change of one song that waits on this phone, whatever the band on screen. */
 export async function waitingSongEdit(songId: string): Promise<QueuedSongEdit | null> {
   const queue = await getPendingMutations().catch(() => [] as OfflineMutation[]);
@@ -479,6 +502,23 @@ export function usePendingRepertoire(bandId: string | null | undefined, userId: 
     };
   }, [bandId, userId]);
   return pending;
+}
+
+/** The setlists saved here that wait to be sent, of several bands at once ("All"). */
+export function useWaitingSaves(bandIds: string[]): PendingRepertoire['saves'] {
+  const [saves, setSaves] = useState<PendingRepertoire['saves']>({});
+  const key = bandIds.join(',');
+  useEffect(() => {
+    let alive = true;
+    const read = () => void Promise.all(key.split(',').filter(Boolean).map((id) => pendingRepertoire(id))).then((all) => alive && setSaves(Object.assign({}, ...all.map((p) => p.saves))));
+    const unsubscribe = subscribeToSyncQueue(() => read());
+    read();
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, [key]);
+  return saves;
 }
 
 /**

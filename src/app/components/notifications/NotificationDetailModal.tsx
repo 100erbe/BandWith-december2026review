@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { LoadFailed, SavedCopyLine } from '@/app/components/bw/LoadFailed';
+import { EmptyState, SkeletonRows } from '@/app/components/ui/EmptyState';
+import { useLaptopPose } from '@/app/components/duo/FoldSplit';
+import { EmptyPane } from '@/app/components/bw/EmptyPane';
 import { askSpot, spot, spotScope } from '@/lib/spotlight';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -10,7 +13,6 @@ import {
   Calendar,
   CurrencyIcon,
   Bell,
-  BellOff,
   Music,
   Mic2,
   MessageCircle,
@@ -20,7 +22,6 @@ import {
   CheckCircle2,
   Poll,
   FileText,
-  Loader2,
 } from '@/app/components/icons';
 import { cn } from '@/app/components/ui/utils';
 import { durations, easings } from '@/styles/motion';
@@ -32,17 +33,27 @@ import { useFocusTrap } from '@/lib/focusTrap';
 import { PillButton, Selector } from '@/app/components/bw/Form';
 import { currencySymbol, useCurrency } from '@/lib/currency';
 import { useOptionalBand } from '@/lib/BandContext';
+import { alsoOn } from '@/app/components/event/AlsoThatDay';
 import { findCalendarEvent, findEventConflicts, type CalendarEventLike } from '@/lib/eventConflicts';
 import { answerNote, isLineupPaymentNotice, notificationBandId, notificationTarget, notificationTargetLabel, withDeclineNote } from '@/lib/notificationRouting';
 import { InviteNoticeActions, inviteNoticeKind } from './InviteNoticeActions';
 import { SubNotEmailedActions, isSubNotEmailed } from './SubNotEmailedActions';
+import { InboxRow } from './InboxRow';
+import { useAcceptedEarlier } from '@/app/components/quotes/AcceptedEarlier';
+import { useInboxPolls } from '@/app/hooks/useInboxPolls';
+import { asks, eventIdOf, foldQuestions, isDateReask, isHoldNotice, pollIdOf, rowState, type RowState } from '@/lib/inboxAsk';
+import type { AnswerSeen } from '@/lib/inboxAnswerSeen';
+import { undoAnswer, useGivenAnswers, type RowAnswer } from '@/lib/rowAnswer';
+import { setOpenedNotice } from '@/lib/openedNotice';
+import { holdDay, holdPlace, holdTime, type DateHold } from '@/lib/dateHolds';
+import type { RehearsalPoll } from '@/lib/services/rehearsalPolls';
 import { SwipeRow } from '@/app/components/bw/SwipeRow';
-import { DeleteChatSheet } from '@/app/components/chat/DeleteChatSheet';
 import { haptic } from '@/lib/haptics';
 import { inviteWhen, isResidencyInvite, movedSinceNotice, type InviteWhen } from '@/lib/inviteWhen';
-import { clearAllSplit, isNew, needsYourAnswer } from '@/lib/inboxClear';
+import { asksAnswer, isNew } from '@/lib/inboxClear';
+import { useSeenRows } from '@/app/hooks/useSeenRows';
 import { useSystemBack } from '@/lib/backStack';
-import { t, useT, intlLocale, getLocale } from '@/lib/i18n';
+import { dateName, t, useT, intlLocale, getLocale } from '@/lib/i18n';
 import { localizePushLabel, pushLanguage } from '@/lib/pushLabels';
 
 /** The row's subtitle ("Gig Alert · Summer Fest") with its label in the app language. */
@@ -52,14 +63,17 @@ import { inviteFeeCurrency, inviteFeeToShow } from '@/lib/inviteFee';
 import { residencyInviteAnswer } from '@/lib/residency';
 import { invitePay, nightTimesDiffer, readInviteNights, type InviteNight } from '@/lib/residencyInviteNights';
 import { notificationTypeLine } from '@/lib/notificationTypeLine';
+import { useUntoldAnswers } from '@/app/hooks/useUntoldAnswers';
+import { bodyAfterName, noticeName } from '@/lib/noticeName';
 import { useAuth } from '@/lib/AuthContext';
 import { useLineupSoFar } from '@/app/hooks/useLineupSoFar';
 import { useGigCurrency } from '@/app/hooks/useGigCurrency';
 import { LineupSoFar } from '@/app/components/event/LineupSoFar';
-import { clockLabel } from '@/lib/clock';
+import { clockLabel, clockRange } from '@/lib/clock';
 import { useToastClear } from '@/app/hooks/useToastClear';
 import { englishClockInText } from '@/lib/noticeText';
 import { AddToCalendar } from '@/app/components/calendar/AddToCalendar';
+import { NoteText } from '@/app/components/ui/Accidentals';
 
 /** Calendar item fields the gig-invitation page reads (subset of EventItem). */
 export interface NotificationCalendarEvent extends CalendarEventLike {
@@ -69,6 +83,11 @@ export interface NotificationCalendarEvent extends CalendarEventLike {
   venueAddress?: string;
   distance?: string;
   venueCoordinates?: { lat: number; lng: number };
+  venueCity?: string;
+  endTime?: string;
+  timeSet?: boolean;
+  cancelled?: boolean;
+  is_recurring?: boolean;
 }
 
 export interface NotificationData {
@@ -90,7 +109,10 @@ interface NotificationDetailModalProps {
   notifications?: NotificationData[];
   /** Opened; `answered`: its question needs nothing more. */
   onMarkAsRead?: (id?: string, answered?: boolean) => void;
-  onMarkAllAsRead?: () => void;
+  /** Rows that were on screen, told once one leaves the list. */
+  onSeen?: (ids: string[]) => void;
+  /** The ids the inbox shows that can be read without an answer. */
+  onMarkAllAsRead?: (ids: string[]) => void;
   onDelete?: (id?: string) => void;
   onAction?: (action: string, notificationId?: string) => void;
   /** preset: the answer already chosen in the sheet ("Can't make it" here). */
@@ -145,6 +167,20 @@ interface NotificationDetailModalProps {
   retrying?: boolean;
   /** The list is the copy kept on this device, from then (no signal). */
   savedAt?: number | null;
+  /** 2.0: an answer given on the row, sent once its Undo is over (lib/rowAnswer). */
+  onAnswerRow?: (ask: { eventId: string; via: 'invite' | 'hold'; date?: string }, answer: RowAnswer) => void;
+  /** The answer sheet, with a note to write. */
+  onAnswerNote?: (eventId: string, answer: RowAnswer, via: 'invite' | 'hold') => void;
+  /** The admins weren't told of a saved answer: sends the notice again. */
+  onTellAdmins?: () => void;
+  /** The dates this person is asked to keep free; null: not read yet. */
+  holds?: readonly DateHold[] | null;
+  /** The person's own answers, by event id. */
+  myAnswers?: Record<string, AnswerSeen>;
+  /** A poll voted on its row, read again. */
+  onPollRead?: (pollId: string, poll: RehearsalPoll | null) => void;
+  onPollUpdated?: () => void;
+  onShowToast?: (message: string, type: 'success' | 'error' | 'info') => void;
 }
 
 const formatTime = (dateStr: string): string => {
@@ -159,12 +195,12 @@ const formatTime = (dateStr: string): string => {
   if (diffMins < 60) return t('{count}m ago', { count: diffMins });
   if (diffHours < 24) return t('{count}h ago', { count: diffHours });
   if (diffDays < 7) return t('{count}d ago', { count: diffDays });
-  return date.toLocaleDateString(intlLocale(), { month: 'short', day: 'numeric' });
+  return dateName(date, { month: 'short', day: 'numeric' });
 };
 
 const formatEventDate = (dateStr: string): string => {
   const date = parseLocalDate(dateStr);
-  return date.toLocaleDateString(intlLocale(), {
+  return dateName(date, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -172,14 +208,10 @@ const formatEventDate = (dateStr: string): string => {
   });
 };
 
-/** Case 76 (Dec 20 feedback): a gig I said no to moved (258): its notice is answered here. */
-const isDateReask = (n: NotificationData): boolean =>
-  n.type === 'event_update' && n.data?.kind === 'date_changed_declined' && !!n.data?.event_id;
-
 /** The notice's new day and time, and the day it was ("Sat, Jan 23 · 9 PM", "Fri, Jan 22"). */
 const reaskDates = (n: NotificationData, moved?: InviteWhen): { now: string; was: string | null } => {
   const day = (d: unknown) =>
-    typeof d === 'string' && d ? parseLocalDate(d.slice(0, 10)).toLocaleDateString(intlLocale(), { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+    typeof d === 'string' && d ? dateName(parseLocalDate(d.slice(0, 10)), { weekday: 'short', month: 'short', day: 'numeric' }) : '';
   // Moved again since the notice (review of #734, H1): the event's day and time, "Was" the notice's.
   const date = moved ? moved.date : n.data?.event_date;
   const at = moved ? moved.time : n.data?.event_time;
@@ -275,6 +307,9 @@ function getNotificationMeta(type: string, data?: Record<string, unknown>): Noti
   return { label: t('Alert'), icon: Bell, fill: 'bg-surface-inverse text-surface-inverse-foreground', onDark: true };
 }
 
+/** The kind's color as Home says it: a small dot before its word. */
+const dotOf = (fill: string) => (fill.startsWith('bg-surface-inverse') ? 'bg-muted-foreground/60' : fill.split(' ')[0]);
+
 /** Key/value line of the Figma "Event specifications" card. */
 const KV: React.FC<{ k: string; v: React.ReactNode }> = ({ k, v }) => (
   <div className="flex items-baseline gap-3">
@@ -289,6 +324,7 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
   notification,
   notifications = [],
   onMarkAsRead,
+  onSeen,
   onMarkAllAsRead,
   onDelete,
   onAction,
@@ -306,14 +342,19 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
   onRetry,
   retrying,
   savedAt,
+  onAnswerRow,
+  onAnswerNote,
+  onTellAdmins,
+  holds,
+  myAnswers,
+  onPollRead,
+  onPollUpdated,
+  onShowToast,
 }) => {
   // The invite's own event: from every event on this phone; conflicts: the calendar only (rev4 #8).
   const ownEvents = inviteEvents ?? calendarEvents;
   // Swipe left on a row reveals Delete; one row open at a time.
   const [openRowId, setOpenRowId] = useState<string | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
-  // After "Clear all": how many went and how many still wait for an answer (#229).
-  const [clearedNote, setClearedNote] = useState<{ cleared: number; kept: number } | null>(null);
   const t = useT();
   const { code: activeCurrency } = useCurrency(); // re-render money labels when the band currency changes
   const bandsForCurrency = useOptionalBand()?.bands;
@@ -326,6 +367,8 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
   // feature's items hidden), and an index would then point at another item or at nothing.
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  // Polls whose dates are being tapped on their row: they stay until Done.
+  const [voting, setVoting] = useState<ReadonlySet<string>>(() => new Set());
 
   // When modal closes or when hub is opened (notification is null), always reset the open item and filter
   useEffect(() => {
@@ -336,8 +379,7 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
       setFilter('all');
       // A row left swiped open closes with the inbox.
       setOpenRowId(null);
-      setConfirmClear(false);
-      setClearedNote(null);
+      setVoting(new Set());
     }
   }, [isOpen, notification]);
 
@@ -363,6 +405,8 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
     // 309: a notice written with "at 20:00" reads in the app's clock in English ("at 8 PM"); the musician's note is left as written.
     return getLocale() === 'en' && n.body ? shown.replace(n.body, englishClockInText(n.body)) : shown;
   };
+  // 2.0: they accepted a version behind the quote: which lines, right on the notice.
+  const earlier = useAcceptedEarlier(isOpen ? allNotifications.filter((n) => n.type === 'quote_accepted' && n.data?.quote_id).map((n) => String(n.data!.quote_id)) : []);
   const viewed = viewingId ? allNotifications.find((n) => n.id === viewingId) ?? null : null;
   // The open item left the list: back to the list (never a blank detail).
   useEffect(() => {
@@ -375,10 +419,19 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
   // Gig invitation"): the activity list on the leading page and the selected
   // item, answered, on the trailing page. The first item that has a detail
   // page is shown until you pick another.
-  const { twoPane } = useRailLayout();
+  const { twoPane, wide } = useRailLayout();
+  const laptop = useLaptopPose();
   const split = twoPane && !notification;
   // Behind a page opened from it: one pane shows that page only (18).
   const shown = isOpen && !(behind && !split);
+  // The list has no menu and no bar under it: a message ("4 cleared. Undo") sits at its foot.
+  const listAlone = shown && !split && isListView;
+  useEffect(() => {
+    if (!listAlone) return;
+    const root = document.documentElement;
+    root.setAttribute('data-bw-inbox-list', '');
+    return () => root.removeAttribute('data-bw-inbox-list');
+  }, [listAlone]);
   // Two pages: the list and the detail are one modal dialog with one focus
   // trap, so the keyboard moves between them. Beside a page opened from it,
   // the list is only a list: that page has the keyboard.
@@ -392,36 +445,59 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
   const pageRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(pageRef, shown && !split);
 
-  // Filtered notifications
-  const displayedNotifications = filter === 'unread'
-    ? allNotifications.filter(isNew)
-    : allNotifications;
-
-  const unreadCount = allNotifications.filter(isNew).length;
-
+  const { user: authUser } = useAuth();
   const isPollNotif = (n: NotificationData) => n.type === 'rehearsal_poll' || n.type === 'rehearsal_proposal';
-  // UX audit B-16: unanswered invites and polls stay, opened or not (opening takes them off the number),
-  // pinned on top under "Needs your answer". "Mark all read" and "Clear all" (#229) leave them.
-  // Case 298: an invite whose answer waits on this phone is sending, not still to answer:
-  // "Clear all" leaves it too, and doesn't count it as one to answer.
+  const given = useGivenAnswers();
+  const untold = useUntoldAnswers(authUser?.id);
+  const { polls, reading: readingPoll, reload: reloadPoll } = useInboxPolls(allNotifications.filter((n) => isOpen || !n.read).map(pollIdOf).filter((id): id is string => !!id), authUser?.id, isOpen);
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  // Case 298: an invite whose answer waits on this phone is sending, not still to answer.
   // A new-date notice too (case 76: "I can play" with no signal is not yet a Going).
   const waitingOf = (n: NotificationData): 'confirmed' | 'declined' | undefined =>
     (n.type === 'event_invite' || isDateReask(n)) && n.data?.event_id ? waitingAnswers?.[String(n.data.event_id)] : undefined;
-  const needsAnswer = (n: NotificationData) => needsYourAnswer(n) && !waitingOf(n);
-  const clearSplit = clearAllSplit(allNotifications.filter((n) => !waitingOf(n)));
-  const pinned = displayedNotifications.filter(needsAnswer);
-  const sending = displayedNotifications.filter((n) => !needsAnswer(n) && !!waitingOf(n));
-  const others = displayedNotifications.filter((n) => !needsAnswer(n) && !waitingOf(n));
-  const markableCount = allNotifications.filter((n) => isNew(n) && !needsAnswer(n)).length;
-  const firstDetail = displayedNotifications.find((n) => !(isPollNotif(n) && onOpenPoll));
-  const autoIndex = split && !behind && viewingIndex === null && firstDetail ? allNotifications.indexOf(firstDetail) : null;
+  /** What a row is now: read from the event, the possible date or the poll, never from the notice's copy. */
+  const stateOf = (n: NotificationData): RowState => {
+    const eventId = eventIdOf(n);
+    const pollId = pollIdOf(n);
+    const state = rowState(n, {
+      userId: authUser?.id,
+      event: findCalendarEvent(ownEvents, eventId),
+      mine: eventId ? myAnswers?.[eventId] : undefined,
+      hold: isHoldNotice(n) && holds ? holds.find((h) => h.eventId === eventId) ?? null : undefined,
+      poll: pollId ? polls[pollId] : undefined,
+      voting: !!pollId && voting.has(pollId),
+      today: todayIso,
+    });
+    // Sent, the calendar not read again yet: it never asks again for a moment.
+    const sent = state.kind === 'ask' && given[state.eventId]?.state === 'sent' ? given[state.eventId] : null;
+    return sent && state.kind === 'ask' ? { kind: 'answered', answer: sent.answer, possible: state.ask === 'possible', eventId: state.eventId } : state;
+  };
+  // One question, one row. UX audit B-16: what still asks is on top, whatever its age, opened or not;
+  // "Mark all read" and "Clear" (#229) leave it.
+  const rows = foldQuestions(allNotifications, stateOf);
+  const needsAnswer = (n: NotificationData) => asks(stateOf(n)) && !waitingOf(n);
+  const rowIsNew = (r: (typeof rows)[number]) => isNew(r.row) && (r.state.kind !== 'over');
+  const displayedRows = filter === 'unread' ? rows.filter(rowIsNew) : rows;
+  const unreadCount = rows.filter(rowIsNew).length;
+  const pinned = displayedRows.filter((r) => needsAnswer(r.row));
+  const sending = displayedRows.filter((r) => !needsAnswer(r.row) && !!waitingOf(r.row));
+  const others = displayedRows.filter((r) => !needsAnswer(r.row) && !waitingOf(r.row));
+  const clearable = rows.filter((r) => !needsAnswer(r.row) && !waitingOf(r.row)).flatMap((r) => r.ids);
+  const markable = rows.filter((r) => rowIsNew(r) && !needsAnswer(r.row)).flatMap((r) => r.ids);
+
+  // Any copy still new: the bell counts it, also under a row with no mark of its own.
+  const newIds = new Set(allNotifications.filter(isNew).map((n) => n.id));
+  useSeenRows(
+    isOpen && (split || (isListView && !behind)),
+    displayedRows.filter((r) => r.ids.some((id) => newIds.has(id))).map((r) => ({ id: r.row.id, ids: r.ids })),
+    onSeen,
+  );
 
   // Determine which notification to show in detail view
   const detailNotif = viewed
     ? viewed
-    : autoIndex !== null
-      ? allNotifications[autoIndex]
-      : notification;
+    : notification;
 
   // A notification opens at its top: the scroll left by the list (or the last card) never cuts the card's head off (Laptop pose, case 309).
   const detailId = detailNotif?.id;
@@ -433,7 +509,6 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
   }, [detailId]);
 
   // Gig invitation: who else is on it so far (names, parts, answers; no fees).
-  const { user: authUser } = useAuth();
   const inviteEventId =
     detailNotif?.type === 'event_invite' && detailNotif.data?.event_id ? String(detailNotif.data.event_id) : null;
   // My answer is read for a new-date notice too (case 76: it must not ask again once answered).
@@ -499,12 +574,12 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
     if (!isOpen) markedReadRef.current.clear();
   }, [isOpen]);
   useEffect(() => {
-    // An invite too: out of the number, still under "Needs your answer" (the app tells opened from answered).
-    if (isOpen && autoIndex === null && detailNotif && isNew(detailNotif) && onMarkAsRead && !markedReadRef.current.has(detailNotif.id)) {
+    // Looked at in the list is not opened yet. An invite too: out of the number, still under "Needs your answer" (the app tells opened from answered).
+    if (isOpen && detailNotif && (isNew(detailNotif) || (!detailNotif.read && !asksAnswer(detailNotif))) && onMarkAsRead && !markedReadRef.current.has(detailNotif.id)) {
       markedReadRef.current.add(detailNotif.id);
       onMarkAsRead(detailNotif.id);
     }
-  }, [isOpen, autoIndex, detailNotif?.id, detailNotif?.read, detailNotif?.read_at, onMarkAsRead]);
+  }, [isOpen, detailNotif?.id, detailNotif?.read, detailNotif?.read_at, onMarkAsRead]);
 
   const handleClose = () => {
     setViewingId(null);
@@ -540,11 +615,11 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
   const detailTarget = detailNotif ? notificationTarget(detailNotif.type, detailNotif.data) : null;
 
   const renderListHeader = () => (
-            <header className="shrink-0 px-4 bg-background" style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
+            <header className={cn('shrink-0 px-4 pb-3 bg-background', laptop && 'flex flex-col')} style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
               <div className="max-w-xl mx-auto w-full flex items-end gap-3">
                 <div className="flex-1 min-w-0 flex flex-col gap-1">
                   <p className="bw-label-sm text-muted-foreground">{t('Activity & updates')}</p>
-                  <h1 className="bw-display-lg text-foreground truncate">{t('Inbox')}</h1>
+                  <h1 className="bw-display-lg text-foreground [overflow-wrap:anywhere]">{t('Inbox')}</h1>
                 </div>
                 {split ? (
                   // One way out, not two with the same name: the rail's Back on
@@ -557,10 +632,11 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
                   </>
                 )}
               </div>
+              {laptop && renderFirst()}
             </header>
   );
   const renderDetailHeader = () => (
-            <header className="shrink-0 px-4 bg-background" style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
+            <header className="shrink-0 px-4 pb-3 bg-background" style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
               <div className="max-w-xl mx-auto w-full h-11 flex items-center gap-3">
                 {split ? null : viewingIndex !== null ? (
                   <NavBackButton pane label={t('Back to notification list')} onClick={backToList} />
@@ -570,222 +646,246 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
                     <HeaderAction pane label={t('Close notifications')} icon={<X />} onClick={handleClose} />
                   </>
                 )}
-                <p className={cn('flex-1 min-w-0 bw-label-sm text-muted-foreground truncate', split ? 'text-left' : 'text-center')}>{t('Notification detail')}</p>
+                <p data-notice-head="" className={cn('flex-1 min-w-0 bw-label-sm text-muted-foreground truncate', split ? 'text-left' : 'text-center')}>{t('Notification detail')}</p>
                 <HeaderAction pane label={t('Delete notification')} variant="ghost" icon={<Trash2 />} onClick={() => handleDelete(detailNotif?.id)} />
               </div>
             </header>
   );
+  /** Opens the real thing; its own page here only when there is nothing else to open. */
+  const openRow = (notif: NotificationData, state: RowState) => {
+    if (isPollNotif(notif) && onOpenPoll && !(state.kind === 'over' && state.why === 'gone')) return onOpenPoll(notif);
+    // A gig I said no to is off my calendar, and one answered with no signal may be too: its page
+    // would say "not on this device". The answer sheet has its day and place, and the answer to change.
+    const saidNo = state.kind === 'answered' && state.answer === 'no' && !state.possible;
+    if (onOpenRSVP && (waitingOf(notif) || saidNo) && (notif.type === 'event_invite' || isDateReask(notif)) && !isResidencyInvite(notif.data)) {
+      return onOpenRSVP(notif, waitingOf(notif) ?? 'declined');
+    }
+    const target = notificationTarget(notif.type, notif.data);
+    // A residency is answered for its nights, and an event not on this phone has no page to open: both here.
+    const here =
+      (state.kind === 'open' && !isPollNotif(notif)) ||
+      (state.kind === 'over' && (state.why === 'free' || state.why === 'gone')) ||
+      (isResidencyInvite(notif.data) && notif.type === 'event_invite');
+    if (!here && target && onNavigate) {
+      // The page it opens says why: these words, a musician's note in full.
+      if (target.screen === 'event' && target.eventId) setOpenedNotice({ eventId: target.eventId, title: shownTitle(notif), body: shownBody(notif) || undefined });
+      return onNavigate(notif);
+    }
+    setViewingId(notif.id);
+  };
+  const holdOf = (n: NotificationData): DateHold | undefined => (isHoldNotice(n) ? holds?.find((h) => h.eventId === eventIdOf(n)) : undefined);
+  /** Day, time and place of a question, as they are now, and the day it was. */
+  const factsOf = (n: NotificationData, state: RowState): { facts?: string; was?: string; also?: string } => {
+    const eventId = eventIdOf(n);
+    const hold = holdOf(n);
+    if (hold) {
+      const also = state.kind === 'ask' ? alsoOn(calendarEvents, { eventId, date: hold.date }, t('Event')) : undefined;
+      // The day is its title: a possible date has no name to tell.
+      return { facts: [holdTime(hold), holdPlace(hold)].filter(Boolean).join(' · '), also };
+    }
+    if (n.type !== 'event_invite' && !isDateReask(n)) return {};
+    if (isResidencyInvite(n.data)) return {};
+    const ev = findCalendarEvent(ownEvents, eventId);
+    const at = inviteWhen(n.data, ev);
+    if (!at.date) return {};
+    const place = ev?.venueName || ev?.venueCity || (n.data?.venue as string | undefined);
+    const moved = movedSinceNotice(n.data, at) && n.data?.event_date;
+    const old = isDateReask(n) && !moved ? n.data?.old_date : moved ? n.data?.event_date : null;
+    const was = typeof old === 'string' && old.slice(0, 10) !== at.date.slice(0, 10) ? t('Was {date}', { date: holdDay(old.slice(0, 10)) }) : undefined;
+    const also = state.kind === 'ask' ? alsoOn(calendarEvents, { eventId, date: at.date }, t('Event')) : undefined;
+    return { facts: [holdDay(at.date), clockRange(at.time, ev?.endTime), place].filter(Boolean).join(' · '), was, also };
+  };
+
+  /** How a notice is called in the list: its small line, its title, when and where, its own words. */
+  const wordsOf = (notif: NotificationData, state: RowState) => {
+    const meta = getNotificationMeta(notif.type, notif.data);
+    const { facts, was, also } = factsOf(notif, state);
+    const pollId = pollIdOf(notif);
+    const eventName = findCalendarEvent(ownEvents, eventIdOf(notif))?.title;
+    const nameNow = notif.type === 'event_invite' ? eventName : undefined;
+    // What happened, small; what it is about, big (lib/noticeName). A possible date has no name: its day.
+    const holdDate = isHoldNotice(notif) && !holdOf(notif) && notif.data?.event_date ? holdDay(String(notif.data.event_date).slice(0, 10)) : '';
+    const named = notif.type === 'event_invite' || (isHoldNotice(notif) && !holdDate) || isLineupPaymentNotice(notif.type, notif.data)
+      ? null
+      : holdDate
+        ? { kind: notif.type === 'date_hold' || state.kind === 'over' ? t('Possible gig') : shownTitle(notif), name: holdDate }
+        : noticeName({ ...notif, title: shownTitle(notif) }, { event: eventName, poll: pollId ? polls[pollId]?.title : null });
+    const title =
+      // The gig's name as it is now; the notice's own copy when the gig isn't on this phone.
+      notif.type === 'event_invite' && (nameNow || notif.data?.event_title)
+        ? nameNow || String(notif.data!.event_title)
+        : isHoldNotice(notif) && holdOf(notif) ? holdDay(holdOf(notif)!.date)
+          : (state.kind === 'poll' || state.kind === 'voted') && pollId && polls[pollId]?.title ? polls[pollId]!.title!
+            : named?.name ?? shownTitle(notif);
+    // The same small words as Home's Your turn.
+    const label = state.kind === 'ask' && state.ask === 'possible' ? t('Possible gig') : state.kind === 'poll' || state.kind === 'voted' ? t('Rehearsal poll') : named?.kind || meta.label;
+    // A push subtitle names the gig ("Gig · Rooftop Session"): not again above its name.
+    const typeLine = notificationTypeLine(label, bandOf(notif), named ? null : subtitleOf(notif.data));
+    const text = facts ? '' : shownBody(notif);
+    // The day, the time and the place say it for a question; the notice's own words for the rest.
+    return { meta, pollId, title, typeLine, facts, was, also, body: (named ? bodyAfterName(text, named.name) : text) || undefined };
+  };
+
+  const renderRow = ({ row: notif, state, ids }: (typeof rows)[number]) => {
+    const { meta, pollId, title, typeLine, facts, was, also, body } = wordsOf(notif, state);
+    const IconComponent = meta.icon;
+    const waiting = waitingOf(notif);
+    const row = (
+      <InboxRow
+        state={state}
+        icon={<IconComponent />}
+        dot={dotOf(meta.fill)}
+        typeLine={typeLine}
+        time={formatTime(notif.created_at)}
+        title={title}
+        facts={facts}
+        was={was ?? (notif.type === 'quote_accepted' ? earlier[String(notif.data?.quote_id ?? '')] : undefined)}
+        body={body}
+        note={answerNote(notif.data)}
+        alsoThatDay={also}
+        unread={isNew(notif) && state.kind !== 'over'}
+        waiting={waiting}
+        given={state.kind === 'ask' ? given[state.eventId] : undefined}
+        onOpen={() => openRow(notif, state)}
+        onAnswer={(answer) => {
+          if (state.kind !== 'ask') return;
+          const date = inviteWhen(notif.data, findCalendarEvent(ownEvents, state.eventId)).date;
+          onAnswerRow?.({ eventId: state.eventId, via: state.via, date }, answer);
+        }}
+        onUndo={() => state.kind === 'ask' && undoAnswer(state.eventId)}
+        onNote={onAnswerNote && state.kind === 'ask' ? (answer) => onAnswerNote(state.eventId, answer, state.via) : undefined}
+        onTellAdmins={state.kind === 'answered' && onTellAdmins && untold.some((u) => u.eventId === state.eventId) ? onTellAdmins : undefined}
+        openLabel={state.kind === 'open' ? (notif.type === 'rehearsal_proposal' ? t('View proposal') : t('Answer')) : state.kind === 'poll' && !state.poll ? t('Vote on dates') : undefined}
+        reading={!!pollId && !!authUser?.id && readingPoll(pollId)}
+        poll={
+          pollId && authUser?.id
+            ? {
+                userId: authUser.id,
+                touched: voting.has(pollId),
+                onTouched: () => setVoting((v) => (v.has(pollId) ? v : new Set(v).add(pollId))),
+                onDone: () => {
+                  setVoting((v) => new Set([...v].filter((id) => id !== pollId)));
+                  onPollRead?.(pollId, polls[pollId] ?? null);
+                },
+                onOpen: () => openRow(notif, state),
+                onUpdated: () => {
+                  void reloadPoll(pollId);
+                  onPollUpdated?.();
+                },
+                onShowToast,
+              }
+            : undefined
+        }
+      />
+    );
+    // What still asks is answered, not thrown away.
+    const removable = onDelete && !(asks(state) && !waiting);
+    return (
+      <li key={notif.id} data-notice={notif.id}>
+        {removable ? (
+          <SwipeRow
+            deleteLabel={t('Delete notification: {title}', { title })}
+            open={openRowId === notif.id}
+            onOpenChange={(o) => setOpenRowId(o ? notif.id : null)}
+            onDelete={() => {
+              haptic.delete();
+              setOpenRowId(null);
+              if (ids.length > 1 && onClearAll) onClearAll(ids);
+              else onDelete(notif.id);
+            }}
+          >
+            {row}
+          </SwipeRow>
+        ) : (
+          row
+        )}
+      </li>
+    );
+  };
+  /** iPhone Duo as a laptop: the first one large on the Display, as To-dos does; its row, to answer, is on the Deck. */
+  function renderFirst() {
+    const turn = pinned[0];
+    const first = turn ?? displayedRows[0];
+    if (!first) return null;
+    const { title, typeLine, facts, body } = wordsOf(first.row, first.state);
+    return (
+      <div aria-hidden data-testid="first-notice" className="max-w-xl mx-auto w-full mt-auto flex flex-col gap-2" style={{ paddingBottom: 'calc(var(--bw-deck-top) - var(--bw-display-h) + 12px)' }}>
+        <span className="bw-label-sm text-muted-foreground">{turn ? t('Your turn') : typeLine}</span>
+        <span className="bw-display-lg line-clamp-3 [overflow-wrap:anywhere]">{title}</span>
+        {(facts || body) && <span className="bw-body-md text-muted-foreground line-clamp-2">{facts || body}</span>}
+      </div>
+    );
+  }
+  const section = (title: string, list: typeof rows, action?: React.ReactNode) =>
+    list.length > 0 && (
+      <div role="group" className="flex flex-col gap-2" aria-label={title}>
+        <div className="flex items-center gap-3 min-h-11">
+          <h2 className="flex-1 min-w-0 flex items-center gap-2 bw-label-md text-foreground">{title}</h2>
+          {action}
+        </div>
+        <ul className="flex flex-col gap-3">{list.map(renderRow)}</ul>
+      </div>
+    );
+
   const renderList = () => (
     <>
-                <>
-                  {allNotifications.length > 0 && (
-                    // The row wraps: where filters and actions don't fit side by side
-                    // (phone, closed Duo, a tablet's list pane), the actions go to a
-                    // second line. Before, the filters ran out of a shrinking half and
-                    // "Mark all read" was drawn on top of the Unread count (owner, Duo, 11-30).
-                    <div data-bw-inbox-filters className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                      <div className="flex items-center gap-2">
-                        <Selector size="md" selected={filter === 'all'} onClick={() => setFilter('all')} count={allNotifications.length}>
-                          {t('All')}
-                        </Selector>
-                        <Selector size="md" selected={filter === 'unread'} onClick={() => setFilter('unread')} count={unreadCount}>
-                          {t('Unread')}
-                        </Selector>
-                      </div>
-                      {((markableCount > 0 && onMarkAllAsRead) || (onClearAll && clearSplit.clear.length > 0)) && (
-                        // Always at the trailing edge, on the filters' line or below it.
-                        <div className="flex flex-wrap items-center justify-end gap-x-4 ml-auto">
-                          {markableCount > 0 && onMarkAllAsRead && (
-                            <PillButton
-                              variant="ghost"
-                              size="sm"
-                              fullWidth={false}
-                              icon={<Check className="w-4 h-4" />}
-                              onClick={onMarkAllAsRead}
-                              className="px-0"
-                            >
-                              {/* Its words are its name (WCAG 2.5.3): no shorter label on the face. */}
-                              {t('Mark all read')}
-                            </PillButton>
-                          )}
-                          {/* Only what still needs an answer: Clear would remove nothing (#229). */}
-                          {onClearAll && clearSplit.clear.length > 0 && (
-                            <PillButton
-                              variant="ghost"
-                              size="sm"
-                              fullWidth={false}
-                              icon={<Trash2 className="w-4 h-4" />}
-                              onClick={() => setConfirmClear(true)}
-                              aria-label={t('Clear all notifications')}
-                              className="px-0"
-                            >
-                              {t('Clear')}
-                            </PillButton>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  <DeleteChatSheet
-                    open={confirmClear}
-                    title={t('Clear all notifications?')}
-                    body={
-                      // #229: invitations and polls waiting for an answer stay, and the question says so.
-                      clearSplit.keep.length > 0
-                        ? clearSplit.clear.length === 1
-                          ? t("This removes 1 notification from your list. Gig invitations and polls that still need your answer stay. You can't undo this.")
-                          : t("This removes {count} notifications from your list. Gig invitations and polls that still need your answer stay. You can't undo this.", { count: clearSplit.clear.length })
-                        : allNotifications.length === 1
-                          ? t("This removes the notification from your list. You can't undo this.")
-                          : t("This removes all {count} notifications from your list. You can't undo this.", { count: allNotifications.length })
-                    }
-                    confirmLabel={t('Clear all')}
-                    onCancel={() => setConfirmClear(false)}
-                    onConfirm={() => {
-                      setConfirmClear(false);
-                      haptic.delete();
-                      const { clear, keep } = clearSplit;
-                      if (clear.length === 0) return;
-                      onClearAll?.(clear);
-                      setClearedNote(keep.length > 0 ? { cleared: clear.length, kept: keep.length } : null);
-                      // The list shows what stayed, whatever the filter was.
-                      setFilter('all');
-                    }}
-                  />
-                  {/* Always there, so screen readers hear the line when it fills; it goes once
-                      the rows it counts change (one answered, a new one in). */}
-                  <p role="status" className={cn('bw-body-sm text-muted-foreground', !(clearedNote && clearedNote.kept === clearSplit.keep.length && clearSplit.clear.length === 0) && 'sr-only')}>
-                    {clearedNote && clearedNote.kept === clearSplit.keep.length && clearSplit.clear.length === 0 && (
-                      <>
-                        {t('{count} cleared.', { count: clearedNote.cleared })}{' '}
-                        {clearedNote.kept === 1 ? t('1 still needs your answer.') : t('{count} still need your answer.', { count: clearedNote.kept })}
-                      </>
-                    )}
-                  </p>
-
-                  <SavedCopyLine savedAt={savedAt} />
-                  {loadFailed && allNotifications.length === 0 ? (
-                    <LoadFailed message={t('Couldn’t load your notifications')} onRetry={onRetry} retrying={retrying} />
-                  ) : retrying && allNotifications.length === 0 ? (
-                    // Still being read: not "No notifications yet" (a Wi-Fi that hangs).
-                    <div role="status" aria-label={t('Loading…')} className="flex justify-center py-16">
-                      <Loader2 className="w-6 h-6 animate-spin motion-reduce:animate-none text-muted-foreground" aria-hidden />
-                    </div>
-                  ) : displayedNotifications.length === 0 ? (
-                    /* Figma: Inbox empty — centred icon tile, no card */
-                    <div className="flex flex-col items-center text-center gap-4 py-16">
-                      <span className="w-14 h-14 rounded-[16px] bg-card text-foreground flex items-center justify-center">
-                        {filter === 'unread' || allNotifications.length > 0 ? (
-                          <Check className="w-6 h-6" />
-                        ) : (
-                          <BellOff className="w-6 h-6" />
-                        )}
-                      </span>
-                      <div className="flex flex-col gap-1 items-center">
-                        <h3 className="bw-h3">
-                          {filter === 'unread' || allNotifications.length > 0 ? t('All caught up') : t('No notifications yet')}
-                        </h3>
-                        <p className="bw-body-sm text-muted-foreground max-w-xs">
-                          {filter === 'unread'
-                            ? t("No unread notifications. We'll ping you for invites, polls and payments.")
-                            : t("We'll ping you for invites, polls and payments.")}
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <ul className="flex flex-col gap-3">
-                      {[...pinned, ...sending, ...others].map((notif, i) => {
-                        // Section titles: only when something needs an answer or is sending.
-                        const section =
-                          pinned.length === 0 && sending.length === 0 ? null
-                            : i === 0 && pinned.length > 0 ? t('Needs your answer')
-                              : i === pinned.length && sending.length > 0 ? t('Sending')
-                                : i === pinned.length + sending.length && others.length > 0 ? t('Other notifications')
-                                  : null;
-                        const waiting = waitingOf(notif);
-                        const memberNote = answerNote(notif.data);
-                        const isRead = !isNew(notif);
-                        const meta = getNotificationMeta(notif.type, notif.data);
-                        const IconComponent = meta.icon;
-                        const subtitle = subtitleOf(notif.data);
-                        const fromBand = bandOf(notif);
-                        const typeLine = notificationTypeLine(meta.label, fromBand, subtitle);
-
-                        const row = (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                // Gig invitations open their detail page first; its
-                                // primary CTA hands off to the RSVP sheet.
-                                if ((notif.type === 'rehearsal_poll' || notif.type === 'rehearsal_proposal') && onOpenPoll) {
-                                  onOpenPoll(notif);
-                                  return;
-                                }
-                                // Everything else that belongs to a screen opens it
-                                // directly; the rest shows its detail page.
-                                // Case 76: a new date after a no is answered here ("I can play").
-                                // A note with an answer is read in full on its page, which leads to the gig (case 116).
-                                if (notif.type !== 'event_invite' && !isDateReask(notif) && !memberNote && onNavigate && notificationTarget(notif.type, notif.data)) {
-                                  onNavigate(notif);
-                                  return;
-                                }
-                                setViewingId(notif.id);
-                              }}
-                              className={cn(
-                                'w-full text-left p-4 rounded-[24px] flex items-start gap-3 active:scale-[0.99] transition-transform',
-                                isRead ? 'border border-border' : 'bg-card',
-                              )}
-                            >
-                              <span className={cn('w-11 h-11 rounded-full flex items-center justify-center shrink-0', meta.fill)}>
-                                <IconComponent className="w-5 h-5" />
-                              </span>
-                              <span className="flex-1 min-w-0 flex flex-col gap-1">
-                                <span className="flex items-center gap-2">
-                                  <span className="flex-1 min-w-0 bw-label-xs text-muted-foreground truncate">{typeLine}</span>
-                                  <span className="bw-label-xs text-muted-foreground shrink-0">{formatTime(notif.created_at)}</span>
-                                </span>
-                                <span className="bw-label-md text-foreground truncate">{shownTitle(notif)}</span>
-                                {waiting ? (
-                                  <span className="bw-body-sm text-foreground" data-testid="inbox-answer-sending">
-                                    {t('Your answer: {answer}', { answer: waiting === 'confirmed' ? t('Going') : t("Can't make it") })}
-                                  </span>
-                                ) : (
-                                  memberNote
-                                    // The note first: under the two lines of "… dropped out of …" it was cut (case 116).
-                                    ? <span className="bw-body-sm text-foreground line-clamp-2" data-testid="inbox-note">{`“${memberNote}”`}</span>
-                                    : shownBody(notif) && <span className="bw-body-sm text-muted-foreground line-clamp-2">{shownBody(notif)}</span>
-                                )}
-                              </span>
-                              {!isRead && (
-                                <span className="w-2 h-2 mt-1 rounded-full bg-destructive shrink-0" aria-label={t('Unread')} />
-                              )}
-                            </button>
-                        );
-                        return (
-                          <li key={notif.id} className="flex flex-col gap-2">
-                            {section && <h3 className={cn('bw-label-sm text-muted-foreground', i > 0 && 'pt-3')}>{section}</h3>}
-                            {onDelete ? (
-                              <SwipeRow
-                                deleteLabel={t('Delete notification: {title}', { title: cleanNotificationTitle(notif.title) })}
-                                open={openRowId === notif.id}
-                                onOpenChange={(o) => setOpenRowId(o ? notif.id : null)}
-                                onDelete={() => {
-                                  haptic.delete();
-                                  setOpenRowId(null);
-                                  onDelete(notif.id);
-                                }}
-                              >
-                                {row}
-                              </SwipeRow>
-                            ) : (
-                              row
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </>
+      {allNotifications.length > 0 && (
+        // One line; where it doesn't fit (a tablet's list pane) "Mark all read" goes under.
+        <div data-bw-inbox-filters className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex items-center gap-2">
+            <Selector size="md" selected={filter === 'all'} onClick={() => setFilter('all')} count={rows.length}>
+              {t('All')}
+            </Selector>
+            <Selector size="md" selected={filter === 'unread'} onClick={() => setFilter('unread')} count={unreadCount}>
+              {t('Unread')}
+            </Selector>
+          </div>
+          {markable.length > 0 && onMarkAllAsRead && (
+            <PillButton variant="outline" size="sm" fullWidth={false} onClick={() => onMarkAllAsRead(markable)} className="ml-auto min-h-11">
+              {/* Its words are its name (WCAG 2.5.3): no shorter label on the face. */}
+              {t('Mark all read')}
+            </PillButton>
+          )}
+        </div>
+      )}
+      <SavedCopyLine savedAt={savedAt} />
+      {loadFailed && allNotifications.length === 0 ? (
+        <LoadFailed message={t('Couldn’t load your notifications')} onRetry={onRetry} retrying={retrying} />
+      ) : retrying && allNotifications.length === 0 ? (
+        // Still being read: not "No notifications yet" (a Wi-Fi that hangs).
+        <SkeletonRows lead="circle" count={5} />
+      ) : displayedRows.length === 0 ? (
+        <EmptyState title={allNotifications.length > 0 ? t('All caught up') : t('No notifications yet')}>
+          {filter === 'unread' ? t("No unread notifications. We'll ping you for invites, polls and payments.") : t("We'll ping you for invites, polls and payments.")}
+        </EmptyState>
+      ) : (
+        <>
+          {/* Named as on Home. */}
+          {section(t('Your turn'), pinned)}
+          {section(t('Sending'), sending)}
+          {section(
+            pinned.length + sending.length > 0 ? t('Other notifications') : t('Notifications'),
+            others,
+            // Beside what it clears; Undo is in its message, so nothing to confirm.
+            onClearAll && filter === 'all' && clearable.length > 0 && (
+              <PillButton
+                variant="outline"
+                size="sm"
+                fullWidth={false}
+                icon={<Trash2 className="w-4 h-4" />}
+                onClick={() => {
+                  haptic.delete();
+                  onClearAll(clearable);
+                }}
+                aria-label={`${t('Clear', { context: 'notifications' })}: ${pinned.length + sending.length > 0 ? t('Other notifications') : t('Notifications')}`}
+                className="min-h-11"
+              >
+                {t('Clear', { context: 'notifications' })}
+              </PillButton>
+            ),
+          )}
+        </>
+      )}
     </>
   );
   const renderDetail = () =>
@@ -830,7 +930,7 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
                           <span className="flex-1" />
                           <span className="bw-label-xs opacity-85">{formatTime(detailNotif.created_at)}</span>
                         </div>
-                        <h2 className="bw-display-lg [overflow-wrap:anywhere]">{shownTitle(detailNotif)}</h2>
+                        <h2 className="bw-display-lg [overflow-wrap:anywhere]"><NoteText text={shownTitle(detailNotif)} /></h2>
                         {shownBody(detailNotif) && <p className="bw-body-md">{shownBody(detailNotif)}</p>}
                       </div>
                     );
@@ -955,8 +1055,8 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
 
                         {canCheckConflicts &&
                           (conflicts.length > 0 ? (
-                            <div role="status" className="flex items-start gap-3 p-4 rounded-[24px] border border-warning">
-                              <AlertTriangle className="w-5 h-5 shrink-0 text-warning" />
+                            <div role="status" className="flex items-start gap-3 p-4 rounded-[24px] border-[1.5px] border-foreground">
+                              <AlertTriangle className="w-5 h-5 shrink-0" />
                               <div className="flex flex-col gap-1 min-w-0">
                                 <span className="bw-label-md text-foreground">
                                   {conflicts.length === 1 ? t('Schedule conflict') : t('{count} schedule conflicts', { count: conflicts.length })}
@@ -1057,7 +1157,7 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
     }
   };
   // Opened by a tap (not shown by itself beside the list): the answer to give is lit.
-  const answerScope = detailNotif && detailNotif !== allNotifications[autoIndex ?? -1] && needsAnswer(detailNotif) ? `notice-${detailNotif.id}` : null;
+  const answerScope = detailNotif && needsAnswer(detailNotif) ? `notice-${detailNotif.id}` : null;
   // Once for each tap: not again when a page opened over it is closed.
   const answerLit = useRef<string | null>(null);
   useEffect(() => {
@@ -1068,11 +1168,15 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
     }
   }, [shown, answerScope]);
   const answerSpot = answerScope ? { ...spotScope(answerScope), ...spot('answer'), 'data-spot-around': '' } : {};
-  const answerWord = (a: 'confirmed' | 'declined') => (a === 'confirmed' ? t('Going') : t("Can't make it"));
+  // The words of Home, the rows and the date's own page: a possible gig is "free", never "in".
+  const detailState = detailNotif ? stateOf(detailNotif) : null;
+  const possibleGig = !!detailState && ((detailState.kind === 'ask' && detailState.ask === 'possible') || (detailState.kind === 'answered' && detailState.possible));
+  const answerWord = (a: 'confirmed' | 'declined') => (a === 'declined' ? t("I can't") : possibleGig ? t("I'm free") : t("I'm in"));
   const renderDetailCta = () =>
     detailNotif && detailWaiting ? (
                 // Case 298 (and 76): kept on this phone, sent when the signal is back.
                 <div className="flex flex-col gap-3" data-testid={reaskWhen ? 'reask-answer' : 'inbox-answer-waiting'}>
+                  {/* The answer to the tap just made here: it stays in its place. */}
                   <div className="flex items-baseline justify-between gap-3 min-w-0">
                     <span className="bw-label-sm text-muted-foreground shrink-0">{t('Your answer')}</span>
                     <span className="bw-body-sm text-foreground text-right min-w-0">
@@ -1081,13 +1185,14 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
                   </div>
                   {onOpenRSVP && (
                     <PillButton variant="outline" onClick={() => openSheet(detailNotif, detailWaiting)}>
-                      {t('Change your answer')}
+                      {t('Change')}
                     </PillButton>
                   )}
                 </div>
     ) : reaskWhen && detailNotif && !(answered && onOpenRSVP) ? (
                 // Case 76: the new date of a gig I said no to, answered from the notice.
                 <div className="flex flex-col gap-3" data-testid="reask-answer">
+                  {/* What is asked: beside its two answers at every text size. */}
                   <div className="flex items-baseline justify-between gap-3 min-w-0">
                     <span className="bw-label-md text-foreground min-w-0">{reaskWhen.now}</span>
                     {reaskWhen.was && <span className="bw-body-sm text-muted-foreground shrink-0">{t('Was {date}', { date: reaskWhen.was })}</span>}
@@ -1114,26 +1219,22 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
                 // Side by side when they fit, stacked when they don't: "Change your answer" never
                 // runs past the edge (final total audit 12-18 proof round, phone portrait).
                 <div className="flex flex-wrap items-center gap-3" data-testid={reaskWhen ? 'reask-answer' : undefined}>
-                  <span
-                    className={cn(
-                      'inline-flex items-center justify-center gap-1.5 h-12 px-4 rounded-full bw-button-sm flex-[1_0_auto] min-w-0',
-                      myInviteAnswer === 'in' ? 'bg-success text-success-foreground'
-                        : myInviteAnswer === 'out' ? 'bg-destructive-solid text-white'
-                          : 'bg-foreground/10 text-foreground',
-                    )}
-                    aria-label={t('Your RSVP')}
-                  >
-                    {myInviteAnswer === 'in' && <Check className="w-4 h-4 shrink-0" aria-hidden />}
-                    <span className="truncate">{myInviteAnswer === 'in' ? t('Going') : myInviteAnswer === 'maybe' ? t('Maybe') : t("Can't make it")}</span>
+                  {/* Said, not a pill: only what follows is a button. */}
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 flex-[1_1_auto]">
+                    <span className="bw-label-sm text-muted-foreground">{t('Your answer')}</span>
+                    <span aria-label={t('Your RSVP')} data-testid="rsvp-answer" className="inline-flex items-center gap-1.5 whitespace-nowrap bw-body-md font-semibold text-foreground">
+                      {myInviteAnswer === 'in' && <Check className="w-4 h-4 shrink-0" aria-hidden />}
+                      {myInviteAnswer === 'maybe' ? t('Maybe') : answerWord(myInviteAnswer === 'in' ? 'confirmed' : 'declined')}
+                    </span>
                   </span>
                   {/* Case 115: answered in one tap, a note is one more (the sheet, with the answer kept). */}
                   {myInviteAnswer !== 'maybe' && (
-                    <PillButton variant="outline" fullWidth={false} className="flex-[1_0_auto]" onClick={() => detailNotif && openSheet(detailNotif, myInviteAnswer === 'in' ? 'confirmed' : 'declined')}>
+                    <PillButton variant="outline" size="md" fullWidth={false} className="shrink-0" onClick={() => detailNotif && openSheet(detailNotif, myInviteAnswer === 'in' ? 'confirmed' : 'declined')}>
                       {t('Add a note')}
                     </PillButton>
                   )}
-                  <PillButton variant="outline" fullWidth={false} className="flex-[1_0_auto]" onClick={() => detailNotif && openSheet(detailNotif, myInviteAnswer === 'in' ? 'confirmed' : myInviteAnswer === 'out' ? 'declined' : undefined)}>
-                    {t('Change your answer')}
+                  <PillButton variant="outline" size="md" fullWidth={false} className="shrink-0" onClick={() => detailNotif && openSheet(detailNotif, myInviteAnswer === 'in' ? 'confirmed' : myInviteAnswer === 'out' ? 'declined' : undefined)}>
+                    {t('Change')}
                   </PillButton>
                 </div>
               ) : detailNotif?.type === 'event_invite' ? (
@@ -1144,7 +1245,7 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
                     className="flex-[0_0_40%]"
                     onClick={() => (onOpenRSVP && detailNotif ? openSheet(detailNotif, 'declined') : handleAction('decline_event'))}
                   >
-                    {t("Can't make it")}
+                    {answerWord('declined')}
                   </PillButton>
                   <PillButton
                     className="flex-1"
@@ -1157,7 +1258,7 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
                       else handleAction('accept_event');
                     }}
                   >
-                    {t('Going')}
+                    {answerWord('confirmed')}
                   </PillButton>
                 </div>
               ) : isPollType ? (
@@ -1169,8 +1270,8 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
                   >
                     {viewingIndex !== null && !split ? t('Back') : t('Close')}
                   </PillButton>
-                  <PillButton className="flex-1" icon={<Calendar className="w-[18px] h-[18px]" />} onClick={() => detailNotif && onOpenPoll?.(detailNotif)}>
-                    {detailNotif?.type === 'rehearsal_poll' ? t('Vote on dates') : t('View proposal')}
+                  <PillButton spoken={detailNotif?.type === 'rehearsal_poll' ? t('Vote on dates') : undefined} className="flex-1" icon={<Calendar className="w-[18px] h-[18px]" />} onClick={() => detailNotif && onOpenPoll?.(detailNotif)}>
+                    {detailNotif?.type === 'rehearsal_poll' ? t('Vote') : t('View proposal')}
                   </PillButton>
                 </div>
               ) : detailNotif && isSubNotEmailed(detailNotif) ? (
@@ -1234,28 +1335,20 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
           {isListView ? renderListHeader() : renderDetailHeader()}
           {/* ═══ SCROLLABLE BODY ═══ */}
           {/* A tab stop: a detail with no buttons still scrolls by keyboard. */}
-          <div data-bw-notif-scroll className="flex-1 overflow-y-auto px-4 pt-4 pb-6" tabIndex={0}>
+          <div data-bw-notif-scroll className="flex-1 overflow-y-auto px-4 pt-1 pb-6" style={isListView ? { paddingBottom: 'calc(var(--safe-bottom) + 96px)' } : undefined} tabIndex={0}>
             <div className="max-w-xl mx-auto w-full flex flex-col gap-4">
               {isListView ? renderList() : renderDetail()}
             </div>
           </div>
 
-          {/* ═══ CTA BAR ═══ (Laptop pose: Close is already in the Deck bar) */}
-          <div
-            ref={barRef}
-            className={cn('shrink-0 bg-background px-4 pt-3', isListView && 'bw-tabletop-hidden')}
-            style={{ paddingBottom: 'calc(var(--safe-bottom) + 16px)' }}
-          >
-            <div className="max-w-xl mx-auto w-full">
-              {isListView ? (
-                <PillButton variant="dark" onClick={handleClose}>
-                  {t('Close notifications')}
-                </PillButton>
-              ) : (
+          {/* ═══ CTA BAR ═══ A notice's own page only: the list closes with its X and Back. */}
+          {!isListView && (
+            <div ref={barRef} className="shrink-0 bg-background px-4 pt-3" style={{ paddingBottom: 'calc(var(--safe-bottom) + 16px)' }}>
+              <div className="max-w-xl mx-auto w-full">
                 <div {...answerSpot}>{renderDetailCta()}</div>
-              )}
+              </div>
             </div>
-          </div>
+          )}
         </motion.div>
       )}
       {isOpen && split && (
@@ -1284,13 +1377,20 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
           {renderListHeader()}
           {/* ═══ SCROLLABLE BODY ═══ */}
           {/* A tab stop: a detail with no buttons still scrolls by keyboard. */}
-          <div data-bw-notif-scroll className="flex-1 overflow-y-auto px-4 pt-4 pb-6" tabIndex={0}>
+          <div data-bw-notif-scroll className="flex-1 overflow-y-auto px-4 pt-1 pb-6" tabIndex={0}>
             <div className="max-w-xl mx-auto w-full flex flex-col gap-4">
               {renderList()}
             </div>
           </div>
         </motion.div>
         <AnimatePresence>
+      {!detailNotif && !behind && !wide && (
+        // The open Duo, nothing picked yet: what is picked opens here, the real page. On a tablet or a computer the
+        // list is one page until then (tablet.css): opening one by itself would mark it read.
+        <div key="notifications-none" data-bw-pane-empty="" className="bw-pane-detail pointer-events-auto fixed inset-0 z-[101] flex flex-col bg-background text-foreground">
+          <EmptyPane>{t('Tap a notification to open it here.')}</EmptyPane>
+        </div>
+      )}
       {detailNotif && !behind && (
         <motion.div
           key={"notifications-detail"}

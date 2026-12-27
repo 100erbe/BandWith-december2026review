@@ -34,7 +34,7 @@ export const authSteps = stepsFor(auth, {
     start: async () => {},
     expired: async ({ app }) => {
       await expect(alert(app)).toContainText(app.t('Link expired'));
-      await expect(app.button('Send a new link').first()).toBeVisible();
+      await expect(app.button('Send link').first()).toBeVisible();
       await expect(app.button('Back to sign in').first()).toBeVisible();
       await expect(app.page.getByText(app.t('Completing sign in...'))).toHaveCount(0);
       await app.check('expired reset link');
@@ -48,12 +48,12 @@ export const authSteps = stepsFor(auth, {
     checkEmail: async ({ app }) => {
       await expect(app.page.getByText(app.t('Check your email')).first()).toBeVisible();
       await expect(app.page.getByText(EMAIL).first()).toBeVisible();
-      await expect(app.button('Back to sign in').first()).toBeVisible();
+      await expect(app.button('Sign in').first()).toBeVisible();
       await app.check('check your email');
     },
     serverError: async ({ app }) => {
       await expect(alert(app)).toContainText(app.t('Sign-in didn’t complete'));
-      await expect(app.button('Send a new link')).toHaveCount(0);
+      await expect(app.button('Send link')).toHaveCount(0);
       await expect(app.button('Back to sign in').first()).toBeVisible();
       await app.check('sign-in error');
     },
@@ -84,17 +84,18 @@ export const authSteps = stepsFor(auth, {
       await app.page.goto(SERVER_ERROR);
     },
     SEND_NEW_LINK: async ({ app }) => {
-      await app.button('Send a new link').first().click();
+      await app.button('Send link').first().click();
       await expect(app.page).not.toHaveURL(/auth\/callback/);
       await app.settle();
     },
     SEND_RESET_LINK: async ({ app }) => {
       await emailField(app).fill(EMAIL);
-      await app.button('Send reset link').first().click();
+      await app.button('Send link').first().click();
       await app.settle();
     },
     BACK_TO_SIGN_IN: async ({ app }) => {
-      await app.button('Back to sign in').first().click();
+      // The dead link's page says "Back to sign in"; "Check your email" has it as its main button, "Sign in".
+      await app.button('Back to sign in').or(app.button('Sign in')).first().click();
       await expect(app.page).not.toHaveURL(/auth\/callback/);
       await app.settle();
     },

@@ -10,7 +10,7 @@ import { describe, expect, it as test } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { readFileSync, readdirSync, statSync } from 'fs';
 import path from 'path';
-import { PAGES, englishPage } from '../tools/pages';
+import { PAGES, SITE_ROOT, englishPage } from '../tools/pages';
 import { finalizePage, translatorFor, type Misses } from '../tools/i18n';
 import { it as IT } from '../src/i18n/dict/it';
 import { es as ES } from '../src/i18n/dict/es';
@@ -19,7 +19,7 @@ import { SAME } from '../src/i18n/same';
 import { basePath, langOfPath, localizeHref, pathIn } from '../src/i18n/langs';
 import { languageFor, suggestion, placeName } from '../src/i18n/suggest';
 import { SLOTS, OTHERS } from '../src/ui/demos/rehearsals-polls';
-import { WORDS } from '../src/content/homeData';
+import { HERO_FACES } from '../src/content/homeData';
 
 const FILES = Object.values(PAGES);
 
@@ -35,7 +35,8 @@ function scriptText(): Map<string, string> {
     return statSync(p).isDirectory() ? walk(p) : p.endsWith('.ts') && !p.endsWith(path.join('maker', 'pdf.ts')) ? [p] : [];
   });
   const out = new Map<string, string>();
-  for (const f of walk(path.resolve(__dirname, '../src/ui'))) {
+  // 12-26: who a sub is on the Privacy page is written by a script from content/, and stayed English.
+  for (const f of [...walk(path.resolve(__dirname, '../src/ui')), path.resolve(__dirname, '../src/content/roles.ts')]) {
     const src = readFileSync(f, 'utf8');
     for (const m of src.matchAll(/'((?:[^'\\\n]|\\.)*)'|`([^`]*)`/g)) {
       const lit = (m[1] ?? m[2]).replace(/\\'/g, "'");
@@ -58,8 +59,8 @@ function scriptText(): Map<string, string> {
 
 /** Sentence starts and ends around a value, and code that reads like words. */
 const NOT_SENTENCES = new Set([
-  'Gig confirmed by', 'Nov · 8:30 PM · Glenwood Manor', 'Sara’s phone · her own fee,', 'Ivo answered · Leo reads', 'Leo asked',
-  'Leo cancelled the request · Ivo reads', 'Oct 12,', 'Accepted by', 'Client opens the link · Leo’s quote moves to', 'Leo taps',
+  'Gig confirmed by', 'Sara’s phone · her own fee,', 'Ivo answered · Leo reads', 'Leo asked',
+  'Leo canceled the request · Ivo reads', 'Accepted by', 'Client opens the link · Leo’s quote moves to', 'Leo taps',
   'Message sent · Leo’s quote moves to', 'Leo taps Lock in on', 'Rehearsal locked in for', 'Sara can make', 'Sara takes back',
   'Key of', 'Original key,', 'Your screen is back in', 'Your screen: key of', 'Beta 52', 'We’ll write to', 'You’re', 'You’re already',
   'Leo →', '% from the left,', '% from the back', 'Auto in', '14px sans-serif', 'PDF ready, on', 'Moved to', 'Place', 'Write a whole number from', 'Break,', 'Length, song', 'BPM on every phone', 'BPM over Bluetooth · the web app misses it', 's phone (admin) and Ivo M.',
@@ -68,7 +69,7 @@ const NOT_SENTENCES = new Set([
 describe('text written by scripts', () => {
   const pieces = [...scriptText()].filter(([p]) => !NOT_SENTENCES.has(p));
   for (const [lang, dict] of [['it', IT], ['es', ES]] as const) {
-    test(`${lang}: every sentence in src/ui has a translation`, () => {
+    test(`${lang}: every sentence in src/ui and the roles has a translation`, () => {
       const t = makeTranslator(lang, dict, SAME);
       const missing = pieces.filter(([p]) => !t.skip(p) && t.text(p) == null).map(([p, f]) => `${f}: ${p}`);
       expect(missing).toEqual([]);
@@ -98,7 +99,7 @@ describe('text written by scripts', () => {
 
 // 12-24: "{x} · {num} BPM", added for the setlist maker's songs, took "Count-in · {n} BPM" on the Live demo: it went back to English.
 describe('one pattern never takes the words of another', () => {
-  const SLOT = /\{(n|num|usd|x|t|d)\}/g, FILL: Record<string, string> = { n: '12', num: '100', usd: '$1,900', x: 'Valerie', t: '8:30 PM', d: 'Tue, Dec 8' };
+  const SLOT = /\{(n|num|usd|x|t|dl|d|md|mo)\}/g, FILL: Record<string, string> = { n: '12', num: '100', usd: '$1,900', x: 'Valerie', t: '8:30 PM', d: 'Tue, Dec 8', dl: 'Tuesday, December 8', md: 'Dec 8', mo: 'December' };
   const said = (key: string) => key.replace(SLOT, (_, s: string) => FILL[s]);
   /** A pattern with no words of its own around its slots, or whose translation is itself. */
   const empty = (key: string, value: string) => key === value || !/\p{L}{2}/u.test(key.replace(SLOT, ' ').replace(/<[^>]*>/g, ' ').replace(/\b(BPM|AM|PM|min)\b/g, ' '));
@@ -142,13 +143,13 @@ describe('the kit pads on the home', () => {
   }
 });
 
-// 12-11: the same for the words on the hero pads of the home (content/homeData.ts WORDS) and of
+// 12-11: the same for the words on the hero pads of the home (content/homeData.ts HERO_FACES) and of
 // every feature page (look3d/features.ts): "Nearby", "3 free", "All of it", "Own part" stayed English.
 describe('the hero pads', () => {
   const lit = (src: string) => [...src.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'").replace(/^~/, '')).filter((x) => x && x[0] !== '@');
-  const home = WORDS.flatMap((w) => w[5].flat()).map((x) => x.replace(/^~/, '')).filter((x) => x && x[0] !== '@');
+  const home = HERO_FACES.flat().map((x) => x.replace(/^~/, '')).filter((x) => x && x[0] !== '@');
   const feat = readFileSync(path.resolve(__dirname, '../src/look3d/features.ts'), 'utf8').split('\n').filter((l) => /^\s+['\w-]+: \[\[/.test(l)).flatMap((l) => lit(l.slice(l.indexOf('[['))));
-  test('the faces are read', () => { expect(home).toContain('Nearby'); expect(feat).toContain('All of it'); });
+  test('the faces are read', () => { expect(home).toContain('Load-in'); expect(feat).toContain('All of it'); });
   // "Free" is a plan's name too, and stays English wherever it is one: on a pad it is a word, with one of its own.
   test('"Free" on a pad is a short word of the language, not the plan’s name', () => {
     const src = readFileSync(path.resolve(__dirname, '../src/look3d/faces.ts'), 'utf8');
@@ -232,7 +233,7 @@ describe('built pages in Italian and Spanish', () => {
     const html = finalizePage(englishPage('index.html'), 'index.html', 'en');
     const doc = new JSDOM(html).window.document;
     expect(doc.documentElement.lang).toBe('en');
-    expect(doc.title).toBe('BandWith – Band Management App for Gigs, Rehearsals & Setlists');
+    expect(doc.title).toBe('BandWith – Band Manager App for Gigs, Rehearsals & Setlists');
     expect(doc.querySelector('footer [data-lang-switch] [aria-current="page"]')?.textContent).toBe('EN');
     expect(doc.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://bandwith.fun/');
   });
@@ -304,7 +305,7 @@ describe('translator', () => {
   test('a <noscript> the browser sees as text is left alone; the build, which sees its elements, translates it', () => {
     const dom = new JSDOM('<main><noscript></noscript></main>');
     dom.window.document.querySelector('noscript')!.textContent = '<p class="ytns"><a href="https://example.com/">Guarda il film su YouTube</a></p>';
-    const live = makeTranslator('it', IT, SAME);
+    const live = makeTranslator('it', { 'Watch the film on YouTube': 'Guarda il film su YouTube' }, SAME);
     translateTree(dom.window.document.body, live);
     expect([...live.misses]).toEqual([]);
     const built = new JSDOM('<main><noscript><p><a href="https://example.com/">Watch the film on YouTube</a></p></noscript></main>');
@@ -392,6 +393,30 @@ describe('already in the language (data-i18n-skip)', () => {
   });
   test('the calendar demo’s conflict hint, button inside, translates whole', () => {
     const t = makeTranslator('it', IT, SAME);
-    expect(t.html('Nov 9 has a rehearsal — <button type="button" data-k="nf" data-act="day" data-day="10">Nov 10</button> is free.')).toMatch(/^Il 9 nov c’è una prova — il <button[^>]*>.+<\/button> è libero\.$/);
+    expect(t.html('Nov 8 has a rehearsal — <button type="button" data-k="nf" data-act="day" data-day="9">Nov 9</button> is free.')).toMatch(/^8 nov: c’è una prova — <button[^>]*>9 nov<\/button> è libero\.$/);
+  });
+});
+
+describe('no sentence carries the translation of another one', () => {
+  // 12-26: eight lines pasted one after the other had slipped by five. Every key was there, so nothing else noticed.
+  const bare = (s: string) => s.replace(/<[^>]+>/g, '').trim();
+  test.each([['it', IT], ['es', ES]] as const)('%s: a question stays a question, a line stays about as long', (_lang, dict) => {
+    const off = Object.entries(dict).filter(([en, tr]) => {
+      const [a, b] = [bare(en), bare(tr)];
+      if (a.endsWith('?')) return !b.endsWith('?');
+      return a.length >= 25 && (b.length / a.length < 0.5 || b.length / a.length > 2.1);
+    });
+    expect(off).toEqual([]);
+  });
+});
+
+describe('one Spanish word for one thing', () => {
+  // 12-26: ordenador and computadora, teléfono and móvil, tablet and tableta were on the same pages. The app says the first of each.
+  test('teléfono, ordenador, tablet, in every dictionary', () => {
+    for (const f of ['es', 'guides.es', 'preview.es']) {
+      const d = JSON.parse(readFileSync(path.join(SITE_ROOT, `src/i18n/dict/${f}.json`), 'utf8')) as Record<string, string>;
+      const bad = Object.values(d).filter((v) => /\b(m[óo]vil(es)?|celular(es)?|computador[ae]?s?|tabletas?)\b/i.test(v));
+      expect(bad, f).toEqual([]);
+    }
   });
 });

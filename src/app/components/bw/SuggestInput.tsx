@@ -1,4 +1,5 @@
 import React from 'react';
+import { HintField } from '@/app/components/bw/HintField';
 import { Check } from '@/app/components/icons';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/app/components/ui/utils';
@@ -35,6 +36,7 @@ export const SuggestInput = React.forwardRef<HTMLInputElement, SuggestInputProps
     const offer = !value && !!suggestion?.trim();
     return (
       <span className={cn('relative flex items-center min-w-0 w-full', className)}>
+        <HintField hint={suggestion?.trim() || placeholder} className="flex-1">
         <input
           ref={inner}
           value={value}
@@ -44,6 +46,7 @@ export const SuggestInput = React.forwardRef<HTMLInputElement, SuggestInputProps
           className={cn(inputClassName, 'placeholder:text-muted-foreground/60', offer && 'pr-12')}
           {...rest}
         />
+        </HintField>
         {offer && (
           <button
             type="button"
@@ -56,7 +59,7 @@ export const SuggestInput = React.forwardRef<HTMLInputElement, SuggestInputProps
               onValueChange(suggestion!.trim());
               inner.current?.focus();
             }}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center bg-foreground/[0.08] text-foreground cursor-pointer active:scale-90 transition-transform"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 after:absolute after:-inset-1 after:content-[''] rounded-full flex items-center justify-center bg-foreground/[0.08] text-foreground cursor-pointer active:scale-90 transition-transform"
           >
             <Check className="w-4 h-4" aria-hidden />
           </button>
@@ -88,7 +91,7 @@ export const SuggestionAccept: React.FC<{ value: string; suggestion?: string | n
       data-testid="suggestion-accept"
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => onAccept(s)}
-      className="-mr-2 w-9 h-9 shrink-0 rounded-full flex items-center justify-center bg-foreground/[0.08] text-foreground cursor-pointer active:scale-90 transition-transform"
+      className="relative -mr-2 w-9 h-9 after:absolute after:-inset-1 after:content-[''] shrink-0 rounded-full flex items-center justify-center bg-foreground/[0.08] text-foreground cursor-pointer active:scale-90 transition-transform"
     >
       <Check className="w-4 h-4" aria-hidden />
     </button>

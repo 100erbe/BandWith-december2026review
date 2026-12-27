@@ -16,19 +16,31 @@ export const SIGNUP_SPOTS = ['site-hero', 'site-nav', 'site-menu', 'site-get-web
 export type SignupSpot = (typeof SIGNUP_SPOTS)[number];
 export const signupUrl = (spot: SignupSpot) => `${APP_URL}/?start=signup&src=${spot}`;
 
+/**
+ * The quiet way in under a "Start free" that leads to a store (core/startDoor.ts): shown only then
+ * (html[data-store], look/frame.css). On a computer the button is the browser already.
+ */
+export const viaWeb = (spot: SignupSpot, words = 'or use it in your browser') => `<a class="viaweb" href="${signupUrl(spot).replace('&', '&amp;')}">${words}</a>`;
+
 /** The free tools that lead to the app after a file or a copy, and over a sheet opened from a link (ui/maker/invite.ts). */
 export type ToolSpot = Extract<SignupSpot, `tool-${string}`>;
 export type Tool = 'setlist' | 'stage-plot' | 'rider' | 'contract' | 'invoice';
 
 /**
- * Can the app take a setlist along at sign-up? OFF until the app that reads it
- * is out. On, the setlist maker's card and strip say "Bring this setlist with
+ * Can the app take a setlist along at sign-up? ON since 2.0, the first app that reads it. On, the setlist maker's card and strip say "Bring this setlist with
  * you", and their button opens
  *   https://app.bandwith.fun/?start=signup&src=tool-setlist#setlist=<code>
  * with the code of a shared link (ui/setlistMaker/model.ts, encode), written at
  * the click from the list as it is then. Off, no page says it.
  */
-export const SETLIST_HANDOFF_LIVE: boolean = false;
+export const SETLIST_HANDOFF_LIVE: boolean = true;
+
+/**
+ * The parts of a MusicXML score (a part for each player, the bar that lights up). ON since 2.0: the app shows them to
+ * everybody. It goes with the Academy's switch `scores` (academy/content/switches.json), and
+ * test/sheet-music.test.ts refuses one without the other. Off, no page says it.
+ */
+export const SCORES_LIVE: boolean = true;
 
 /** "Try it first, no account": the Live demo, landing on "You lead. They follow." with the demo under it (content/pageRender.ts, id="try"). */
 export const STAGE_DEMO_URL = '/features/stage/#try';

@@ -1,6 +1,6 @@
 import { expect } from '../fixtures';
 import type { App } from '../fixtures';
-import { escapeRe, eventDetail, eventOption, eventOptionRows, openEvent, SEED } from '../support/flows';
+import { escapeRe, eventDetail, eventOption, eventOptionRows, openEvent, quoteMenu, quoteMore, quotePage, SEED } from '../support/flows';
 import { quote } from './quote.model.ts';
 import { stepsFor, type Ctx } from './steps.ts';
 
@@ -21,7 +21,7 @@ async function dbEvent(app: App, title: string) {
 }
 
 /** The quote's row in the Quotes list. */
-const quoteRow = (app: App) => app.page.getByRole('button', { name: new RegExp(`Rachel Kim ${escapeRe(EVENT)}`) }).filter({ visible: true }).first();
+const quoteRow = (app: App) => app.page.getByRole('button', { name: new RegExp(`${escapeRe(EVENT)}.*Rachel Kim`) }).filter({ visible: true }).first();
 
 /** Marking it as sent closes the quote, back on the list: open it again, as a user would. */
 async function reopenQuote(app: App) {
@@ -43,15 +43,16 @@ export const quoteSteps = stepsFor(quote, {
       await expect(app.page.getByRole('button', { name: app.t('Home'), exact: true }).first()).toBeVisible();
     },
     draft: async ({ app }) => {
-      await expect(app.page.getByText('Q-2026-0012').first()).toBeVisible();
-      await expect(btn(app, 'Mark as sent')).toBeVisible();
+      await expect(app.page.getByText(/Q-\d{4}-0012/).first()).toBeVisible();
+      await expect((await quoteMenu(app)).getByRole('button', { name: new RegExp(`^${app.t('Mark as sent')}`) })).toBeVisible();
+      await app.page.keyboard.press('Escape');
       for (const b of answerButtons(app)) await expect(b).toHaveCount(0);
       await app.check('quote draft');
     },
     sent: async ({ app }) => {
       await expect(app.page.getByText(app.t('Client answered by phone or in person?'))).toBeVisible();
       for (const b of answerButtons(app)) await expect(b).toBeVisible();
-      await expect(btn(app, 'Mark as sent')).toHaveCount(0);
+      await expect(app.page.getByTestId('quote-state').filter({ visible: true }).last()).not.toHaveText(app.t('Not sent yet'));
       expect((await dbQuote(app)).status).toBe('sent');
       await app.check('quote sent');
     },
@@ -62,9 +63,9 @@ export const quoteSteps = stepsFor(quote, {
       await app.check('quote declined');
     },
     accepted: async ({ app }) => {
-      // Next steps (148): the deposit it asks for comes first; the gig is made from its row.
-      await expect(btn(app, 'Mark deposit received')).toBeVisible();
-      await expect(btn(app, 'Create gig')).toBeVisible();
+      // The gig first, as in the list; the deposit is marked from its row.
+      await expect(btn(app, 'Mark deposit received', false)).toBeVisible();
+      await expect(btn(app, 'Create gig from quote')).toBeVisible();
       await expect(btn(app, 'Prepare contract')).toBeVisible();
       expect((await dbQuote(app)).status).toBe('accepted');
       await app.check('quote accepted');
@@ -103,7 +104,7 @@ export const quoteSteps = stepsFor(quote, {
     },
     quoteAgain: async (c) => {
       const { app } = c;
-      await expect(eventDetail(app).getByRole('button', { name: app.t('CONFIRM AS GIG') })).toBeVisible();
+      await expect(eventDetail(app).getByRole('button', { name: app.t('Confirm gig') })).toBeVisible();
       expect(await eventOptionRows(app), 'no Revert to quote').not.toContain('revert');
       await expect.poll(async () => (await dbEvent(app, EVENT))?.status).toBe('tentative');
       await expect.poll(async () => (await dbQuote(app)).status).toBe('sent');
@@ -112,7 +113,7 @@ export const quoteSteps = stepsFor(quote, {
     tentativeQuote: async (c) => {
       const { app } = c;
       c.data.title = JAZZ;
-      await expect(eventDetail(app).getByRole('button', { name: app.t('CONFIRM AS GIG') })).toBeVisible();
+      await expect(eventDetail(app).getByRole('button', { name: app.t('Confirm gig') })).toBeVisible();
       expect(await eventOptionRows(app), 'no Revert to quote').not.toContain('revert');
       await app.check('tentative gig (quote)');
     },
@@ -133,11 +134,11 @@ export const quoteSteps = stepsFor(quote, {
   },
   events: {
     OPEN_DRAFT_QUOTE: async ({ app }) => {
-      await app.page.getByRole('button', { name: new RegExp(`${escapeRe(EVENT)}.*Q-2026-0012`) }).first().click();
+      await app.page.getByRole('button', { name: new RegExp(`${escapeRe(EVENT)}.*Q-\\d{4}-0012`) }).first().click();
       await app.settle();
       // Home's quote row opens the quote itself (UX audit 12-15 A-11); a list row still opens it from the list.
-      const sent = btn(app, 'Mark as sent');
-      const row = app.page.getByRole('button', { name: new RegExp(`Rachel Kim ${escapeRe(EVENT)}`) }).first();
+      const sent = quotePage(app);
+      const row = app.page.getByRole('button', { name: new RegExp(`${escapeRe(EVENT)}.*Rachel Kim`) }).first();
       await expect(sent.or(row).first()).toBeVisible();
       if (!(await sent.isVisible())) {
         await row.click();
@@ -145,7 +146,7 @@ export const quoteSteps = stepsFor(quote, {
       }
     },
     MARK_SENT: async ({ app }) => {
-      await btn(app, 'Mark as sent').click();
+      await quoteMore(app, 'Mark as sent');
       await app.settle();
     },
     CLIENT_DECLINES: async ({ app }) => {
@@ -162,7 +163,7 @@ export const quoteSteps = stepsFor(quote, {
       await app.settle();
     },
     CREATE_GIG: async ({ app }) => {
-      await btn(app, 'Create gig').click();
+      await btn(app, 'Create gig from quote').click();
       await expect(app.page.getByText(app.t('Gig created from the quote')).or(app.page.getByText(app.t('Gig confirmed'))).first()).toBeVisible();
       await app.settle();
     },
@@ -191,7 +192,7 @@ export const quoteSteps = stepsFor(quote, {
       await app.settle();
     },
     CONFIRM_AS_GIG: async ({ app }) => {
-      await eventDetail(app).getByRole('button', { name: app.t('CONFIRM AS GIG') }).click();
+      await eventDetail(app).getByRole('button', { name: app.t('Confirm gig') }).click();
     },
     UNDO: async ({ app }) => {
       await btn(app, 'UNDO').click();
@@ -201,9 +202,9 @@ export const quoteSteps = stepsFor(quote, {
     OPEN_PAST_GIG: async ({ app }) => {
       await app.tab('Calendar');
       await app.page.getByRole('button', { name: app.t('Search events'), exact: true }).filter({ visible: true }).first().click();
-      await app.page.getByPlaceholder(app.t('Search title, venue, city, client…')).filter({ visible: true }).first().fill('Summer Fest');
+      await app.page.getByPlaceholder(app.t('Search title, venue, city, client…')).filter({ visible: true }).first().fill('Uptown Fest');
       await app.settle();
-      await app.page.getByRole('dialog', { name: app.t('Search events') }).last().getByRole('button', { name: /Summer Fest Opening/i }).first().click();
+      await app.page.getByRole('dialog', { name: app.t('Search events') }).last().getByRole('button', { name: /Uptown Fest Opening/i }).first().click();
       await app.settle();
     },
     OPEN_REHEARSAL: ({ app }) => openEvent(app, SEED.rehearsalTomorrow),

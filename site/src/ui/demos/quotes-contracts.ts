@@ -1,5 +1,6 @@
 import { gsap } from 'gsap';
 import { clock12 } from '../../core/time';
+import { dayLabel, DEMO, monthDay } from '../../content/demoDates';
 
 /**
  * "Be the client": the client's quote page (left, static markup in
@@ -7,7 +8,7 @@ import { clock12 } from '../../core/time';
  * the Academy (client-confirmation, quote-statuses, quote-to-gig) and the app's
  * QuoteClientLink: Viewed on the first visit, Discussing on a message before an
  * answer, then Accepted or Declined; a declined quote can still be accepted;
- * the client's yes doesn't make the gig, Leo's Create gig from quote does.
+ * the client's yes doesn't make the gig, Leo's Create gig does.
  * Notification titles follow migration 099. No payments of any kind.
  */
 
@@ -20,15 +21,16 @@ export type QState = {
 
 const CLIENT = 'Emma Parker';
 const TITLE = 'Hudson Valley Wedding';
-const REF = 'Q-2026-0014';
+const REF = DEMO.quoteRef;
+const SENT = monthDay(DEMO.quoteSent);
 const TOTAL = '$2,400.00';
 
-const stamp = (m: number) => `Oct 12, ${clock12(18 * 60 + 40 + m)}`;
+const stamp = (m: number) => `${SENT}, ${clock12(18 * 60 + 40 + m)}`;
 const tick = (s: QState) => ({ ...s, minute: s.minute + 1 });
 
 export const initialQuote = (): QState => ({
   status: 'sent', viewed: false, messages: [], name: '', reason: '', answeredAt: '', gig: false, minute: 0,
-  history: [{ kind: 'sent', text: 'Sent via WhatsApp', at: 'Oct 12, 6:32 PM' }],
+  history: [{ kind: 'sent', text: 'Sent via WhatsApp', at: `${SENT}, 6:32 PM` }],
 });
 
 export function viewQuote(s: QState): QState {
@@ -54,30 +56,23 @@ export function declineQuote(s: QState, reason: string): QState {
 }
 export const createGig = (s: QState): QState => (s.status === 'accepted' ? { ...s, gig: true } : s);
 
-/** The four steps of Client confirmation, as QuoteClientLink lights them. */
-export function steps(s: QState) {
-  const final = s.status === 'accepted' || s.status === 'declined';
-  return [
-    { label: 'Sent', done: true, current: s.status === 'sent' },
-    { label: 'Viewed', done: s.viewed, current: s.status === 'viewed' },
-    { label: 'Discussing', done: s.messages.length > 0, current: s.status === 'discussing' },
-    { label: s.status === 'declined' ? 'Declined' : 'Accepted', done: final, current: final },
-  ];
-}
-export const statusLabel = (s: QState) => steps(s).find((x) => x.current)?.label ?? 'Sent';
+/** The quote's state in its header, and the line that says where it stands (the app's quoteTurn.ts). */
+const LABEL: Record<QStatus, string> = { sent: 'Sent', viewed: 'Viewed', discussing: 'Discussing', accepted: 'Accepted', declined: 'Declined' };
+export const statusLabel = (s: QState) => LABEL[s.status];
+export const whereItStands = (s: QState) => ({
+  sent: 'Sent, not opened yet', viewed: 'Opened, no answer yet', discussing: 'Asked you a question', accepted: 'Accepted, no gig yet', declined: 'Declined',
+}[s.status]);
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
 function phoneHtml(s: QState) {
-  const st = steps(s);
-  const stepper = st.map((x) => `<li class="qdp__step${x.done ? ' is-done' : ''}${x.current ? ' is-cur' : ''}${x.label === 'Declined' && x.done ? ' is-no' : ''}"${x.current ? ' aria-current="step"' : ''}><i></i><span>${x.label}</span></li>`).join('');
   let answer = '';
   if (s.status === 'accepted' && s.gig) {
     answer = `<div class="qdp__gig" data-qd-gig><p class="qdp__k"><span class="qdp__dot"></span>Gig · Confirmed</p><p class="qdp__gt">${TITLE}</p>` +
-      `<p class="qdp__gm">Sat, Nov 21, 2026 · 8:30 PM · Glenwood Manor, Rhinebeck, NY</p><p class="qdp__gs">On the lineup’s calendars, each musician with their own fee.</p></div>`;
+      `<p class="qdp__gm">${dayLabel(DEMO.gig)} · 8:30 PM · Glenwood Manor, Rhinebeck, NY</p><p class="qdp__gs">On the lineup’s calendars, each musician with their own fee.</p></div>`;
   } else if (s.status === 'accepted') {
     answer = `<div class="qdp__acc"><p>Accepted by ${esc(s.name)} on ${s.answeredAt} · version 1</p><p class="qdp__dim">A recorded acceptance, not a signature: formal signing stays in Contracts.</p>` +
-      `<button type="button" class="qdp__b qdp__b--white" data-qd-act="gig" data-k="gig">Create gig from quote</button></div>`;
+      `<button type="button" class="qdp__b qdp__b--lime" data-qd-act="gig" data-k="gig">Create gig</button></div>`;
   } else if (s.status === 'declined' && s.reason) {
     answer = `<div class="qdp__card"><p>Declined: “${esc(s.reason)}”</p></div>`;
   }
@@ -86,11 +81,11 @@ function phoneHtml(s: QState) {
     : '';
   const hist = s.history.map((h) => `<li><span>${esc(h.text)}</span><time>${h.at}</time></li>`).join('');
   return `<div class="qdp__screen" data-qd-screen>` +
-    `<p class="qdp__k">Quote · ${REF}</p><p class="qdp__t">${TITLE}</p><p class="qdp__gm">Sat, Nov 21 · Glenwood Manor · ${TOTAL}</p>` +
-    `<div class="qdp__head"><p class="qdp__h2">Client confirmation</p><span class="qdp__tag" data-s="${s.status}">${statusLabel(s)}</span></div>` +
-    `<ol class="qdp__steps" aria-label="Client confirmation">${stepper}</ol>` +
+    `<div class="qdp__top" data-s="${s.status}"><p class="qdp__k">Quote · ${REF}</p><p class="qdp__t">${TITLE}</p><p class="qdp__gm">${dayLabel(DEMO.gig)} · Glenwood Manor · ${TOTAL}</p>` +
+    `<span class="qdp__tag" data-s="${s.status}">${statusLabel(s)}</span></div>` +
+    (s.gig ? '' : `<p class="qdp__where"><span class="qdp__dot"></span>${whereItStands(s)}</p>`) +
     answer + convo +
-    `<div class="qdp__card"><p class="qdp__h3">Quote history</p><ul class="qdp__hist">${hist}</ul></div>` +
+    `<div class="qdp__card"><p class="qdp__h3">What happened</p><ul class="qdp__hist">${hist}</ul></div>` +
     `</div><div class="qdp__toast" data-qd-toast aria-hidden="true"></div>`;
 }
 
@@ -155,7 +150,7 @@ export function initQuotesDemo(root: HTMLElement | null, reduce: boolean) {
     const scr = phone.querySelector<HTMLElement>('[data-qd-screen]');
     if (scr) scr.scrollTop = scroll;
     if (changed && !reduce) {
-      gsap.fromTo(phone.querySelectorAll('.qdp__step.is-cur i, .qdp__tag'), { scale: 0.6, transformOrigin: 'left center' }, { scale: 1, duration: 0.5, ease: 'back.out(2)' });
+      gsap.fromTo(phone.querySelectorAll('.qdp__tag'), { scale: 0.6, transformOrigin: 'left center' }, { scale: 1, duration: 0.5, ease: 'back.out(2)' });
       const gig = phone.querySelector('[data-qd-gig]');
       if (gig) gsap.fromTo(gig, { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: 0.55 });
     }
@@ -170,7 +165,7 @@ export function initQuotesDemo(root: HTMLElement | null, reduce: boolean) {
     if (decline) { decline.hidden = s.status === 'declined'; if (s.status === 'declined') decline.open = false; }
     if (statusBox) {
       statusBox.innerHTML = acc
-        ? `<section class="qc qc--ink" role="status"><h3 class="qc__h2">Accepted. Thank you!</h3><p class="qc__p">${esc(s.name)} accepted this quote on Oct 12, 2026 at ${s.answeredAt.split(', ')[1]} (version 1). Velvet Static will be in touch about the next steps.</p><p class="qc__mute">This is a record of your acceptance, not a signature. Any contract is signed separately.</p></section>`
+        ? `<section class="qc qc--ink" role="status"><h3 class="qc__h2">Accepted. Thank you!</h3><p class="qc__p">${esc(s.name)} accepted this quote on ${SENT} at ${s.answeredAt.split(', ')[1]} (version 1). Velvet Static will be in touch about the next steps.</p><p class="qc__mute">This is a record of your acceptance, not a signature. Any contract is signed separately.</p></section>`
         : s.status === 'declined'
           ? `<section class="qc" role="status"><h3 class="qc__h2">You declined this quote.</h3>${s.reason ? `<p class="qc__mute">“${esc(s.reason)}”</p>` : ''}<p class="qc__p">Velvet Static has been told. Changed your mind? You can still accept it or write to them.</p></section>`
           : '';
@@ -224,7 +219,7 @@ export function initQuotesDemo(root: HTMLElement | null, reduce: boolean) {
       s = createGig(s);
       renderPhone(true);
       if (echo) echo.innerHTML = '<b>Leo’s phone · Gig confirmed</b>Hudson Valley Wedding is on the lineup’s calendars';
-      say('Leo taps <b>Create gig from quote</b> · Hudson Valley Wedding is a confirmed gig');
+      say('Leo taps <b>Create gig</b> · Hudson Valley Wedding is a confirmed gig');
     }
   });
   nameIn?.addEventListener('input', () => err('name', false));

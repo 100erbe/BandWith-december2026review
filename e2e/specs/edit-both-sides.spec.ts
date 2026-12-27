@@ -1,8 +1,8 @@
 import { test, expect, type App } from '../fixtures';
 import type { Locator } from '@playwright/test';
-import { openEvent, escapeRe, eventDetail, eventOption, SEED } from '../support/flows';
+import { openEvent, escapeRe, eventOption, SEED } from '../support/flows';
 import { openHubPage } from '../support/hub';
-import { EVENT_IDS, editSheet, saveSheet, sectionEdit } from '../support/event';
+import { EVENT_IDS, editSheet, saveSheet, openEditPageFromSetlist } from '../support/event';
 
 /**
  * Two admins edit the same event (second audit E1). A save writes only what was changed here: what the
@@ -25,15 +25,12 @@ async function openEditPage(app: App) {
     for (const m of db.event_members) if (m.event_id === TECH) m.fee = 250;
   });
   await openEvent(app, SEED.corporateGig);
-  const tab = eventDetail(app).getByRole('tab', { name: new RegExp(`^${app.t('Setlist')}$`, 'i') });
-  await expect(eventDetail(app).getByRole('tablist').or(sectionEdit(app, 'SETLIST')).first()).toBeVisible();
-  if (await tab.count()) await tab.click();
-  await sectionEdit(app, 'SETLIST').click();
+  await openEditPageFromSetlist(app);
   await expect(saveButton(app)).toBeVisible();
   await app.settle();
 }
-const saveButton = (app: App) => app.page.getByText(app.t('Save changes'), { exact: true }).filter({ visible: true }).last();
-const closed = (app: App) => expect(app.page.getByText(app.t('Save changes'), { exact: true }).filter({ visible: true })).toHaveCount(0);
+const saveButton = (app: App) => app.page.getByRole('button', { name: app.t('Save changes'), exact: true }).filter({ visible: true }).last();
+const closed = (app: App) => expect(app.page.getByRole('button', { name: app.t('Save changes'), exact: true }).filter({ visible: true })).toHaveCount(0);
 const notesField = (app: App) => app.page.locator('#event-band-notes').filter({ visible: true }).last();
 async function typeNotes(app: App, text: string) {
   if (!(await notesField(app).count())) await app.page.getByRole('button', { name: new RegExp(app.t('Notes'), 'i') }).filter({ visible: true }).last().click();

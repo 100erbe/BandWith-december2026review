@@ -52,12 +52,13 @@ vi.mock('@/lib/services/rehearsalPolls', async (orig) => ({
 }));
 
 import { RehearsalPollModal } from '../RehearsalPollModal';
+import { reportNetworkStatus } from '@/lib/offline/networkState';
 
 const fillAndPublish = async () => {
   render(<RehearsalPollModal isOpen onClose={() => {}} bandId="bA" adminId="admin" onShowToast={toast} />);
   await act(async () => {});
+  fireEvent.click(screen.getByRole('button', { name: /^Name and notes/ }));
   for (const f of screen.getAllByLabelText('Poll title') as HTMLInputElement[]) fireEvent.change(f, { target: { value: 'Extra rehearsal' } });
-  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Add selected days to poll' })[0]); });
   const btn = (screen.getAllByRole('button', { name: /Publish poll/ }) as HTMLButtonElement[]).find((b) => !b.disabled)!;
   await act(async () => { fireEvent.click(btn); });
   return btn;
@@ -119,3 +120,21 @@ describe('publish poll: the error follows the form (Dec 21 review)', () => {
   });
 });
 
+describe('publish poll with the phone’s text enlarged', () => {
+  it('with signal who is told scrolls with the page; with none, "Keep this page open" stays by the button', async () => {
+    document.body.classList.add('bw-large-text');
+    try {
+      render(<RehearsalPollModal isOpen onClose={() => {}} bandId="bA" adminId="admin" onShowToast={toast} />);
+      await act(async () => {});
+      const inPage = (line: HTMLElement) => !!line.closest('[data-above-button-slot]');
+      expect(screen.getAllByText(/gets? a notification to vote/).some(inPage)).toBe(true);
+      await act(async () => reportNetworkStatus(false));
+      const off = screen.getAllByText(/Keep this page open/);
+      expect(off.map(inPage)).not.toContain(true);
+      expect(off.some((line) => !!line.closest('.bw-poll-cta'))).toBe(true);
+    } finally {
+      reportNetworkStatus(true);
+      document.body.classList.remove('bw-large-text');
+    }
+  });
+});

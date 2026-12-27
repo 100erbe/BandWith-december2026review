@@ -24,8 +24,11 @@ const RETIRED: Record<string, string> = {
   'UPCOMING PAY': 'PAY COMING UP',
   'TOTAL EARNED': 'PLAYED · {year}',
   'MARK ALL AS PAID': 'Mark all as sent',
-  'Log personal gig': 'Add personal gig',
+  'Log personal gig': 'New personal gig',
+  'Add personal gig': 'New personal gig',
   DUE: 'OWED',
+  'Quote: no reply': 'Sent, not opened yet',
+  'Quote accepted – create the gig': 'Accepted, no gig yet',
 };
 
 /** Places where a label that still exists elsewhere was the wrong one. */
