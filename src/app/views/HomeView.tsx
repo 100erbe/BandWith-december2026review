@@ -49,6 +49,8 @@ import { PAYOUTS_CHANGED } from '@/lib/payoutsDue';
 import { DATE_HOLDS_CHANGED } from '@/lib/dateHolds';
 import { BACK_MS, useBackInFront } from '@/app/hooks/useBackInFront';
 import { useNowUntil } from '@/app/hooks/useNowUntil';
+import { dayButton, rehearsingNow } from '@/lib/leaveBy';
+import { daySteps } from '@/lib/gigDaySteps';
 import { toLocalDateString } from '@/lib/dates';
 import type { QuoteTurn } from '@/lib/quoteTurn';
 import { YourTurnList, type YourTurnHandlers } from '@/app/components/home/YourTurnList';
@@ -788,6 +790,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   useBackInFront(reloadMoney, BACK_MS, !!asksOf);
   // The list and "all caught up" go by the same time: new when a show ends, at noon after one with no hours, at midnight.
   const shows = { events: dashboardData?.upcomingEvents || [], lastNight: dashboardData?.lastNight, quoteSignals };
+  // The day's Live comes at its minute (liveTime below); with nothing on today, an hour is enough.
+  const onToday = upcomingGigsAndRehearsals[0] ? String((upcomingGigsAndRehearsals[0] as any).event_date || (upcomingGigsAndRehearsals[0] as any).date || '').slice(0, 10) <= toLocalDateString(new Date()) : false;
+  const minute = useNowUntil((at) => new Date(at.getTime() + (onToday ? 30_000 : 3_600_000)));
   const now = useNowUntil((at) => nextTurnChange(at, { ...shows, owing, quotes: turnQuotes }));
   const todayIso = toLocalDateString(now);
   const moneyDay = useRef(todayIso);
@@ -1130,6 +1135,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const nextIsToday = nextDate === todayIso || onPastMidnight;
   // A-9: the next date is today and it isn't a rehearsal.
   const gigDay = !!nextEvent && nextIsToday && !isRehearsalEvent(nextEvent);
+  // Live (Rehearse) on Home follows the event's own page (lib/leaveBy): an admin has it all the day of a gig.
+  const nextSteps = nextEvent && nextIsToday
+    ? daySteps(nextDate, { loadIn: nextEvent.load_in_time || nextEvent.loadInTime, soundcheck: nextEvent.soundcheck_time || nextEvent.soundcheckTime, show: nextEvent.start_time || nextEvent.time, end: nextEvent.end_time || nextEvent.endTime })
+    : [];
+  const liveTime = !!nextEvent && nextIsToday && (isRehearsalEvent(nextEvent) ? rehearsingNow(nextSteps, minute) : isAdmin || dayButton(nextSteps, minute, { directions: false, live: true }) === 'live');
   const nextFee = !nextEvent ? undefined : upcomingKind(nextEvent) === 'personal' ? personalFeeFor(nextEvent) : myFeeFor(nextEvent);
   const openNext = () => (onSelectEvent && nextId ? onSelectEvent(nextId, nextEvent.event_date || nextEvent.date || undefined) : onViewChange?.('Events'));
   const nextUpSection = (
@@ -1155,7 +1165,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             openNext();
             if (nextId) askSpot({ kind: 'readiness' }, { scope: String(nextId) });
           }}
-          onLive={onGoLive && !nextEvent.sub ? () => onGoLive(String(nextEvent.occurrence_of || nextId)) : undefined}
+          onLive={onGoLive && liveTime && !nextEvent.sub ? () => onGoLive(String(nextEvent.occurrence_of || nextId)) : undefined}
         />
       ) : (
         <NextUpEmpty isAdmin={!!isAdmin && !isSolo} onNewGig={onCreateGig} onDateOnHold={onCreateQuote} onPersonalGig={isSolo ? day?.onPersonalGig ?? onCreateGig : undefined} quiet={startHere} />
@@ -1516,7 +1526,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         calm: gigDay,
         lead: (
           <>
-            {gigDay && onGoLive && nextId && !nextEvent.sub && (
+            {gigDay && liveTime && onGoLive && nextId && !nextEvent.sub && (
               <PillButton size="lg" icon={<Play aria-hidden className="w-5 h-5" />} onClick={() => onGoLive(String(nextEvent.occurrence_of || nextId))}>{t('Live')}</PillButton>
             )}
             {getStartedList}

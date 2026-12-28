@@ -81,7 +81,7 @@ describe('EventDetail · one Options sheet (U2.2 part 2)', () => {
       <EventDetail onClose={vi.fn()} isAdmin currentUserId="u-1" event={ev()} onDelete={vi.fn()} onRevertQuote={vi.fn()} onEdit={vi.fn()} />,
     );
     const sheet = await openOptions();
-    expect(rows(sheet)).toEqual(['edit', 'calendar', 'share', 'revert', 'delete']);
+    expect(rows(sheet)).toEqual(['live', 'edit', 'calendar', 'share', 'revert', 'delete']);
     expect(within(sheet).getByRole('button', { name: 'Edit title, date & times' })).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: /Delete this gig/ })).toBeTruthy();
     fireEvent.click(within(sheet).getByRole('button', { name: /Close/ }));
