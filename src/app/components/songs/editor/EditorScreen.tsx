@@ -86,8 +86,6 @@ interface Place {
   focus?: string;
   /** It is under More tools on a phone. */
   more?: boolean;
-  /** It is inside Tempo & track. */
-  tempo?: boolean;
 }
 /** Where a step opens (openSongAt, a readiness warning, "Add a file"). */
 export function placeOf(step: SongStep | null | undefined): Place {
@@ -107,13 +105,13 @@ export function placeOf(step: SongStep | null | undefined): Place {
       // The BPM itself, beside the key.
       return { tab: 'details', focus: 'bpm' };
     case 'count':
-      return { tab: 'details', focus: 'tempo', tempo: true };
+      return { tab: 'details', focus: 'tempo' };
     case 'changes':
       // Asked for where bar 1 is not set (LiveReadiness): it is seen on the recording, above the changes.
-      return { tab: 'details', focus: 'start', tempo: true };
+      return { tab: 'details', focus: 'start' };
     case 'parts':
     case 'timing':
-      return { tab: 'details', focus: step, tempo: true };
+      return { tab: 'details', focus: step };
     default:
       return { tab: 'details' };
   }
@@ -157,7 +155,6 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({ edit, pane, step, st
   React.useEffect(() => void keepEngraver(), []);
   const [tab, setTab] = React.useState<EditorTab>(() => placeOf(step).tab);
   const [opened, setOpened] = React.useState(() => toolsOpen || !!placeOf(step).more);
-  const [tempoOpen, setTempoOpen] = React.useState(() => wide || !!placeOf(step).tempo);
   const [asksTitle, setAsksTitle] = React.useState(false);
   const [importing, setImporting] = React.useState<'all' | 'chords' | null>(null);
   const [analyzeOpen, setAnalyzeOpen] = React.useState(false);
@@ -185,10 +182,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({ edit, pane, step, st
   }, [wide]);
   const panelId = React.useId();
   const more = wide || opened;
-  useKeptFocus(root, wide, () => {
-    setOpened(true);
-    setTempoOpen(true);
-  });
+  useKeptFocus(root, wide, () => setOpened(true));
 
   const steps = useDraftSteps(draft, edit.setDraft);
   const marks = draft.marks ?? null;
@@ -300,7 +294,6 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({ edit, pane, step, st
     setTab(at.tab);
     setShaping(false);
     setPeek(false);
-    if (at.tempo) setTempoOpen(true);
     if (at.more) setOpened(true);
     if (!at.focus) return;
     return landOn(() => body.current, at.focus);
@@ -592,8 +585,6 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({ edit, pane, step, st
                   toolsOpen = true;
                   setOpened(true);
                 }}
-                tempoOpen={tempoOpen}
-                onTempoOpen={setTempoOpen}
                 asksTitle={asksTitle}
                 onImport={setImporting}
                 onPaste={paste}

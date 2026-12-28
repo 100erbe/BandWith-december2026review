@@ -21,6 +21,7 @@ import { asLineTiming, validLineTiming } from './lineTiming';
 import { chordRow, parseLyrics, splitChords } from './lyrics';
 import { barStarts, buildTimeline } from './playhead';
 import { trackArrangementFor } from './arrangement';
+import { planPlayed } from './track/timeline';
 import { retapLineNumbers } from './lineTimingCarry';
 
 export interface ReadinessSong {
@@ -39,6 +40,8 @@ export interface ReadinessSong {
   lineTiming?: unknown;
   /** The sections the cut track plays (songs.track_arrangement, raw; for `audio` only). */
   trackArrangement?: unknown;
+  /** The song on its bars, as the Track page has it (songs.track_plan, raw; for `audio` only). */
+  trackPlan?: unknown;
   /** Its PDF or photos (songs.chart_url): Live shows the pages. */
   pages?: string | null;
 }
@@ -157,6 +160,8 @@ export function liveReadiness(song: ReadinessSong): Readiness {
 
   const written = track && song.durationSeconds && song.durationSeconds > 0 ? writtenMs(song, sections) : null;
   if (!track) checks.push({ key: 'length', status: 'ok', detail: 'noTrack' });
+  // Somebody listened to the track and said its sections are the song's.
+  else if (planPlayed(song.trackPlan, song.audio)?.file) checks.push({ key: 'length', status: 'ok', detail: 'sections' });
   else if (written == null) checks.push({ key: 'length', status: 'ok', detail: 'unknown' });
   else if (written > song.durationSeconds! * 1000 * LENGTH_TOLERANCE) checks.push({ key: 'length', status: 'fix', detail: 'trackShorter' });
   else checks.push({ key: 'length', status: 'ok', detail: sections ? 'sections' : 'matches' });
@@ -180,6 +185,7 @@ export interface SongRowLike {
   tempo_map?: unknown;
   line_timing?: unknown;
   track_arrangement?: unknown;
+  track_plan?: unknown;
   chart_url?: string | null;
 }
 
@@ -195,6 +201,7 @@ export const readinessOfSong = (s: SongRowLike) =>
     firstDownbeatMs: bar1For(s.tempo_map, s.first_downbeat_ms ?? null, s.audio_url),
     lineTiming: s.line_timing,
     trackArrangement: s.track_arrangement,
+    trackPlan: s.track_plan,
     pages: s.chart_url,
   });
 
@@ -216,6 +223,7 @@ export interface LiveSongLike {
   lineTiming?: unknown;
   trackArrangement?: unknown;
   score?: string | null;
+  trackPlan?: unknown;
 }
 
 const seconds = (d: string | undefined) => {
@@ -235,6 +243,7 @@ export const readinessOfLiveSong = (s: LiveSongLike) =>
     firstDownbeatMs: s.firstDownbeatMs,
     lineTiming: s.lineTiming,
     trackArrangement: s.trackArrangement,
+    trackPlan: s.trackPlan,
     pages: s.score,
   });
 

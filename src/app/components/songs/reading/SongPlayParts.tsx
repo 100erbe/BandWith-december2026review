@@ -46,7 +46,7 @@ export const usePlayButton = (play: SongPlay) => {
 /** The count, at the bottom of the page: the song over it is all there, its first line already lit. */
 export const CountCard: React.FC<{ play: SongPlay; className?: string; /** What is read is in another key than the recording: its own, said before it starts. */ stays?: string | null; /** The page's one button stops it, in sight under the thumb (Laptop pose). */ bare?: boolean }> = ({ play, className, stays, bare }) => {
   const t = useT();
-  const now = useCountNow(play.count);
+  const now = useCountNow(play.count, play.split);
   const waiting = !play.count;
   const title = waiting ? t('Loading…') : t('Count-in · {bpm} BPM', { bpm: Math.round(play.countBpm) });
   return (
