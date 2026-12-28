@@ -226,6 +226,8 @@ import { useDateHoldAnswersRead } from '@/app/hooks/useDateHolds';
 import { dateLineup, type DateLineupRow } from '@/lib/dateLineup';
 import { DateHoldAnswers } from '@/app/components/dashboard/DateHoldAnswers';
 import { durationLabel, windowMinutes } from '@/lib/gigDuration';
+import { forBandRows } from '@/lib/forBand';
+import { FactsCard } from '@/app/components/event/ForBand';
 import { usePosture } from '@/lib/posture';
 import { EmptyState } from '@/app/components/ui/EmptyState';
 
@@ -2895,25 +2897,19 @@ export const EventDetail: React.FC<EventDetailProps> = ({
   const strongTitle = tab ? [40, 34, 28, 24, 21] : [28, 24, 21];
   const heroChipStyle: React.CSSProperties = { backgroundColor: theme.accentFg, color: theme.accentColor };
 
-  // ─── Client & notes (gig / draft): Client, Phone, Dress code, then notes ───
+  // ─── For the band, then Client (a band's gig); Notes (a personal one) ───
   // The client is the managers' business (078): a member never sees it, even
   // when cached data from an earlier admin session still carries it.
-  const clientName = isAdmin ? event.clientName : undefined;
-  const clientPhone = isAdmin ? event.clientPhone : undefined;
-  const clientEmail = isAdmin ? event.clientEmail : undefined;
-  const notesTitle = clientName && !isPersonalGig ? t('CLIENT & NOTES') : t('NOTES');
-  const notesRows: { label: string; value: string }[] = [];
-  if (!isPersonalGig) {
-    if (clientName) notesRows.push({ label: t('Client'), value: clientName });
-    if (clientPhone) notesRows.push({ label: t('Phone'), value: clientPhone });
-    if (event.dressCode) notesRows.push({ label: t('Dress code'), value: event.dressCode });
-    // 247: logistics every member may read (no money).
-    if (event.guests) notesRows.push({ label: t('Guests'), value: t('{count} PAX', { count: event.guests }) });
-    if (event.performanceMinutes != null) notesRows.push({ label: t('Performance'), value: durationLabel(event.performanceMinutes, t) });
-  }
+  const clientRows = isAdmin && !isPersonalGig
+    ? [
+        { key: 'name', label: t('Client'), value: event.clientName ?? '' },
+        { key: 'phone', label: t('Phone'), value: event.clientPhone ?? '', href: `tel:${(event.clientPhone ?? '').replace(/\s+/g, '')}` },
+        { key: 'email', label: t('Email'), value: event.clientEmail ?? '', href: `mailto:${event.clientEmail ?? ''}` },
+      ].filter((r) => r.value.trim())
+    : [];
   const showNotesSection = !isRehearsal && !isQuote;
-  // The same pencil for whoever may write them: the band's admins in their card, a personal gig's owner on its Edit page.
-  const editNotes = canEditOverview ? () => openEdit('notes') : isPersonalGig ? onEdit : undefined;
+  // A personal gig's notes are written on its Edit page.
+  const editNotes = isPersonalGig ? onEdit : undefined;
 
   // The fee's pencil: its card editor (band gigs), else the Edit page.
   const editFee = canEditOverview ? (lineupReady ? () => openEdit('fee') : undefined) : onEdit;
@@ -3820,11 +3816,37 @@ export const EventDetail: React.FC<EventDetailProps> = ({
     ),
     notes: (
       <>
-        {/* ─── CLIENT & NOTES (gig / draft / personal) ─── */}
-        {inOverview && showNotesSection && (
+        {/* ─── FOR THE BAND: everyone in the lineup reads it ─── */}
+        {inOverview && showNotesSection && !isPersonalGig && (
+          <section className="flex flex-col gap-4" aria-label={t('For the band')} data-testid="gig-for-band" {...spot('notes')} data-spot-around>
+            <SectionTitle
+              title={t('For the band')}
+              action="edit"
+              actionLabel={canEditOverview ? t('EDIT') : undefined}
+              onAction={canEditOverview ? () => openEdit('band') : undefined}
+            />
+            <FactsCard {...spot('details', null, 'notes')} rows={forBandRows(event, t)} text={event.notes?.trim()} none={t('Nothing added yet.')} />
+            {isAdmin && <p className="bw-body-sm text-muted-foreground">{t('Everyone in the lineup sees this.')}</p>}
+          </section>
+        )}
+        {/* ─── CLIENT: the admins only ─── */}
+        {inOverview && showNotesSection && !isPersonalGig && isAdmin && (
+          <section className="flex flex-col gap-4" aria-label={t('Client')} data-testid="gig-client-card">
+            <SectionTitle
+              title={t('Client')}
+              action="edit"
+              actionLabel={canEditOverview ? t('EDIT') : undefined}
+              onAction={canEditOverview ? () => openEdit('notes') : undefined}
+            />
+            <FactsCard rows={clientRows} none={t('No client added yet.')} />
+            <p className="bw-body-sm text-muted-foreground">{t('Only admins see this.')}</p>
+          </section>
+        )}
+        {/* ─── NOTES (a personal gig) ─── */}
+        {inOverview && showNotesSection && isPersonalGig && (
           <section className="flex flex-col gap-6" {...spot('notes')} data-spot-around>
             <SectionTitle
-              title={notesTitle}
+              title={t('NOTES')}
               action={editNotes ? 'edit' : 'open'}
               actionLabel={editNotes ? t('EDIT') : t('DETAILS')}
               onAction={editNotes ?? (() => setActiveSheet('notes'))}
@@ -3835,19 +3857,8 @@ export const EventDetail: React.FC<EventDetailProps> = ({
               onClick={() => setActiveSheet('notes')}
               className="bg-card rounded-[16px] p-4 flex flex-col gap-3 text-left cursor-pointer active:scale-[0.99] transition-transform"
             >
-              {notesRows.map((row) => (
-                <KeyValueRow key={row.label} label={row.label} value={row.value} muted />
-              ))}
-              <span
-                className={cn(
-                  'block bw-body-md whitespace-pre-wrap line-clamp-4 w-full',
-                  !event.notes && 'text-muted-foreground'
-                )}
-              >
-                {event.notes ||
-                  (isPersonalGig
-                    ? t('No personal notes added for this gig.')
-                    : t('No notes added yet.'))}
+              <span className={cn('block bw-body-md whitespace-pre-wrap line-clamp-4 w-full', !event.notes && 'text-muted-foreground')}>
+                {event.notes || t('No personal notes added for this gig.')}
               </span>
             </button>
           </section>
@@ -4800,7 +4811,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({
                     (setlistError || setlistLoading) && previewSongs.length === 0 ? t('Setlist') : t('Setlist · {count}', { count: shownSongs }))}
               {activeSheet === 'lineup' &&
                 (isQuote ? t('Availability · {count}', { count: dateRows.length }) : t('Lineup · {count}', { count: memberCount }))}
-              {activeSheet === 'notes' && (clientName && !isPersonalGig ? t('Client & notes') : t('Notes'))}
+              {activeSheet === 'notes' && t('Notes')}
             </>
           }
           headerAction={activeSheet === 'setlist' && !setlistLoading ? gigSetlist.options : undefined}
@@ -5016,44 +5027,6 @@ export const EventDetail: React.FC<EventDetailProps> = ({
                     </div>
                   )}
                 </div>
-
-                {/* Client & event metadata: only what was entered */}
-                {!isPersonalGig &&
-                  (clientName || clientPhone || clientEmail || event.dressCode || event.guests || event.performanceMinutes != null || event.indoorOutdoor) && (
-                    <div className="rounded-[16px] bg-card p-4 flex flex-col gap-3">
-                      {clientName && <KeyValueRow label={t('Client')} value={clientName} muted />}
-                      {clientPhone && (
-                        <KeyValueRow
-                          label={t('Phone')}
-                          value={
-                            <a href={`tel:${clientPhone.replace(/\s+/g, '')}`} className="underline underline-offset-2 select-text">
-                              {clientPhone}
-                            </a>
-                          }
-                          muted
-                        />
-                      )}
-                      {clientEmail && (
-                        <KeyValueRow
-                          label={t('Email')}
-                          value={
-                            <a href={`mailto:${clientEmail}`} className="underline underline-offset-2 select-text">
-                              {clientEmail}
-                            </a>
-                          }
-                          muted
-                        />
-                      )}
-                      {event.dressCode && <KeyValueRow label={t('Dress code')} value={event.dressCode} muted />}
-                      {event.indoorOutdoor && (
-                        <KeyValueRow label={t('Setting')} value={settingShown} muted />
-                      )}
-                      {event.guests ? <KeyValueRow label={t('Guests')} value={t('{count} PAX', { count: event.guests })} muted /> : null}
-                      {event.performanceMinutes != null ? (
-                        <KeyValueRow label={t('Performance')} value={durationLabel(event.performanceMinutes, t)} muted />
-                      ) : null}
-                    </div>
-                  )}
 
                 {/* Notes */}
                 <div className="rounded-[16px] bg-card p-4 flex flex-col gap-2">

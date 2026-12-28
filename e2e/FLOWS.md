@@ -34,7 +34,7 @@ check (`app.check`) on each screen it reaches.
 | Lineup: untick yourself; an empty lineup never invites everyone; presets; musician fee → payouts | `event-edit` | full |
 | Setlist: load a template, remove a song | `event-edit` | full |
 | To-dos: load a list, add, rename, delete | `event-edit` | full |
-| Client & notes | `event-edit` | full |
+| For the band; Client (admins only) | `event-edit` | full |
 | Rehearsal: roster, studio cost (paid / free), focus songs, notes | `event-edit` | full |
 | Personal gig keeps its Edit button; gigs/rehearsals have none | `event-edit` | full |
 | Leaving an editor with unsaved changes asks (Cancel, ✕, Escape) | `unsaved-changes` | full |

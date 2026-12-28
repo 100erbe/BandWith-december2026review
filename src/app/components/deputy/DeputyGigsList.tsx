@@ -1,4 +1,5 @@
 import React from 'react';
+import { subForBandRows } from '@/lib/forBand';
 import { subWaits } from '@/lib/subHome';
 import { spot } from '@/lib/spotlight';
 import { ArrowRight, CalendarPlus, MapPin } from '@/app/components/icons';
@@ -197,6 +198,8 @@ export const DeputyGigCard: React.FC<{
   if (gig.role) rows.push([t('Role'), gig.role, null]);
   if (gig.fee != null && !rehearsal) rows.push([t('Fee offered'), money(gig.fee, gig.currency), null]);
 
+  const bandRows = subForBandRows(gig.for_band, t);
+
   const place = [gig.venue_name, address, gig.venue_city].filter(Boolean).join(', ');
   const openMaps = () => void openExternal(mapsUrls(place).google);
   const confirmed = gig.status === 'available' && !gig.closed;
@@ -298,6 +301,21 @@ export const DeputyGigCard: React.FC<{
           );
         })}
       </dl>
+
+      {!gig.closed && (gig.status === 'available' || gig.status === 'maybe') && (bandRows.length > 0 || gig.notes?.trim()) && (
+        <section className="flex flex-col gap-2" aria-label={t('For the band')}>
+          <h3 className="bw-label-md">{t('For the band')}</h3>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 bw-body-sm empty:hidden">
+            {bandRows.map((r) => (
+              <React.Fragment key={r.key}>
+                <dt className="text-muted-foreground">{r.label}</dt>
+                <dd className="min-w-0 [overflow-wrap:anywhere]">{r.value}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+          {gig.notes?.trim() && <p className="bw-body-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{gig.notes.trim()}</p>}
+        </section>
+      )}
 
       {gig.reply_note && !showAnswers && <p className="bw-body-sm text-muted-foreground">“{gig.reply_note}”</p>}
 

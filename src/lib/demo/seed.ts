@@ -288,11 +288,11 @@ export const buildSeed = (): DemoDB => {
     deposit_paid: false, attachments: [], is_recurring: false, ...e,
   });
   const events: Row[] = [
-    ev(0, { title: 'Rooftop Session', event_type: 'gig', event_date: day(0), load_in_time: '17:00', soundcheck_time: '18:30', start_time: '21:00', end_time: '23:30', venue_name: 'Aurora Rooftop', venue_address: '212 Water St', venue_city: 'Brooklyn', fee: 1800, setlist_id: id(400), dress_code: 'All black', client_name: 'Aurora Events', client_email: 'events@aurora.example', notes: 'Parking in the back courtyard. Ask for the venue manager at the door.' }),
+    ev(0, { title: 'Rooftop Session', event_type: 'gig', event_date: day(0), load_in_time: '17:00', soundcheck_time: '18:30', start_time: '21:00', end_time: '23:30', venue_name: 'Aurora Rooftop', venue_address: '212 Water St', venue_city: 'Brooklyn', fee: 1800, setlist_id: id(400), dress_code: 'All black', client_name: 'Aurora Events', client_email: 'events@aurora.example', notes: 'Ask for the venue manager at the door.', set_count: 2, performance_minutes: 90, arrival_notes: 'Back courtyard, side door', on_site: ['pa', 'drums'] }),
     ev(1, { title: 'Weekly rehearsal', event_type: 'rehearsal', event_date: day(1), start_time: '19:00', end_time: '22:00', venue_name: 'Blackbox Studios', venue_address: '48 Ingraham St', venue_city: 'Brooklyn', fee: null,
       // 190: a rehearsal for the wedding (its sub is asked to it); 120: songs and a note.
       for_event_id: id(602), setlist_id: id(402), notes: 'Run the dance block twice. Marta counts in September.' }),
-    ev(2, { title: 'Hudson Valley Wedding', event_type: 'gig', quote_id: id(902), event_date: day(5), load_in_time: '15:00', soundcheck_time: '16:30', start_time: '20:30', end_time: '00:30', venue_name: 'Glenwood Manor', venue_address: '14 Orchard Rd', venue_city: 'Rhinebeck', fee: 3200, setlist_id: id(401), dress_code: 'Suits', client_name: 'Emma Parker', deposit_amount: 960, deposit_paid: true, deposit_paid_on: day(-15), payment_status: 'partial' }),
+    ev(2, { title: 'Hudson Valley Wedding', event_type: 'gig', quote_id: id(902), event_date: day(5), load_in_time: '15:00', soundcheck_time: '16:30', start_time: '20:30', end_time: '00:30', venue_name: 'Glenwood Manor', venue_address: '14 Orchard Rd', venue_city: 'Rhinebeck', fee: 3200, setlist_id: id(401), dress_code: 'Suits', set_count: 3, performance_minutes: 150, meal_included: true, meal_time: '19:00', meal_place: 'Barn kitchen', client_name: 'Emma Parker', deposit_amount: 960, deposit_paid: true, deposit_paid_on: day(-15), payment_status: 'partial' }),
     ev(3, { title: 'New songs rehearsal', event_type: 'rehearsal', event_date: day(8), start_time: '18:30', end_time: '21:30', venue_name: 'Blackbox Studios', venue_city: 'Brooklyn', fee: null,
       setlist_id: id(403), notes: 'Charts for the new songs are in the folder. Bring a pencil.' }),
     ev(4, { title: 'Jazz Club Night', event_type: 'gig', status: 'tentative', event_date: day(14), load_in_time: '19:00', soundcheck_time: '20:00', start_time: '22:00', end_time: '01:00', venue_name: 'Blue Lantern', venue_address: '88 Bleecker St', venue_city: 'New York', fee: 1400 }),
@@ -632,6 +632,7 @@ export const buildSeed = (): DemoDB => {
       event_date: day(23), start_time: '19:30:00', end_time: '23:30:00', load_in_time: '16:00:00', soundcheck_time: '17:30:00',
       venue_name: 'Willowbrook Estate', venue_city: 'Nutley', venue_address: '1 Willow Ln', event_cancelled: false,
       changes: ['start'], before: { start: '20:00' }, closed: false,
+      for_band: { set_count: 3, performance_minutes: 150, dress_code: 'Suits', meal_included: true, meal_time: '18:30:00', arrival_notes: 'Staff lot behind the kitchen', on_site: ['pa', 'drums'] },
       // 285: a poll for the wedding's rehearsal asks the booked sub too.
       polls: [{
         poll_id: id(2300), title: 'Wedding rehearsal', my_option_ids: [], answered: false,
