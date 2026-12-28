@@ -3869,6 +3869,9 @@ const dict: Dictionary = {
   "Out": "Ende",
   // Date on hold (178)
   "Who's free": "Wer Zeit hat",
+  "Check who's free": "Sehen, wer Zeit hat",
+  "Tap a day to plan a rehearsal or a gig.": "Tippe auf einen Tag, um eine Probe oder einen Gig zu planen.",
+  "See when everyone is free.": "Sieh, wann alle Zeit haben.",
   "No members to ask yet.": "Noch keine Mitglieder zum Fragen.",
   "Nobody yet": "Noch niemand",
   "On the lineup": "In der Besetzung",
