@@ -9,6 +9,7 @@
  */
 import { instrumentKeys } from './instruments';
 import { asInputDetails, type InputDetails } from './inputDetails';
+import { firstPlot } from './stageLayout';
 
 export type PlotItemKind = 'player' | 'wedge' | 'speaker' | 'di' | ExtraKind;
 
@@ -26,9 +27,9 @@ export const isExtraKind = (k: PlotItemKind): k is ExtraKind => (EXTRA_KINDS as 
 export interface PlotItem {
   id: string;
   kind: PlotItemKind;
-  /** Two-letter code in the circle (players): "DR", "VX". */
+  /** Two letters, "DR", "VX": drawn by the apps before the icons, and read out. */
   code?: string;
-  /** Caption under it: "Drums · riser", "Bass amp". */
+  /** Caption under it: "Drums", "Double bass". */
   label?: string;
   /** 0 = left, 1 = right, seen from the audience side (stage left on the right). */
   x: number;
@@ -38,7 +39,14 @@ export interface PlotItem {
   lead?: boolean;
   /** Instrument key of a player added from a preset ('drums', 'bass'…, src/lib/instruments.ts). */
   instrument?: string;
-  /** Riser: size and height in meters (shown in the band's units). */
+  /** Sings, whatever they play: has a monitor wherever they stand (src/lib/stageLayout.ts). */
+  sings?: boolean;
+  /** Wedge: the musician it is for (a player's id); it moves along with them. */
+  of?: string;
+  /**
+   * Riser: size and height in meters (shown in the band's units). A musician, a wedge or the PA: the room they
+   * take, when it isn't the usual one (roomOf in src/lib/stageLayout.ts).
+   */
   widthM?: number;
   depthM?: number;
   heightM?: number;
@@ -164,6 +172,9 @@ const metres = (v: unknown): number | null => {
 };
 const KINDS: PlotItemKind[] = ['player', 'wedge', 'speaker', 'di'];
 
+/** The plots saved before the instrument was written have only its two letters. */
+const CODE_KEY: Record<string, string | undefined> = { DR: 'drums', PC: 'percussion', BS: 'bass', DB: 'double-bass', GT: 'guitar', KY: 'keys', VX: 'vocals', SX: 'sax', TP: 'trumpet', TB: 'trombone', VN: 'violin', VC: 'cello', DJ: 'dj' };
+
 const asItem = (v: unknown): PlotItem | null => {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -176,8 +187,17 @@ const asItem = (v: unknown): PlotItem | null => {
     x: num01(o.x, 0.5),
     y: num01(o.y, 0.5),
     lead: o.lead === true || undefined,
-    instrument: kind === 'player' ? str(o.instrument, 20).toLowerCase() || undefined : undefined,
+    instrument: kind === 'player' ? str(o.instrument, 20).toLowerCase() || CODE_KEY[str(o.code, 3).toUpperCase()] : undefined,
+    ...(kind === 'player' && o.sings === true ? { sings: true } : {}),
+    ...(kind === 'wedge' && str(o.of, 40) ? { of: str(o.of, 40) } : {}),
+    ...sizeOf(kind === 'di' ? {} : o),
   };
+};
+/** The room set by hand. */
+const sizeOf = (o: Record<string, unknown>): Pick<PlotItem, 'widthM' | 'depthM'> => {
+  const widthM = metresUpTo(o.width_m ?? o.widthM, 20);
+  const depthM = metresUpTo(o.depth_m ?? o.depthM, 20);
+  return { ...(widthM ? { widthM } : {}), ...(depthM ? { depthM } : {}) };
 };
 
 const metresUpTo = (v: unknown, max: number): number | undefined => {
@@ -412,6 +432,11 @@ export function toStageRow(d: StageData): StageRow {
         y: Math.round(i.y * 1000) / 1000,
         ...(i.lead ? { lead: true } : {}),
         ...(i.instrument ? { instrument: i.instrument } : {}),
+        // Read by this version on; the apps before it drop them.
+        ...(i.sings ? { sings: true } : {}),
+        ...(i.of ? { of: i.of } : {}),
+        ...(i.widthM ? { width_m: i.widthM } : {}),
+        ...(i.depthM ? { depth_m: i.depthM } : {}),
       })),
     })),
     inputs: clean.inputs.map((c) => ({
@@ -505,8 +530,8 @@ export function instrumentCode(key: string | null | undefined): string {
   switch (key) {
     case 'drums': return 'DR';
     case 'percussion': return 'PC';
-    case 'bass':
-    case 'double-bass': return 'BS';
+    case 'bass': return 'BS';
+    case 'double-bass': return 'DB';
     case 'guitar': return 'GT';
     case 'keys': return 'KY';
     case 'vocals': return 'VX';
@@ -532,24 +557,11 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /**
  * A first plot and input list from the gig's lineup (admins see it as a
- * suggestion until they save it). Positions follow the usual small-band
- * layout: drums centre back, bass and guitar amps either side, keys, lead
- * vocal and a second guitar in front, wedges at the front edge.
+ * suggestion until they save it). Everyone stands where their instrument
+ * usually does, with a monitor for who is at the front or sings
+ * (src/lib/stageLayout.ts). No PA: it is the venue's, or added by hand.
  */
 export function starterStage(lineup: LineupPlayer[], t: Tr = plain, size: { widthM: number; depthM: number } = { widthM: 6, depthM: 4 }): StageData {
-  const back: { x: number; y: number }[] = [
-    { x: 0.25, y: 0.3 },
-    { x: 0.75, y: 0.3 },
-    { x: 0.12, y: 0.32 },
-    { x: 0.88, y: 0.32 },
-  ];
-  const front: { x: number; y: number }[] = [
-    { x: 0.5, y: 0.66 },
-    { x: 0.2, y: 0.66 },
-    { x: 0.8, y: 0.66 },
-    { x: 0.35, y: 0.7 },
-    { x: 0.65, y: 0.7 },
-  ];
   const items: PlotItem[] = [];
   // Channels in the usual desk order: drums, bass, guitars, keys, others, vocals.
   const inputs: { c: InputChannel; group: number }[] = [];
@@ -568,63 +580,44 @@ export function starterStage(lineup: LineupPlayer[], t: Tr = plain, size: { widt
     const key = p.keys[0] ?? '';
     const who = firstName(p.name);
     const sings = p.keys.includes('vocals');
-    let spot: { x: number; y: number } | undefined;
-    let label = '';
     let lead = false;
+    const typed = p.instrument ? p.instrument.split(/[·/,]/)[0].trim() : '';
+    // The instrument's own short name; what the band wrote, when the app doesn't know it.
+    const label = PLOT_NAMES.includes(key) ? presetName(key, t) : typed;
     itemId = newId();
     group = key === 'drums' ? 0 : key === 'bass' || key === 'double-bass' ? 1 : key === 'guitar' ? 2 : key === 'keys' ? 3 : 4;
     if (key === 'drums') {
-      spot = { x: 0.5, y: 0.2 };
-      label = t('Drums · riser');
       ch(t('Kick'), 'Beta 52', who);
       ch(t('Snare'), 'SM57', who);
       ch(t('OH L'), 'C414', who);
       ch(t('OH R'), 'C414', who);
     } else if (key === 'bass' || key === 'double-bass') {
-      spot = back.shift();
-      label = t('Bass amp');
       ch(t('Bass'), 'DI', who);
     } else if (key === 'guitar') {
       guitars += 1;
-      spot = guitars === 1 ? back.shift() : front.pop();
-      label = guitars === 1 ? t('Guitar amp') : t('Gtr / bvx');
       ch(guitars === 1 ? t('Guitar') : t('Guitar 2'), 'SM57', who);
     } else if (key === 'keys') {
-      spot = front.splice(1, 1)[0] ?? front.shift();
-      label = t('Keys');
       ch(t('Keys L'), 'DI', who);
       ch(t('Keys R'), 'DI', who);
     } else if (key === 'vocals' && !leadTaken) {
       leadTaken = true;
       lead = true;
-      spot = front.shift();
-      label = t('Lead vox');
-    } else {
-      spot = front.shift() ?? back.shift();
-      label = p.instrument ? p.instrument.split(/[·/,]/)[0].trim() : '';
-      if (key && key !== 'vocals') ch(label || key, key === 'dj' ? 'DI' : 'SM57', who);
+    } else if (key && key !== 'vocals') {
+      ch(typed || key, key === 'dj' ? 'DI' : 'SM57', who);
     }
-    items.push({ id: itemId, kind: 'player', code: instrumentCode(key), label: label || undefined, x: spot?.x ?? 0.5, y: spot?.y ?? 0.5, ...(lead ? { lead: true } : {}), ...(key ? { instrument: key } : {}) });
+    items.push({ id: itemId, kind: 'player', code: instrumentCode(key), label: label || undefined, x: 0.5, y: 0.5, ...(lead ? { lead: true } : {}), ...(key ? { instrument: key } : {}), ...(sings ? { sings: true } : {}) });
     if (sings) {
       group = lead ? 5 : 6;
       if (lead) ch(t('Lead vox'), 'Beta 58', who);
       else ch(t('Bvx {n}', { n: inputs.filter((x) => x.group === 6).length + 1 }), 'SM58', who);
     }
   }
-  // A wedge in front of every player in the front row, a speaker each side.
-  for (const p of items.filter((i) => i.kind === 'player' && i.y >= 0.5)) {
-    items.push({ id: newId(), kind: 'wedge', x: p.x, y: Math.min(1, p.y + 0.24) });
-  }
-  if (items.length > 0) {
-    items.push({ id: newId(), kind: 'speaker', x: 0.03, y: 0.8 });
-    items.push({ id: newId(), kind: 'speaker', x: 0.97, y: 0.8 });
-  }
   // Remembers the lineup it was built from (lineupInputsOffer).
   const key = lineupKey(lineup);
   const list = inputs.sort((a, b) => a.group - b.group).map((x) => x.c);
   return {
     ...EMPTY_STAGE,
-    plots: items.length > 0 ? [{ id: newId(), name: t('Full band'), widthM: size.widthM, depthM: size.depthM, items }] : [],
+    plots: items.length > 0 ? [{ id: newId(), name: t('Full band'), widthM: size.widthM, depthM: size.depthM, items }].map((p) => firstPlot(p, newId)) : [],
     inputs: list.map((c, i) => ({ ...c, auto: `${key}:${i}/${list.length}` })),
   };
 }
@@ -747,14 +740,17 @@ export function nextLayoutName(taken: string[], base: string): string {
 
 /** A copy of a plot under a new name ("Trio"). */
 export function duplicatePlot(plot: StagePlot, name: string): StagePlot {
-  return { ...plot, id: newId(), name, items: plot.items.map((i) => ({ ...i, id: newId() })) };
+  const ids = new Map(plot.items.map((i) => [i.id, newId()]));
+  return { ...plot, id: newId(), name, items: plot.items.map((i) => ({ ...i, id: ids.get(i.id)!, ...(i.of ? { of: ids.get(i.of) } : {}) })) };
 }
 
 // ------------------------------------------------- instrument presets --
 
 /** Instruments offered when adding a musician to the plot (keys of src/lib/instruments.ts). */
-export const PLOT_PRESETS = ['vocals', 'guitar', 'bass', 'keys', 'drums', 'percussion', 'sax', 'trumpet'] as const;
+export const PLOT_PRESETS = ['vocals', 'guitar', 'bass', 'double-bass', 'keys', 'drums', 'percussion', 'sax', 'trumpet', 'trombone', 'violin', 'dj'] as const;
 export type PlotPreset = (typeof PLOT_PRESETS)[number];
+/** The instruments with a name of the app's own (presetName). */
+const PLOT_NAMES: readonly string[] = [...PLOT_PRESETS, 'cello'];
 
 /** Name of a preset in the add menu. */
 export function presetName(key: string, t: Tr = plain): string {
@@ -767,11 +763,16 @@ export function presetName(key: string, t: Tr = plain): string {
     case 'percussion': return t('Percussion');
     case 'sax': return t('Sax');
     case 'trumpet': return t('Trumpet');
+    case 'double-bass': return t('Double bass');
+    case 'trombone': return t('Trombone');
+    case 'violin': return t('Violin');
+    case 'cello': return t('Cello');
+    case 'dj': return t('DJ');
     default: return key;
   }
 }
 
-/** Where a preset goes when added without a spot (the usual small-band layout). */
+/** Where a preset goes when added without a spot, before the editor finds its place among the others (followEdit). */
 const PRESET_SPOT: Record<string, { x: number; y: number }> = {
   drums: { x: 0.5, y: 0.2 },
   bass: { x: 0.25, y: 0.3 },
@@ -781,12 +782,10 @@ const PRESET_SPOT: Record<string, { x: number; y: number }> = {
   percussion: { x: 0.8, y: 0.3 },
 };
 
-/** A musician circle from a preset: code and caption filled in, both still editable. */
+/** A musician from a preset, with the instrument's name under it, still editable. */
 export function presetItem(key: string, t: Tr = plain, at?: { x: number; y: number }): PlotItem {
   const spot = at ?? PRESET_SPOT[key] ?? { x: 0.5, y: 0.5 };
-  const label =
-    key === 'drums' ? t('Drums · riser') : key === 'bass' ? t('Bass amp') : key === 'guitar' ? t('Guitar amp') : presetName(key, t);
-  return { id: newId(), kind: 'player', code: instrumentCode(key), label, x: spot.x, y: spot.y, instrument: key };
+  return { id: newId(), kind: 'player', code: instrumentCode(key), label: presetName(key, t), x: spot.x, y: spot.y, instrument: key, ...(key === 'vocals' ? { sings: true } : {}) };
 }
 
 /** Closer than this (share of the stage width) and two circles overlap. */

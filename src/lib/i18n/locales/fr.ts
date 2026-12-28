@@ -2,6 +2,20 @@
 import type { Dictionary } from '../index';
 
 const dict: Dictionary = {
+  // Rider & stage: positions, room, plugging in
+  "Space": "Espace",
+  // Rider & stage: positions, room, plugging in
+  "PA speaker": "Enceinte de façade",
+  "Space|stage": "Espace",
+  "Space width ({unit})": "Largeur de l’espace ({unit})",
+  "Space depth ({unit})": "Profondeur de l’espace ({unit})",
+  "Not enough room:": "Pas assez de place :",
+  "Everyone is placed by instrument. Move anyone you like.": "Chacun est à la place de son instrument. Déplace qui tu veux.",
+  "You changed the positions.": "Tu as changé les positions.",
+  "The app can place everyone by instrument.": "L’app peut placer chacun selon son instrument.",
+  "Suggest positions": "Suggérer les places",
+  "Tight for {count} people.": "Serré pour {count} personnes.",
+  "{size} gives everyone room.": "Avec {size}, tout le monde a sa place.",
   // Track: the song on its bars
   "The song’s tempo": "Le tempo du morceau",
   // Track: the song on its bars

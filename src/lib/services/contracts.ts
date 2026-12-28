@@ -13,6 +13,9 @@ import { serverErrorText } from '@/lib/deletionRefusal';
 import { channelLabel, channelNumbers, mixBadge, mixBadgeSide, mixText, type PlotItem, type StageData, type StagePlot } from '../stagePlot';
 import { contactLine, monitorsLine, powerLine, powerText, riserText, scheduleCells, versionLabel, type ShowTimes } from '../showSchedule';
 import { stageSizeIn, type StageUnits } from '../stageUnits';
+import { roomOf } from '../stageLayout';
+import { glyphOps } from '../pdfGlyph';
+import { INSTRUMENT_GLYPHS, instrumentIconKey } from '@/app/components/icons/instrumentGlyphs';
 import { detailOf, type MicStand } from '../inputDetails';
 import { ACC_EM, ACC_H, ACCIDENTALS, accStroke, type AccidentalChar } from '@/lib/accidentalShapes';
 import { APP_URL } from '@/lib/appUrl';
@@ -1215,6 +1218,23 @@ export const buildContractPdfBytes = (c: Contract, opts: PdfOptions = {}): Uint8
         ops.push(`1 g 0 G 0.6 w ${n(bx)} ${n(by)} ${n(w)} 9 re B`);
         textAt(m, bx + 3, by + 2.3, 6.5, true);
       };
+      // Monitors and the PA at their real size on this stage, never too small to see.
+      const real = (it: PlotItem): [number, number] | null => {
+        if (!plot.widthM || !plot.depthM) return null;
+        const [w, d] = roomOf(it);
+        return [Math.max(14, (w / plot.widthM) * boxW), Math.max(8, (d / plot.depthM) * boxH)];
+      };
+      // The room each musician takes, gear included, under everything.
+      if (plot.widthM && plot.depthM) {
+        for (const it of plot.items.filter((i) => i.kind === 'player')) {
+          const [w, d] = roomOf(it);
+          const l = Math.max(0, it.x - w / plot.widthM / 2);
+          const r = Math.min(1, it.x + w / plot.widthM / 2);
+          const u = Math.max(0, it.y - d / plot.depthM / 2);
+          const b = Math.min(1, it.y + d / plot.depthM / 2);
+          ops.push(`0.93 g ${n(x0 + l * boxW)} ${n(top - b * boxH)} ${n((r - l) * boxW)} ${n((b - u) * boxH)} re f`);
+        }
+      }
       // Risers first: they sit under the musicians on them.
       const items = [...plot.items].sort((a, b) => Number(b.kind === 'riser') - Number(a.kind === 'riser'));
       for (const it of items) {
@@ -1237,12 +1257,16 @@ export const buildContractPdfBytes = (c: Contract, opts: PdfOptions = {}): Uint8
           ops.push(`1 g ${n(tx - 2)} ${n(ty - 4)} ${n(tw + 4)} 8 re f`);
           textAt(cap, tx, ty - 2.3, 6.5, true, 0.35);
         } else if (it.kind === 'player') {
-          ops.push(`${it.lead ? LIME : '0 g'} ${circle(cx, cy, 15)} f`);
-          centred(it.code || '', cx, cy - 4, 10, true, it.lead ? 0 : 1);
-          if (it.label) centred(it.label, cx, cy - 27, 7.5, false, 0.4);
+          ops.push(`${it.lead ? LIME : '0 g'} ${circle(cx, cy, 12.5)} f`);
+          ops.push(glyphOps(INSTRUMENT_GLYPHS[instrumentIconKey(it.instrument)], cx, cy, 16, it.lead ? 0 : 1));
+          const name = it.label || (it.instrument ? '' : it.code);
+          if (name) centred(name, cx, cy - 20.5, 7.5, false, 0.4);
           badge(it, cx, cy + 4);
         } else if (it.kind === 'speaker') {
-          ops.push(`0 g ${n(cx - 5)} ${n(cy - 15)} 10 30 re f`);
+          // The band's own PA, at its real size (as in the app).
+          const [w, h] = real(it) ?? [16, 16];
+          ops.push(`0 g ${n(cx - w / 2)} ${n(cy - h / 2)} ${n(w)} ${n(h)} re f`);
+          centred('PA', cx, cy - 2.2, 6.5, true, 1);
         } else if (it.kind === 'di') {
           diBox(cx, cy, 22, 12, 7);
           if (it.label) centred(it.label, cx, cy - 17, 7.5, false, 0.4);
@@ -1260,7 +1284,8 @@ export const buildContractPdfBytes = (c: Contract, opts: PdfOptions = {}): Uint8
           if (it.label) centred(it.label, cx, cy - 13, 7, false, 0.4);
           mixTag(it, cx, cy);
         } else {
-          ops.push(`0 G 1 w ${n(cx - 11)} ${n(cy - 5)} 22 10 re S`);
+          const [w, h] = real(it) ?? [22, 10];
+          ops.push(`0 G 1 w 1 g ${n(cx - w / 2)} ${n(cy - h / 2)} ${n(w)} ${n(h)} re B`);
           mixTag(it, cx, cy);
         }
       }
@@ -1295,7 +1320,7 @@ export const buildContractPdfBytes = (c: Contract, opts: PdfOptions = {}): Uint8
       if (plot.items.some((i) => i.kind === 'player' && !i.lead)) legend.push([tr('Musician'), (x, cy) => ops.push(`0 g ${circle(x + 6, cy, 5.5)} f`)]);
       if (plot.items.some((i) => i.kind === 'player' && i.lead)) legend.push([tr('Lead vox'), (x, cy) => ops.push(`${LIME} ${circle(x + 6, cy, 5.5)} f`)]);
       if (kinds.has('wedge')) legend.push([tr('Wedge'), (x, cy) => ops.push(`0 G 1 w ${n(x)} ${n(cy - 3)} 14 6 re S`)]);
-      if (kinds.has('speaker')) legend.push([tr('Speaker'), (x, cy) => ops.push(`0 g ${n(x + 4)} ${n(cy - 6)} 5 12 re f`)]);
+      if (kinds.has('speaker')) legend.push([tr('PA speaker'), (x, cy) => ops.push(`0 g ${n(x + 1)} ${n(cy - 5)} 11 11 re f`)]);
       if (kinds.has('di')) legend.push([tr('DI box'), (x, cy) => diBox(x + 8, cy, 16, 9, 5.5)]);
       if (kinds.has('riser')) legend.push([tr('Riser'), (x, cy) => ops.push(`0.93 g 0.45 G 1 w ${n(x)} ${n(cy - 4)} 14 8 re B`)]);
       if (kinds.has('power')) legend.push([tr('Power drop'), (x, cy) => { ops.push(`0 g ${n(x + 2)} ${n(cy - 5)} 10 10 re f`); bolt(x + 7, cy, 8); }]);
