@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useT } from '@/lib/i18n';
+import { personTag } from '@/lib/plugIn';
 import { starterStage, type LineupPlayer, type StageData } from '@/lib/stagePlot';
 import { bandRiderFromGig, hasBandRider, type BandRider } from '@/lib/bandRider';
 import { getBandStage, getBandTerms, saveBandStage, saveBandTerms } from '@/lib/services/bandStage';
@@ -79,7 +80,7 @@ export function useBandRider({ bandId, lineup, units = 'metric' }: { bandId?: st
   );
 
   const saved = loaded && !!rider;
-  const lineupKey = lineup.map((p) => `${p.name}:${p.instrument ?? ''}`).join('|');
+  const lineupKey = lineup.map((p) => `${personTag(p)}:${p.name}:${p.instrument ?? ''}:${JSON.stringify(p.plugs ?? {})}`).join('|');
   const suggestion = useMemo(
     () => (!saved && loaded && lineup.length > 0 ? { ...starterStage(lineup, t, defaultStageSize(units)), ...(mixes ? { monitorMixes: [] } : {}) } : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,5 +124,8 @@ export function useBandRider({ bandId, lineup, units = 'metric' }: { bandId?: st
     [bandId, loaded],
   );
 
-  return { state, rider: saved ? rider : null, terms, saveTerms, loading, failed, reload, available, ready: saved && hasBandRider(rider) };
+  /** Its list changed elsewhere, with somebody's pick: already saved. */
+  const took = useCallback((next: StageData) => setRider((r) => (r ? { ...r, stage: next } : r)), []);
+
+  return { state, took, rider: saved ? rider : null, terms, saveTerms, loading, failed, reload, available, ready: saved && hasBandRider(rider) };
 }

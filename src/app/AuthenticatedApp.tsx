@@ -2586,6 +2586,11 @@ export default function AuthenticatedApp({ left }: { left?: LeftBand | null }) {
         // The page is drawn over a tab: a gig, a chat or a hub on screen would cover it.
         nav.openTab(topOf(nav.now()).tab, { again: !!reopen, carries: 'bandFiles' });
         openBandFiles(d.bandId ? String(d.bandId) : null);
+      } else if (d.screen === "plugIn") {
+        // How they plug in (349): the band's input list over Riders & stage, their rows open.
+        closeLayersFor("view");
+        setShowRiders(true);
+        setPlugInAsked(Date.now());
       } else if (d.screen === "home") {
         openHome();
         // A date on hold (178): that hold's sheet, over Home (on the Duo
@@ -2812,6 +2817,8 @@ export default function AuthenticatedApp({ left }: { left?: LeftBand | null }) {
   // 2.0: every to-do of the coming gigs, and every rider, each on its own page of the Band section.
   const [showTodos, setShowTodos] = useLayerFlag(nav, 'todos');
   const [showRiders, setShowRiders] = useLayerFlag(nav, 'riders');
+  /** When a notice asked how they plug in: Riders & stage opens on it. */
+  const [plugInAsked, setPlugInAsked] = useState(0);
   const [showPastEvents, setShowPastEvents] = useLayerFlag(nav, 'past');
   /** A residency's page (250), by series id. */
   const [openResidency, setOpenResidency] = useLayerValue<{ seriesId: string; bandId?: string }>(nav, 'residency', {
@@ -7546,7 +7553,11 @@ export default function AuthenticatedApp({ left }: { left?: LeftBand | null }) {
           {showRiders && realBand && (
             <RidersView
               key="band-riders"
-              onBack={() => setShowRiders(false)}
+              onBack={() => {
+                setShowRiders(false);
+                setPlugInAsked(0);
+              }}
+              plugInAsked={plugInAsked}
               band={realBand}
               isAdmin={isAdminOfBand(realBand.id)}
               userId={user?.id}

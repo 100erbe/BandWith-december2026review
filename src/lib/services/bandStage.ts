@@ -29,7 +29,7 @@ const noMixesColumn = (err: { code?: string; message?: string } | null): boolean
   !!err && (err.code === '42703' || err.code === 'PGRST204') && (err.message || '').includes(MIXES);
 
 /** `data` null: the band has no rider yet (its `terms` are always '': see getBandTerms). `available` false: database without 208. `mixes` false: without 209 (no monitor mixes). */
-export async function getBandStage(bandId: string): Promise<{ data: BandRider | null; error: Error | null; available: boolean; mixes: boolean }> {
+export async function getBandStage(bandId: string): Promise<{ data: BandRider | null; error: Error | null; available: boolean; mixes: boolean; /** The version read. */ updatedAt?: string }> {
   const read = (cols: string) => supabase.from('band_stage').select(cols).eq('band_id', bandId).maybeSingle();
   let { data, error } = await read(`${COLS}, ${MIXES}`);
   const mixes = !noMixesColumn(error);
@@ -38,7 +38,7 @@ export async function getBandStage(bandId: string): Promise<{ data: BandRider | 
     if (isMissing(error)) return { data: null, error: null, available: false, mixes: false };
     return { data: null, error: new Error(error.message), available: true, mixes };
   }
-  return { data: data ? asBandRider(data as any) : null, error: null, available: true, mixes };
+  return { data: data ? asBandRider(data as any) : null, error: null, available: true, mixes, updatedAt: (data as { updated_at?: string } | null)?.updated_at };
 }
 
 /** Saves the band rider's stage (admins). Its hospitality & notes are saved apart: saveBandTerms. */

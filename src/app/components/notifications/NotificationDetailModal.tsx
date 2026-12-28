@@ -262,6 +262,10 @@ function getNotificationMeta(type: string, data?: Record<string, unknown>): Noti
   if (kind === 'member_dropped_out') {
     return { label: t('Dropout alert'), icon: AlertTriangle, fill: 'bg-destructive-solid text-white', onDark: true };
   }
+  // 349: an admin asks how they plug in.
+  if (data?.kind === 'plug_in') {
+    return { label: t('Input list'), icon: Mic2, fill: 'bg-surface-inverse text-surface-inverse-foreground', onDark: true };
+  }
   // b8 12-20 #292: new band files, one line for the band.
   if (kind === 'band_files_added') {
     return { label: t('Band files'), icon: FileText, fill: 'bg-surface-inverse text-surface-inverse-foreground', onDark: true };

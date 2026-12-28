@@ -5,7 +5,7 @@
  * the upcoming gigs whose copy differs, asked one by one. A rider already
  * sent gets a new version, never an edit in place.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BwSheet } from '@/app/components/bw/Screen';
 import { PillButton } from '@/app/components/bw/Form';
 import { LoadFailed } from '@/app/components/bw/LoadFailed';
@@ -15,11 +15,13 @@ import { SkeletonRows } from '@/app/components/ui/EmptyState';
 import { useT } from '@/lib/i18n';
 import { changesLabel, sectionName, TERMS_MAX } from '@/lib/bandRider';
 import { applyBandRiderToGig, listGigsToUpdate, type GigToUpdate } from '@/lib/services/bandStage';
-import type { LineupPlayer } from '@/lib/stagePlot';
+import type { LineupPlayer, StageData } from '@/lib/stagePlot';
 import type { StageUnits } from '@/lib/stageUnits';
 import { RiderStageScreen } from './RiderStage';
 import { shortDate } from './RiderParts';
 import { useBandRider } from './useBandRider';
+import { PlugInCard } from './PlugIn';
+import { usePlugIns } from './usePlugIns';
 
 type Applied = { error: Error | null; newVersion: number | null };
 
@@ -208,11 +210,16 @@ export const BandRiderScreen: React.FC<{
   /** The band's members, for the first suggestion and the WHO column. */
   lineup: LineupPlayer[];
   units: StageUnits;
+  userId?: string;
   onClose: () => void;
   zIndex?: number;
-}> = ({ bandId, bandName, lineup, units, onClose, zIndex = 126 }) => {
+}> = ({ bandId, bandName, lineup, units, userId, onClose, zIndex = 126 }) => {
   const t = useT();
-  const band = useBandRider({ bandId, lineup, units });
+  const took = useRef<(stage: StageData) => void>(() => {});
+  const plug = usePlugIns({ bandId, lineup, userId, onStage: useCallback((s: StageData) => took.current(s), []) });
+  const band = useBandRider({ bandId, lineup: plug.lineup, units });
+  took.current = band.took;
+  const stage = band.state.stage;
   const [editingTerms, setEditingTerms] = useState(false);
   const [checking, setChecking] = useState(false);
   const [gigs, setGigs] = useState<GigToUpdate[] | null>(null);
@@ -270,11 +277,23 @@ export const BandRiderScreen: React.FC<{
         onClose={onClose}
         zIndex={zIndex}
         heading={t('BAND RIDER')}
-        template={{ top, after }}
+        template={{
+          top,
+          after,
+          plugs: plug.available ? (
+            <PlugInCard
+              plug={plug}
+              stage={stage}
+              userId={userId}
+              isAdmin
+              onList={(list) => (stage ? band.state.save({ ...stage, inputs: list.inputs, inputDetails: list.details }) : Promise.resolve(false))}
+            />
+          ) : undefined,
+        }}
         instead={
           band.failed ? (
             <LoadFailed message={t('Could not load the rider & stage.')} onRetry={band.reload} />
-          ) : band.loading ? (
+          ) : band.loading || plug.loading ? (
             <SkeletonRows />
           ) : undefined
         }

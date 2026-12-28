@@ -18,6 +18,7 @@ import {
   duplicatePlot,
   freeSpot,
   nextLayoutName,
+  detailsFromLineup,
   inputsFromLineup,
   keepInputs,
   lineupInputsOffer,
@@ -75,7 +76,7 @@ interface RiderStageProps {
    * `top` and `after` are the template's own cards (what it is, "Update gigs
    * coming up"; hospitality & notes).
    */
-  template?: { top?: React.ReactNode; after?: React.ReactNode };
+  template?: { top?: React.ReactNode; after?: React.ReactNode; /** How everyone plugs in, over the input list it makes. */ plugs?: React.ReactNode };
 }
 
 /** Width of an element, kept up to date. */
@@ -328,10 +329,11 @@ export const RiderStageContent: React.FC<RiderStageProps & { layout: 'stack' | '
   // empty, or when the lineup changed since the list was made from it. A list
   // edited by hand is only replaced after asking.
   const offer = isAdmin && !isSuggestion ? lineupInputsOffer(base.inputs, state.lineup, t) : null;
-  const fromLineup = () => inputsFromLineup(state.lineup, t, plots[0]);
+  const fromLineup = () => ({ inputs: inputsFromLineup(state.lineup, t, plots[0]), details: detailsFromLineup(state.lineup, t) });
   const rebuildInputs = () =>
     run('rebuild', async () => {
-      if (await save({ ...base, inputs: fromLineup() })) setConfirmRebuild(false);
+      const made = fromLineup();
+      if (await save({ ...base, inputs: made.inputs, inputDetails: made.details })) setConfirmRebuild(false);
     });
 
   // Whoever can only read sees what is there, and one line when nothing is.
@@ -704,7 +706,8 @@ export const RiderStageContent: React.FC<RiderStageProps & { layout: 'stack' | '
     <SectionTitle title={title} meta={meta} action="edit" actionLabel={isAdmin ? label ?? t('EDIT') : undefined} actionName={name} onAction={isAdmin ? () => open(true) : undefined} />
   );
 
-  const lineupNote = offer && offer.kind !== 'none' && (
+  // With how everyone plugs in above, the list follows it by itself.
+  const lineupNote = offer && offer.kind !== 'none' && !(template?.plugs && base.inputs.length > 0) && (
     <div className="mb-2 rounded-[16px] border-[1.5px] border-dashed border-foreground/30 p-3 flex items-center gap-3 flex-wrap">
       <span className="flex-1 min-w-[180px] bw-body-sm text-muted-foreground">
         {offer.kind === 'build'
@@ -1044,6 +1047,7 @@ export const RiderStageContent: React.FC<RiderStageProps & { layout: 'stack' | '
       {has.inputs && (
         <section className="flex flex-col gap-4">
           {titleOf(t('INPUT LIST'), t('EDIT LIST'), setEditingInputs, inputsMeta, t('EDIT LIST'))}
+          {template?.plugs}
           {inputsCard}
         </section>
       )}
