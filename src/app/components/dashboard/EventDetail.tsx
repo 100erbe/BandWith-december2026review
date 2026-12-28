@@ -1430,7 +1430,8 @@ export const EventDetail: React.FC<EventDetailProps> = ({
   // A change or a delete tells the subs: of a gig, or of a rehearsal they are asked to.
   const canTellSubs = isAdmin && !isPast && !gigCancelled && !isPersonalGig && !!event.band_id;
   // 190: the rehearsals made for this gig, on the gig's page (admins, until it is over).
-  const showGigRehearsals = isAdmin && eventType === 'gig' && !isPersonalGig && !!event.band_id && !!event.eventId && !isPast;
+  // Everyone in the band sees them; a sub's gig is of a band that isn't theirs.
+  const showGigRehearsals = !event.subOf && eventType === 'gig' && !isPersonalGig && !!event.band_id && !!event.eventId && !isPast;
   const {
     rehearsals: gigRehearsals,
     loading: gigRehearsalsLoading,
@@ -3784,7 +3785,8 @@ export const EventDetail: React.FC<EventDetailProps> = ({
     rehearsals: (
       <>
         {/* ─── REHEARSALS FOR THIS GIG (190) ─── */}
-        {inOverview && showGigRehearsals && (
+        {/* A member with none reads nothing: only admins can add one. */}
+        {inOverview && showGigRehearsals && (isAdmin || gigRehearsals.length > 0 || gigRehearsalsError) && (
           <section className="flex flex-col gap-6" aria-label={t('Rehearsals for this gig')}>
             <SectionTitle title={t('Rehearsals for this gig')} />
             <SavedCopyLine savedAt={gigRehearsalsSavedAt} />
@@ -3806,7 +3808,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({
                     <span className="bw-body-md">
                       {[formatRehearsalDay(r.date), r.time ? formatEventTime(r.time) : ''].filter(Boolean).join(' · ')}
                     </span>
-                    {r.subs.length > 0 && (
+                    {isAdmin && r.subs.length > 0 && (
                       <span className="bw-label-sm text-muted-foreground">
                         {t('{names} invited', { names: r.subs.map((n) => n.split(' ')[0]).join(', ') })}
                       </span>
@@ -3815,7 +3817,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({
                 ))}
               </ul>
             )}
-            {onAddRehearsal && (
+            {isAdmin && onAddRehearsal && (
               <PillButton variant="outline" size="md" type="button" onClick={onAddRehearsal}>
                 {t('Add a rehearsal')}
               </PillButton>
