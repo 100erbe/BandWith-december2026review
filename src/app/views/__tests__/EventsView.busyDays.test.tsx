@@ -170,6 +170,35 @@ describe("Calendar: a day you can't make", () => {
     expect(screen.getByLabelText(new RegExp(`^Alex[^,]*, ${label}: Rehearsal`))).toBeTruthy();
   });
 
+  it("Who's free opens on the band open in the app, also with All bands", async () => {
+    const member = (user_id: string, full_name: string) => ({ user_id, is_active: true, profile: { full_name, email: `${user_id}@example.com` } });
+    const bands = [
+      { id: 'b1', name: 'Hudson Line', members: [member('me', 'Sam Ortiz'), member('a', 'Alex Rivera')] },
+      { id: 'b2', name: 'Late Shift', members: [member('me', 'Sam Ortiz'), member('c', 'Cleo Park')] },
+    ];
+    bandCtx.value = { bands, selectedBand: bands[1] };
+    render(
+      <EventsView
+        eventFilter="ALL"
+        setEventFilter={() => {}}
+        eventSearch=""
+        setEventSearch={() => {}}
+        eventView="calendar"
+        groupedEvents={[]}
+        allEvents={[]}
+        rawEvents={[]}
+        onEventClick={() => {}}
+        bands={bands.map(({ id, name }) => ({ id, name }))}
+        currentUserId="me"
+        onShowToast={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: "Who's free" }));
+    const grid = await screen.findByTestId('who-is-free');
+    expect(grid.textContent).toContain('CP');
+    expect(grid.textContent).not.toContain('AR');
+  });
+
   it("Who's free is not offered without band members to compare", () => {
     renderCalendar();
     expect(screen.queryByRole('button', { name: "Who's free" })).toBeNull();

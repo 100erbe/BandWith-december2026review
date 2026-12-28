@@ -992,7 +992,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
     setWhoOpen(true);
   };
   // Dec 20 feedback 110: with "All bands" the sheet is still there, on a band
-  // with 2+ members (one I run first), and chips switch band inside it.
+  // with 2+ members (the one open in the app, else one I run first), and chips switch band inside it.
   const [whoPicked, setWhoPicked] = useState<string | null>(null);
   const activeMembersOf = (b: { members?: Array<{ is_active?: boolean | null; left_at?: string | null }> }) =>
     (b.members || []).filter((m) => m.is_active !== false && !m.left_at).length;
@@ -1005,7 +1005,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- adminOfBand follows isAdminOfBand/isAdmin
     [bandCtx?.bands, isAdminOfBand, isAdmin],
   );
-  const whoBandId = countBandId ?? (whoChoices.some((b) => b.id === whoPicked) ? whoPicked : whoChoices[0]?.id ?? null);
+  const whoBandId = countBandId ?? ([whoPicked, bandCtx?.selectedBand?.id].find((id) => whoChoices.some((b) => b.id === id)) ?? whoChoices[0]?.id ?? null);
   const whoBand = whoBandId ? bandCtx?.bands.find((b) => b.id === whoBandId) : undefined;
   const whoMembers = useMemo(
     () =>
