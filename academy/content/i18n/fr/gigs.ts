@@ -19,13 +19,13 @@ const gigs: AreaText = {
       keywords: ["calendrier", "agenda", "planning", "mois", "événements", "à venir"],
       related: ["filter-the-calendar", "search-events", "add-from-a-free-day", "past-events", "calendar-on-tablet-and-duo"],
       body: [
-        { type: "p", text: "Touche **Calendrier** dans la barre du bas. Sur le téléphone, il s’ouvre sur une semaine, avec tes prochaines dates juste en dessous." },
-        { type: "shot", id: "calendar-month", device: "phone", caption: "L’onglet Calendrier : la semaine, Mois entier et Qui est libre, et les prochaines dates." },
+        { type: "p", text: "Touche **Calendrier** dans la barre du bas. Il s’ouvre sur tout le mois, avec tes prochaines dates juste en dessous." },
+        { type: "shot", id: "calendar-month", device: "phone", caption: "L’onglet Calendrier : le mois, Qui est libre, et les prochaines dates." },
         {
           type: "list",
           title: "Ce que tu trouves à l’écran",
           items: [
-            "Les jours : les flèches (ou un balayage latéral) changent de semaine. **Mois entier** ouvre tout le mois et **Une semaine** le referme ; l’app retient ton choix. **Aujourd’hui** te ramène à aujourd’hui.",
+            "Les jours : les flèches (ou un balayage latéral) changent de mois. **Aujourd’hui** te ramène à aujourd’hui. Avec le téléphone à l’horizontale tu vois une semaine, et **Mois entier** ouvre le reste.",
             "Un jour occupé prend la couleur de son événement, et un petit chiffre en indique plusieurs. Touche un jour pour le voir ou pour ajouter quelque chose. Voir [[add-from-a-free-day]].",
             "**Qui est libre** : qui peut jouer quel jour, dans les groupes de deux personnes ou plus.",
             "Les sondages de répétition ouverts, une ligne chacun : combien ont répondu, et **Voter**. Les membres y voient aussi leurs propres propositions. Voir [[rehearsal-polls-explained]].",

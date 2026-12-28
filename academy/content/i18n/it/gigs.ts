@@ -19,13 +19,13 @@ const gigs: AreaText = {
       keywords: ["calendario", "programma", "mese", "eventi", "agenda", "in arrivo"],
       related: ["filter-the-calendar", "search-events", "add-from-a-free-day", "past-events", "calendar-on-tablet-and-duo"],
       body: [
-        { type: "p", text: "Tocca **Calendario** nella barra in basso. Sul telefono si apre su una settimana, con le tue prossime date subito sotto." },
-        { type: "shot", id: "calendar-month", device: "phone", caption: "La scheda Calendario: la settimana, Tutto il mese e Chi è libero, e le prossime date." },
+        { type: "p", text: "Tocca **Calendario** nella barra in basso. Si apre su tutto il mese, con le tue prossime date subito sotto." },
+        { type: "shot", id: "calendar-month", device: "phone", caption: "La scheda Calendario: il mese, Chi è libero, e le prossime date." },
         {
           type: "list",
           title: "Cosa trovi sulla schermata",
           items: [
-            "I giorni: le frecce (o uno scorrimento laterale) cambiano settimana. **Tutto il mese** apre tutto il mese e **Una settimana** lo chiude; l’app ricorda la tua scelta. **Oggi** ti riporta a oggi.",
+            "I giorni: le frecce (o uno scorrimento laterale) cambiano mese. **Oggi** ti riporta a oggi. Con il telefono in orizzontale vedi una settimana, e **Tutto il mese** apre il resto.",
             "Un giorno con qualcosa in programma prende il colore del suo evento, e un numerino vuol dire che sono più di uno. Tocca un giorno per vederlo o per aggiungere qualcosa. Vedi [[add-from-a-free-day]].",
             "**Chi è libero**: chi può suonare in quale giorno, nelle band di due o più persone.",
             "I sondaggi per le prove aperti, una riga ciascuno: quanti hanno risposto, e **Vota**. Qui i membri vedono anche le proprie proposte. Vedi [[rehearsal-polls-explained]].",

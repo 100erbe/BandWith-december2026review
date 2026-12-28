@@ -142,7 +142,7 @@ interface EventsViewProps {
   onOpenResidency?: (seriesId: string) => void;
 }
 
-/** The Calendar's month: open, or closed into its week (the way it was left on this device). */
+/** The Calendar's month on a screen too short for it (a phone on its side): open, or closed into its week (the way it was left on this device). */
 const MONTH_OPEN_KEY = 'bw-calendar-month-open';
 const readMonthOpen = (): boolean => {
   try {
@@ -457,17 +457,17 @@ export const EventsView: React.FC<EventsViewProps> = ({
   const [monthOffset, setMonthOffset] = useState(0);
   const monthOffsetRef = useRef(monthOffset);
   monthOffsetRef.current = monthOffset;
-  // App 2.0: the month closes into its week, so the next dates are on the
-  // first screen; how this person left it is kept on the device.
+  // The Calendar opens on the whole month. Only on a screen too short for it (a
+  // phone on its side) it is a week, and how this person left it is kept on the device.
   const [monthKept, setMonthOpen] = useState(readMonthOpen);
-  // With room for both, the whole month stays beside the dates: on the second
-  // pane, or as the first of two columns. Only a narrow screen closes it.
+  // With room for both, the month stays beside the dates: on the second
+  // pane, or as the first of two columns.
   const [page, setPage] = useState<HTMLDivElement | null>(null);
   const columns = useWidth(page) >= COLUMNS_FROM && !monthPane;
   const beside = columns || !!monthPane;
-  const monthOpen = beside || monthKept;
   // A folded Duo on its side: the buttons go on the month's line, and the next date is in view.
   const short = useMediaQuery('(orientation: landscape) and (max-height: 520px)') && !beside;
+  const monthOpen = !short || monthKept;
   // At the phone's larger text a day has room for a name only when it is as much wider; else the dots, and the names in the list.
   const scale = useTextScale();
   const namesFrom = useLargeText() ? NAMES_FROM * scale : NAMES_FROM;
@@ -1116,13 +1116,13 @@ export const EventsView: React.FC<EventsViewProps> = ({
     }
   };
   // The screen grows or shrinks (a fold, a turn): the days in view stay the same.
-  const wasBeside = useRef(beside);
+  const wasShort = useRef(short);
   useEffect(() => {
-    if (wasBeside.current === beside) return;
-    wasBeside.current = beside;
-    if (!monthKept) carryView(!beside);
+    if (wasShort.current === short) return;
+    wasShort.current = short;
+    if (!monthKept) carryView(short);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the layout changes
-  }, [beside]);
+  }, [short]);
   const toggleMonth = () => {
     carryView(monthOpen);
     setMonthOpen(!monthOpen);
@@ -1521,7 +1521,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
     );
   };
 
-  /** One week, Monday first: the strip the month closes into. */
+  /** One week, Monday first: the strip the month closes into on a short screen. */
   const renderWeek = (offset: number, isInteractive: boolean) => (
     <div className={GRID_CLASS} style={{ gridTemplateRows: `${CELL_H}px` }}>
       {weekOf(offset).map((d) => renderDay(d.getFullYear(), d.getMonth(), d.getDate(), isInteractive))}
@@ -1746,10 +1746,10 @@ export const EventsView: React.FC<EventsViewProps> = ({
           </div>
   );
 
-  // The month opens and closes here; who's free is about these days too.
+  // On a short screen the month opens and closes here; who's free is about these days too.
   const dayTools = (
     <div className={cn('flex flex-wrap items-center gap-2', short ? 'justify-end' : 'justify-between pt-1')}>
-        {!beside && <PillButton
+        {short && <PillButton
           variant="outline"
           size="sm"
           fullWidth={false}

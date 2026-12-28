@@ -28,13 +28,13 @@ const gigs: AreaModule = {
       keywords: ['calendar', 'schedule', 'month', 'events', 'agenda', 'upcoming'],
       related: ['filter-the-calendar', 'search-events', 'add-from-a-free-day', 'past-events', 'calendar-on-tablet-and-duo'],
       body: [
-        { type: 'p', text: 'Tap **Calendar** in the bottom bar. On a phone it opens on one week, with your next dates right under it.' },
-        { type: 'shot', id: 'calendar-month', device: 'phone', caption: 'The Calendar tab: the week, Full month and Who’s free, and the dates coming up.' },
+        { type: 'p', text: 'Tap **Calendar** in the bottom bar. It opens on the whole month, with your next dates right under it.' },
+        { type: 'shot', id: 'calendar-month', device: 'phone', caption: 'The Calendar tab: the month, Who’s free, and the dates coming up.' },
         {
           type: 'list',
           title: 'What you find on the screen',
           items: [
-            'The days: the arrows (or a sideways swipe) move by week. **Full month** opens the whole month and **One week** closes it; the app remembers your choice. **Today** brings you back.',
+            'The days: the arrows (or a sideways swipe) move by month. **Today** brings you back. On a phone on its side you see one week, and **Full month** opens the rest.',
             'A day with something on takes the color of its event, and a small number means several. Tap a day to see it, or to add something. See [[add-from-a-free-day]].',
             '**Who\'s free**: who can play on which day, in bands of two or more.',
             'Open rehearsal polls, one line each: how many answered, and **Vote**. Members also see their own proposals here. See [[rehearsal-polls-explained]].',

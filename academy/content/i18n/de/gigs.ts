@@ -19,13 +19,13 @@ const gigs: AreaText = {
       keywords: ["Kalender", "Termine", "Monat", "Events", "Agenda", "demnächst", "Terminplan"],
       related: ["filter-the-calendar", "search-events", "add-from-a-free-day", "past-events", "calendar-on-tablet-and-duo"],
       body: [
-        { type: "p", text: "Tippe unten in der Leiste auf **Kalender**. Auf dem Handy zeigt er eine Woche, direkt darunter deine nächsten Termine." },
-        { type: "shot", id: "calendar-month", device: "phone", caption: "Der Kalender: die Woche, Ganzer Monat und Wer Zeit hat, und die nächsten Termine." },
+        { type: "p", text: "Tippe unten in der Leiste auf **Kalender**. Er zeigt den ganzen Monat, direkt darunter deine nächsten Termine." },
+        { type: "shot", id: "calendar-month", device: "phone", caption: "Der Kalender: der Monat, Wer Zeit hat, und die nächsten Termine." },
         {
           type: "list",
           title: "Was du auf dem Bildschirm findest",
           items: [
-            "Die Tage: Mit den Pfeilen (oder seitlichem Wischen) wechselst du die Woche. **Ganzer Monat** öffnet den ganzen Monat, **Eine Woche** schließt ihn; die App merkt sich deine Wahl. **Heute** bringt dich zurück.",
+            "Die Tage: Mit den Pfeilen (oder seitlichem Wischen) wechselst du den Monat. **Heute** bringt dich zurück. Mit dem Handy im Querformat siehst du eine Woche, und **Ganzer Monat** öffnet den Rest.",
             "Ein Tag mit Termin hat die Farbe seines Termins, eine kleine Zahl heißt mehrere. Tippe auf einen Tag, um ihn zu sehen oder etwas hinzuzufügen. Siehe [[add-from-a-free-day]].",
             "**Wer Zeit hat**: wer an welchem Tag spielen kann, in Bands ab zwei Personen.",
             "Offene Umfragen für Proben, je eine Zeile: wie viele geantwortet haben, und **Abstimmen**. Mitglieder sehen hier auch ihre eigenen Vorschläge. Siehe [[rehearsal-polls-explained]].",
