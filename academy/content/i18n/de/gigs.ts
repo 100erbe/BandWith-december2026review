@@ -663,7 +663,7 @@ const gigs: AreaText = {
       summary: "Sortiere Songs direkt im Gig um, füge welche hinzu oder entferne sie, speichere dann einmal und benachrichtige die Besetzung.",
       roles: ["admin", "member"],
       kind: "task",
-      keywords: ["Setlist", "Songreihenfolge", "Songs umsortieren", "Songs zum Gig hinzufügen", "Set-Verlauf"],
+      keywords: ["Setlist", "Songreihenfolge", "Songs umsortieren", "Songs zum Gig hinzufügen"],
       related: ["build-a-setlist", "gig-workspace", "stage-mode"],
       body: [
         {
@@ -682,7 +682,6 @@ const gigs: AreaText = {
           title: "Was der Abschnitt zeigt",
           items: [
             "Die ersten Songs mit Nummer, Titel, Interpret, Tonart und Länge. Bei Sets zeigt jedes Set seinen Namen, seine Anzahl und seine ersten Songs.",
-            "**SET-VERLAUF · ENERGIE**: eine Punktsäule pro Song, so hoch wie der Song lang ist, von **OPENER → ZUGABE** (2 bis 24 Songs).",
             "**{duration} GESAMT** für das ganze Set.",
             "**+ … weitere Songs** unter der Vorschau, oder **Songs ansehen**, wenn schon alle da sind, öffnet die ganze Setlist zum Lesen, mit **Setlist spielen**. **Optionen** (•••) hat **Setlist als PDF exportieren** und, für Admins, **Neue Probe** mit denselben Songs.",
           ],

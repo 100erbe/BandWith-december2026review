@@ -672,7 +672,7 @@ const gigs: AreaModule = {
       summary: 'Reorder, add and remove songs right in the gig, then save once and notify the lineup.',
       roles: ['admin', 'member'],
       kind: 'task',
-      keywords: ['setlist', 'song order', 'reorder songs', 'add songs to gig', 'set flow'],
+      keywords: ['setlist', 'song order', 'reorder songs', 'add songs to gig'],
       related: ['build-a-setlist', 'gig-workspace', 'stage-mode'],
       body: [
         {
@@ -691,7 +691,6 @@ const gigs: AreaModule = {
           title: 'What the section shows',
           items: [
             'The first songs with their number, title, artist, key and length. With sets, each set shows its name, its count and its first songs.',
-            '**SET FLOW · ENERGY**: a dot column per song, as tall as the song is long, from **OPENER → ENCORE** (2 to 24 songs).',
             '**{duration} TOTAL** for the whole set.',
             '**+ … more songs** under the preview, or **See songs** when they are all there, opens the whole setlist to read, with **Play setlist**. **Options** (•••) has **Export setlist as PDF** and, for admins, **New rehearsal** with the same songs.',
           ],

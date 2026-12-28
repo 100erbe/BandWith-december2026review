@@ -875,8 +875,6 @@ const dict: Dictionary = {
   "{count} SONGS": "{count} SONGS",
   "LOADING SETLIST…": "SETLIST LÄDT…",
   "NO SETLIST ASSIGNED": "KEINE SETLIST",
-  "SET FLOW · ENERGY": "SET-VERLAUF · ENERGIE",
-  "OPENER → ENCORE": "OPENER → ZUGABE",
   "{duration} TOTAL": "{duration} GESAMT",
   "No songs picked for this rehearsal yet.": "Für diese Probe sind noch keine Songs ausgewählt.",
   "TASKS": "AUFGABEN",

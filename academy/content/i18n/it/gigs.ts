@@ -663,7 +663,7 @@ const gigs: AreaText = {
       summary: "Riordina, aggiungi e togli brani direttamente nel gig, poi salva una volta sola e avvisa la formazione.",
       roles: ["admin", "member"],
       kind: "task",
-      keywords: ["scaletta", "setlist", "ordine dei brani", "riordinare brani", "aggiungere brani al gig", "andamento del set"],
+      keywords: ["scaletta", "setlist", "ordine dei brani", "riordinare brani", "aggiungere brani al gig"],
       related: ["build-a-setlist", "gig-workspace", "stage-mode"],
       body: [
         {
@@ -682,7 +682,6 @@ const gigs: AreaText = {
           title: "Cosa mostra la sezione",
           items: [
             "I primi brani con numero, titolo, artista, tonalità e durata. Con i set, ogni set mostra il suo nome, quanti brani ha e i suoi primi brani.",
-            "**ANDAMENTO · ENERGIA**: una colonna di punti per brano, alta quanto il brano è lungo, da **APERTURA → BIS** (da 2 a 24 brani).",
             "**{duration} TOTALE** per l’intero set.",
             "**+ altri … brani** sotto l’anteprima, o **Vedi i brani** quando ci sono già tutti, apre tutta la scaletta da leggere, con **Suona la scaletta**. **Opzioni** (•••) ha **Esporta scaletta in PDF** e, per gli admin, **Nuova prova** con gli stessi brani.",
           ],

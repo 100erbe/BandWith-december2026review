@@ -663,7 +663,7 @@ const gigs: AreaText = {
       summary: "Réordonne, ajoute et retire des morceaux directement dans le concert, puis enregistre une fois et préviens la formation.",
       roles: ["admin", "member"],
       kind: "task",
-      keywords: ["setlist", "ordre des morceaux", "réordonner les morceaux", "ajouter des morceaux au concert", "déroulé"],
+      keywords: ["setlist", "ordre des morceaux", "réordonner les morceaux", "ajouter des morceaux au concert"],
       related: ["build-a-setlist", "gig-workspace", "stage-mode"],
       body: [
         {
@@ -682,7 +682,6 @@ const gigs: AreaText = {
           title: "Ce que montre la section",
           items: [
             "Les premiers morceaux avec leur numéro, leur titre, l’artiste, la tonalité et la durée. Avec des sets, chaque set affiche son nom, son nombre de morceaux et ses premiers morceaux.",
-            "**DÉROULÉ · ÉNERGIE** : une colonne de points par morceau, aussi haute que le morceau est long, de **OUVERTURE → RAPPEL** (2 à 24 morceaux).",
             "**{duration} AU TOTAL** pour tout le set.",
             "**+ … autres morceaux** sous l’aperçu, ou **Voir les morceaux** quand ils y sont tous, ouvre toute la setlist pour la lire, avec **Jouer la setlist**. **Options** (•••) contient **Exporter la setlist en PDF** et, pour les admins, **Nouvelle répétition** avec les mêmes morceaux.",
           ],

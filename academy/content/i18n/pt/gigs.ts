@@ -663,7 +663,7 @@ const gigs: AreaText = {
       summary: "Reordene, adicione e remova músicas direto no show, salve uma vez só e avise a formação.",
       roles: ["admin", "member"],
       kind: "task",
-      keywords: ["setlist", "ordem das músicas", "reordenar músicas", "adicionar músicas ao show", "fluxo do set"],
+      keywords: ["setlist", "ordem das músicas", "reordenar músicas", "adicionar músicas ao show"],
       related: ["build-a-setlist", "gig-workspace", "stage-mode"],
       body: [
         {
@@ -682,7 +682,6 @@ const gigs: AreaText = {
           title: "O que a seção mostra",
           items: [
             "As primeiras músicas com número, título, artista, tom e duração. Com sets, cada set mostra o nome, o número de músicas e as primeiras músicas.",
-            "**FLUXO DO SET · ENERGIA**: uma coluna de pontos por música, tão alta quanto a música é longa, de **ABERTURA → BIS** (de 2 a 24 músicas).",
             "**{duration} AO TODO** para o set inteiro.",
             "**+ … músicas a mais**, abaixo da prévia, ou **Ver as músicas** quando já estão todas ali, abre a setlist inteira para ler, com **Tocar a setlist**. **Opções** (•••) tem **Exportar setlist em PDF** e, para admins, **Novo ensaio** com as mesmas músicas.",
           ],
