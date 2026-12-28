@@ -75,6 +75,8 @@ import {
   calculateDepositAmount,
   formatQuoteMoney,
   roundPercent,
+  DEFAULT_SETS,
+  DEFAULT_SET_MINUTES,
 } from '@/lib/services/quoteMath';
 import { glueLabelToNumber } from '@/lib/glueLabelToNumber';
 import { samePlace } from '@/lib/samePlace';
@@ -992,8 +994,8 @@ const QuoteWizardForm: React.FC<
     initialData?.performanceType || 'full_band'
   );
   const [selectedPackageId, setSelectedPackageId] = useState<string>(restored?.packageId ?? '');
-  const [setDuration, setSetDuration] = useState(initialData?.setDuration || 120);
-  const [numberOfSets, setNumberOfSets] = useState(initialData?.numberOfSets || 2);
+  const [setDuration, setSetDuration] = useState(initialData?.setDuration || DEFAULT_SET_MINUTES);
+  const [numberOfSets, setNumberOfSets] = useState(initialData?.numberOfSets || DEFAULT_SETS);
   const [breakDuration] = useState(initialData?.breakDuration || 15);
 
   // 12-20 #294: a saved lineup with someone twice opens with them once.
