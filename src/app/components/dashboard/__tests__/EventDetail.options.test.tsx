@@ -120,13 +120,13 @@ describe('EventDetail · one Options sheet (U2.2 part 2)', () => {
     expect(within(sheet).getByTestId('add-to-calendar')).toBeTruthy();
   });
 
-  it('a member on a gig: calendar and Drop out only; Drop out asks, then answers no', async () => {
+  it('a member on a gig: Live, calendar and Drop out only; Drop out asks, then answers no', async () => {
     const onDecline = vi.fn(async () => {});
     render(
       <EventDetail onClose={vi.fn()} isAdmin={false} currentUserId="u-1" event={ev()} userResponse="accepted" canRespond onDecline={onDecline} onDelete={vi.fn()} onRevertQuote={vi.fn()} />,
     );
     const sheet = await openOptions();
-    expect(rows(sheet)).toEqual(['calendar', 'drop']);
+    expect(rows(sheet)).toEqual(['live', 'calendar', 'drop']);
     expect(screen.queryByRole('button', { name: 'DROP OUT' })).toBeNull();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Drop out of this gig' }));
     const ask = await screen.findByRole('dialog', { name: 'Drop out?' });
@@ -198,12 +198,13 @@ describe('EventDetail · phone jump row in the pinned bar (U2.2 part 2)', () => 
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
   });
 
-  it('members: no Money', async () => {
+  it('members who play it: their page is short, no jump row', async () => {
     render(<EventDetail onClose={vi.fn()} isAdmin={false} currentUserId="u-1" event={ev()} userResponse="accepted" canRespond onDecline={vi.fn(async () => {})} />);
     await waitFor(() => expect(screen.getByRole('heading', { name: /Harbor Lights/i })).toBeTruthy());
     scrollPage();
-    const nav = await screen.findByRole('navigation', { name: 'Gig workspace' });
-    expect(within(nav).queryByRole('button', { name: 'MONEY' })).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole('navigation', { name: 'Gig workspace' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'MONEY' })).toBeNull();
   });
 
   it('rehearsals have no jump row', async () => {

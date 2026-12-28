@@ -109,7 +109,8 @@ describe('Open Live says who follows whom, on the day', () => {
     [true, 'The band follows your screen'],
     [false, 'In sync with the leader'],
   ])('with songs (admin: %s)', async (isAdmin, words) => {
-    page({ isAdmin, event: { ...gig, date: today, time: '23:59' } as EventData });
+    // Who plays it: Live is the button from half an hour before the soundcheck.
+    page({ isAdmin, event: { ...gig, date: today, loadInTime: '00:00', soundcheckTime: '00:01', time: '23:59' } as EventData });
     await waitFor(() => expect(sub()).toBe(words));
   });
   it('on the iPhone Duo too: the button with words, not a play sign in the rail alone', async () => {
@@ -134,7 +135,7 @@ describe('Open Live says who follows whom, on the day', () => {
   });
   it('with none, a member: Open Live, and No songs yet', async () => {
     songs.list = [];
-    page({ isAdmin: false, event: { ...gig, date: today, time: '23:59' } as EventData });
+    page({ isAdmin: false, event: { ...gig, date: today, loadInTime: '00:00', soundcheckTime: '00:01', time: '23:59' } as EventData });
     await waitFor(() => expect(sub()).toBe('No songs yet'));
   });
 });

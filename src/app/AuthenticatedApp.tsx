@@ -2203,7 +2203,16 @@ export default function AuthenticatedApp({ left }: { left?: LeftBand | null }) {
   // Closing a gig returns where it was opened from: the stack does that
   // (a tab, a chat, a residency, a notification).
   const closeSelectedEventRef = useRef(() => {});
-  closeSelectedEventRef.current = () => setSelectedEvent(null);
+  // A rehearsal opened from its gig: Back is the gig.
+  const openedFromRef = useRef<{ from: string; to: string } | null>(null);
+  closeSelectedEventRef.current = () => {
+    const came = openedFromRef.current;
+    openedFromRef.current = null;
+    if (came && came.to === selectedEvent?.eventId) void navigateToEvent(came.from);
+    else setSelectedEvent(null);
+  };
+  // Left another way (a tab, a notice): opened again later, it has nowhere to go back to.
+  useEffect(() => { if (!selectedEvent) openedFromRef.current = null; }, [selectedEvent]);
 
   // "Go live" (Home's next gig): open the gig straight in Stage mode.
   const [stageOnOpen, setStageOnOpen] = useState<string | null>(null);
@@ -8114,6 +8123,10 @@ export default function AuthenticatedApp({ left }: { left?: LeftBand | null }) {
             onClose={() => { if (layerIn(topOf(nav.now()), 'event')?.key === openEventLayerKey) closeSelectedEventRef.current(); }}
             onOpenBandSettings={isAdmin ? (afterClose) => openPricingOver('branding', afterClose) : undefined}
             onOpenEvent={(eventId) => { void navigateToEvent(eventId); }}
+            onOpenRehearsal={(eventId) => {
+              openedFromRef.current = selectedEvent.eventId ? { from: selectedEvent.eventId, to: eventId } : null;
+              void navigateToEvent(eventId);
+            }}
             // The gig stays beneath: Back from the quote is this gig again.
             onOpenQuote={isAdminOfBand(selectedEvent.band_id) ? (quoteId: string) => inItemBand(selectedEvent.band_id, "open it", () => {
               window.dispatchEvent(new Event('bw:close-event-search'));
