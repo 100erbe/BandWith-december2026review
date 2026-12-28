@@ -30,6 +30,8 @@ export interface RegiaSync {
   /** The song the playhead runs on (null: none). */
   songId: string | null;
   counting?: boolean;
+  /** Somebody in the band counts in: Resume starts at once. */
+  byBand?: boolean;
   /** Rehearsals, the song running: the big button pauses it for everyone, as Live's. */
   pause?: () => void;
   /** …and paused: Resume from `place`; From the top is `play`. */
@@ -163,6 +165,7 @@ export const RegiaTransport: React.FC<{
         onPause={at.synced && sync?.pause ? sync.pause : () => void regia.toggle()}
         onResume={() => sync?.paused?.resume()}
         place={sync?.paused?.place || undefined}
+        byBand={sync?.byBand}
         onFollow={() => {}}
         onStayOwn={() => {}}
         play={{

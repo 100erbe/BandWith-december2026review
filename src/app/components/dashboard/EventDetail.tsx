@@ -102,7 +102,7 @@ import { useStageLive, SETLIST_ORDER_SAVED, type StageRegiaBridge, type StageSes
 import { useRehearsalSession } from '@/app/components/event/useRehearsalSession';
 import { useStageRegia } from '@/app/components/event/useStageRegia';
 import { useRegiaCue } from '@/app/components/event/useRegiaCue';
-import { CountInSheet, useBandCountInStyle, useCountInUi } from '@/app/components/dashboard/StageCountIn';
+import { CountInSheet, useCountInUi } from '@/app/components/dashboard/StageCountIn';
 import { Capacitor } from '@capacitor/core';
 import { OfflineAudioCard } from '@/app/components/event/OfflineAudioCard';
 import { audioAutoFor, inPrefetchWindow, localToday } from '@/lib/audioPrefetch';
@@ -1628,7 +1628,6 @@ export const EventDetail: React.FC<EventDetailProps> = ({
   });
   const liveSong = stageLive.songs[stageLive.index];
   // The floor wedge's Count in (the countdown itself is Stage mode's).
-  const [countStyle, setCountStyle, countStyleFailed] = useBandCountInStyle(isStageOpen ? event.band_id ?? undefined : undefined);
   // Its Count-in options: Stage mode's setlist row, where they are, is under the wedge.
   const [wedgeCountSheet, setWedgeCountSheet] = useState(false);
   const trackPlays = (stageRegia.on && stageRegia.status === 'playing') || !!stageRegia.nowPlaying?.state.playing;
@@ -1642,7 +1641,6 @@ export const EventDetail: React.FC<EventDetailProps> = ({
     isLeader: stageLive.isLeader,
     regiaPlaying: trackPlays,
     regiaOn: stageRegia.anywhere,
-    style: countStyle,
     v2: liveV2,
   });
   const wedgeCountStop = wedgeCount.counting && wedgeCount.mine;
@@ -5587,8 +5585,6 @@ export const EventDetail: React.FC<EventDetailProps> = ({
                 }
               : null
           }
-          counts={countStyle}
-          style={stageLive.isLeader && stageLive.canEdit && event.band_id ? { value: countStyle, set: setCountStyle, failed: countStyleFailed } : null}
         />
       )}
 

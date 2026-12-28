@@ -1,6 +1,5 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { useBandCountInStyle } from '@/app/components/dashboard/StageCountIn';
 import { StageClickFrame } from '@/app/components/dashboard/StageClick';
 import { useFollowTempo, type FollowTempo, type StageFollowPlayhead } from '@/app/components/dashboard/StageFollow';
 import { usePracticeSong } from '@/app/components/ui/usePracticeSong';
@@ -250,7 +249,6 @@ export function useSongPlay({ song, lyrics, chart: rawChart, form, on, onEnd, go
   const [trackBars, setTrackBars] = React.useState<0 | 1 | 2 | null>(null);
   const ownBars = !split ? 0 : song.count_in_bars === 2 ? 2 : song.count_in_bars === 0 ? 0 : 1;
   const bars = !countFlag ? 0 : source === 'track' ? (trackBars ?? ownBars) : practiceBars(prefs, song.count_in_bars);
-  const [style] = useBandCountInStyle(on ? song.band_id : undefined);
   const followRef = React.useRef<Timeline | null>(null);
 
   const heldBar = ask ? ask.bar : run ? run.bar : phase === 'paused' ? (fileMode ? null : (tempo?.bar ?? 0)) : null;
@@ -323,7 +321,7 @@ export function useSongPlay({ song, lyrics, chart: rawChart, form, on, onEnd, go
     const now = nowMs();
     const prev = { countIn: { seq: seq.current } };
     const at = { ...startPlayhead({ from: PRACTICE_CLIENT, songId: song.id, bpm: bpm ?? NO_BPM, startAt: now, bar }), on: false, paused: true as const };
-    const later = bar > 0 && timeline ? planResume({ from: PRACTICE_CLIENT, state: at, timeline, countInBars: n, style, now, prev }) : null;
+    const later = bar > 0 && timeline ? planResume({ from: PRACTICE_CLIENT, state: at, timeline, countInBars: n, now, prev }) : null;
     if (later) {
       seq.current = later.countIn.seq;
       return { count: later.countIn, playhead: later.playhead, startAt: later.startAt };
@@ -332,7 +330,6 @@ export function useSongPlay({ song, lyrics, chart: rawChart, form, on, onEnd, go
     const plan = planPlay({
       from: PRACTICE_CLIENT,
       song: { id: song.id, bpm: bpm ?? NO_BPM, meter: top.meter, countInBars: n, pickupBeats: song.pickup_beats ?? null, countInBpm: top.bpm },
-      style,
       now,
       prev,
     });
