@@ -1,3 +1,5 @@
+import { TravelLine } from '@/app/components/travel/Travel';
+import { placeToReach } from '@/lib/placeToReach';
 import React, { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { AboveButton, AboveButtonHome, AboveButtonSlot } from '@/app/components/bw/AboveButton';
 import { motion, AnimatePresence, useIsPresent } from 'motion/react';
@@ -4164,6 +4166,8 @@ export const EventDetail: React.FC<EventDetailProps> = ({
             {/* A residency checks each of its nights itself. */}
             {/* Read before saying yes: beside the answers at every text size. */}
             {!event.seriesId && <AlsoThatDay what={alsoOn(allEvents, { eventId: event.eventId, date: event.date }, t('Event'))} className="pb-2.5" />}
+            {/* A long way is part of the question too. */}
+            {showRsvpCard && !isRehearsal && <TravelLine to={placeToReach({ venue: event.venueName || event.location?.split(',')[0], address: event.venueAddress || event.location?.split(',').slice(1).join(','), city: event.venueCity })} className="-mt-2" />}
             {showRsvpCard && event.seriesId ? (
               <ResidencyAnswerBar
                 seriesId={event.seriesId}

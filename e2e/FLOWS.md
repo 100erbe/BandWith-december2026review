@@ -56,6 +56,7 @@ check (`app.check`) on each screen it reaches.
 | Admin → member on the same device: cached client and price are gone (also with a slow cache) | `member-readonly` | all |
 | Member → admin on the same device: the client shows and a new contract is filled in (slow cache) | `member-readonly` | all |
 | RSVP: only I'm in / I can't, the answer sticks (rehearsal and gig) | `rsvp` | full |
+| How far a gig is, beside the answer, on Home and on its page; the start stays on the device | `travel-time` | full |
 | RSVP: an old "maybe" asks to choose (rehearsal and gig) | `rsvp` | full |
 | RSVP: after answering a gig invitation, the next event opened stays open | `rsvp` | full |
 | Rehearsal proposals: member proposes; admin sees "Open until", declines with a reason | `rehearsal-proposals` | full |

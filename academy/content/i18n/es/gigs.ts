@@ -1366,6 +1366,7 @@ const gigs: AreaText = {
           items: [
             "Toca la línea para abrir el concierto: cuándo, dónde, **Tu caché**, quién más toca y la setlist.",
             "Si ese día ya tienes algo, la app lo dice antes de que respondas.",
+            "Encima de la respuesta toca **¿A cuánto está?** y escribe desde dónde sales: desde entonces, cada concierto al que tienes que responder muestra tiempo y distancia, en coche y sin tráfico. La dirección se queda en tu dispositivo y la banda no la ve.",
             "En la barra de abajo, **¿Te apuntas?**, toca **Me apunto** o **No puedo**.",
           ],
         },

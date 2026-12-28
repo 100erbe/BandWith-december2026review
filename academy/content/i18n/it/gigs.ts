@@ -1374,6 +1374,7 @@ const gigs: AreaText = {
           items: [
             "Tocca la riga per aprire il gig: quando, dove, **Il tuo compenso**, chi altro suona e la scaletta.",
             "Se quel giorno hai già qualcosa, l’app lo dice prima che tu risponda.",
+            "Sopra la risposta tocca **Quanto dista?** e scrivi da dove parti: da quel momento ogni gig a cui devi rispondere mostra tempo e distanza, in auto e senza traffico. L’indirizzo resta sul tuo dispositivo e la band non lo vede.",
             "Nella barra in basso, **Ci sei?**, tocca **Ci sono** o **Non posso**.",
           ],
         },

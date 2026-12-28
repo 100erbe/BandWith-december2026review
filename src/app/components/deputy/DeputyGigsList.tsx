@@ -1,3 +1,5 @@
+import { TravelLine } from '@/app/components/travel/Travel';
+import { placeToReach } from '@/lib/placeToReach';
 import React from 'react';
 import { subForBandRows } from '@/lib/forBand';
 import { subWaits } from '@/lib/subHome';
@@ -328,6 +330,7 @@ export const DeputyGigCard: React.FC<{
       {showAnswers ? (
         // `contents`: the answer bar below sticks within the whole card, not this block.
         <div className="contents">
+          {!rehearsal && <TravelLine to={placeToReach({ venue: gig.venue_name, address: gig.venue_address, city: gig.venue_city })} className="-my-2" />}
           <p className="bw-label-md">{t('Can you make it?')}</p>
           {gig.new_date && <p className="bw-body-sm">{t('This is a new date. Can you make this one?')}</p>}
           {/* 253: several subs may be asked; the first yes is booked (audit 12-15 D-13). */}

@@ -9696,6 +9696,15 @@ const dict: Dictionary = {
   "Everyone in the lineup sees this.": "Lo ve toda la formación.",
   "No client added yet.": "Aún no hay cliente.",
   "Nothing added yet.": "Todavía no hay nada.",
+  "How far is it?": "¿A cuánto está?",
+  "{time} by car": "{time} en coche",
+  "About {distance} away": "A unos {distance}",
+  "Where you start from": "Desde dónde sales",
+  "Change where you start from": "Cambia desde dónde sales",
+  "For the travel time to a gig": "Para el tiempo de viaje a un concierto",
+  "Your street and city": "Tu calle y ciudad",
+  "Addresses": "Direcciones",
+  "It stays on this device and your band never sees it. Google uses it to work out the route. The time is by car, without traffic.": "Se queda en este dispositivo y tu banda nunca lo ve. Google lo usa para calcular la ruta. El tiempo es en coche, sin tráfico.",
 };
 
 export default dict;

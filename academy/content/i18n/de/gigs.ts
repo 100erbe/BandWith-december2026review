@@ -1369,6 +1369,7 @@ const gigs: AreaText = {
           items: [
             "Tippe auf die Zeile, um den Gig zu öffnen: wann, wo, **Deine Gage**, wer noch spielt und die Setlist.",
             "Hast du an dem Tag schon etwas, sagt es die App, bevor du antwortest.",
+            "Tippe über der Antwort auf **Wie weit ist es?** und gib deinen Startpunkt ein: Ab dann zeigt jeder Gig, der auf deine Antwort wartet, Fahrzeit und Entfernung, mit dem Auto und ohne Verkehr. Die Adresse bleibt auf deinem Gerät, die Band sieht sie nicht.",
             "Tippe in der Leiste unten, **Bist du dabei?**, auf **Bin dabei** oder **Ich kann nicht**.",
           ],
         },
