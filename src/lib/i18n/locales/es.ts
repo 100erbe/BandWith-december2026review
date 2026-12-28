@@ -3,6 +3,8 @@ import type { Dictionary } from '../index';
 
 const dict: Dictionary = {
   // Rider & stage: positions, room, plugging in
+  "If it has them:": "Si los hay:",
+  // Rider & stage: positions, room, plugging in
   "Turn on what you use. Next time this kind of gig starts the same way.": "Activa lo que uses. La próxima vez, este tipo de concierto empezará igual.",
   "No rider, no contract": "Sin rider ni contrato",
   // Rider & stage: positions, room, plugging in
