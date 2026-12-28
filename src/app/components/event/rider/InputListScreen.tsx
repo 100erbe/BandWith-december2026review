@@ -54,9 +54,7 @@ const InputListPage: React.FC<Omit<InputListProps, 'bandName'>> = ({ bandId, lin
           {!!stage?.inputs.length && (
             <section className="flex flex-col gap-3" aria-label={t('The list')}>
               <HomeLabel meta={[t('{count} CH', { count: stage.inputs.length }), stage.mixer].filter(Boolean).join(' · ')}>{t('The list')}</HomeLabel>
-              <div className="rounded-[24px] bg-card text-card-foreground p-4">
-                <InputListTable inputs={stage.inputs} details={stage.inputDetails} />
-              </div>
+              <InputListTable inputs={stage.inputs} details={stage.inputDetails} />
             </section>
           )}
         </>

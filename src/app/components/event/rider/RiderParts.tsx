@@ -118,6 +118,8 @@ export const InputListTable: React.FC<{ inputs: InputChannel[]; details?: InputD
   }
   return (
     <div className="flex flex-col">
+      {/* The sheet the venue gets: white paper in every theme (src/styles/paper.css), as the stage plot. */}
+      <div className="rounded-[16px] border border-border bg-white bw-paper px-3 pb-1" data-paper>
       <table className="w-full border-collapse">
         <thead>
           <tr className="bw-label-xs text-muted-foreground text-left">
@@ -154,6 +156,7 @@ export const InputListTable: React.FC<{ inputs: InputChannel[]; details?: InputD
           ))}
         </tbody>
       </table>
+      </div>
       {rows.length < inputs.length && (
         <button
           type="button"
