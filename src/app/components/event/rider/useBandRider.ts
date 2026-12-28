@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useT } from '@/lib/i18n';
 import { personTag } from '@/lib/plugIn';
 import { starterStage, type LineupPlayer, type StageData } from '@/lib/stagePlot';
-import { bandRiderFromGig, hasBandRider, type BandRider } from '@/lib/bandRider';
+import { bandRiderFromGig, hasBandRider, withStageSize, type BandRider } from '@/lib/bandRider';
+import { buildContractPdfReady, contractFileName, type Contract } from '@/lib/services/contracts';
+import { docLanguageFor } from '@/lib/i18n/docLanguage';
+import { fetchBandPlan } from '@/lib/usePlan';
+import { bandWithFooter } from '@/lib/planText';
+import { shareFile } from '@/lib/nativeFiles';
 import { getBandStage, getBandTerms, saveBandStage, saveBandTerms } from '@/lib/services/bandStage';
 import { defaultStageSize, type StageUnits } from '@/lib/stageUnits';
 import type { EventStageState } from './useEventStage';
@@ -12,7 +17,7 @@ import type { EventStageState } from './useEventStage';
  * editors as a gig's stage (`state`), plus its hospitality & notes. Until
  * the band saves one, admins see a suggestion made from the band's members.
  */
-export function useBandRider({ bandId, lineup, units = 'metric' }: { bandId?: string | null; lineup: LineupPlayer[]; units?: StageUnits }) {
+export function useBandRider({ bandId, bandName = '', lineup, units = 'metric' }: { bandId?: string | null; bandName?: string; lineup: LineupPlayer[]; units?: StageUnits }) {
   const t = useT();
   const [rider, setRider] = useState<BandRider | null>(null);
   const [terms, setTerms] = useState('');
@@ -44,7 +49,7 @@ export function useBandRider({ bandId, lineup, units = 'metric' }: { bandId?: st
           setFailed(true);
           return;
         }
-        setRider(r.data);
+        setRider(r.data && { ...r.data, stage: withStageSize(r.data.stage, units) });
         setTerms(text.data);
         setAvailable(r.available);
         setMixes(r.mixes);
@@ -58,7 +63,7 @@ export function useBandRider({ bandId, lineup, units = 'metric' }: { bandId?: st
     return () => {
       cancelled = true;
     };
-  }, [bandId, attempt]);
+  }, [bandId, attempt, units]);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
   const write = useCallback(
@@ -124,8 +129,23 @@ export function useBandRider({ bandId, lineup, units = 'metric' }: { bandId?: st
     [bandId, loaded],
   );
 
+  /** The band rider as a PDF, for a venue there is no gig with yet. False: it couldn't be made. */
+  const sharePdf = useCallback(async (): Promise<boolean> => {
+    if (!bandId || !stage) return false;
+    const doc: Contract = { id: 'band-rider', band_id: bandId, event_id: null, title: t('Technical rider · {event}', { event: bandName }), type: 'rider', status: 'draft', content: terms, created_at: new Date().toISOString() };
+    try {
+      const bandWith = bandWithFooter(await fetchBandPlan(bandId).catch(() => null));
+      const blob = await buildContractPdfReady(doc, { bandName, lang: docLanguageFor(bandName), stage, stageUnits: units, bandWith });
+      await shareFile(blob, contractFileName(doc), { title: doc.title, dialogTitle: t('Share rider PDF') });
+      return true;
+    } catch (e) {
+      console.warn('[band rider] PDF:', e);
+      return false;
+    }
+  }, [bandId, bandName, stage, terms, units, t]);
+
   /** Its list changed elsewhere, with somebody's pick: already saved. */
   const took = useCallback((next: StageData) => setRider((r) => (r ? { ...r, stage: next } : r)), []);
 
-  return { state, took, rider: saved ? rider : null, terms, saveTerms, loading, failed, reload, available, ready: saved && hasBandRider(rider) };
+  return { state, took, sharePdf, rider: saved ? rider : null, terms, saveTerms, loading, failed, reload, available, ready: saved && hasBandRider(rider) };
 }
