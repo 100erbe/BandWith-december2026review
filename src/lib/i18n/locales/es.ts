@@ -3,6 +3,9 @@ import type { Dictionary } from '../index';
 
 const dict: Dictionary = {
   // Rider & stage: positions, room, plugging in
+  "Turn on what you use. Next time this kind of gig starts the same way.": "Activa lo que uses. La próxima vez, este tipo de concierto empezará igual.",
+  "No rider, no contract": "Sin rider ni contrato",
+  // Rider & stage: positions, room, plugging in
   "Show the count": "Mostrar la cuenta",
   "Off: listen to it, or watch the drummer.": "Apagado: escúchala o mira a la batería.",
   "Who counts in": "Quién da la entrada",
