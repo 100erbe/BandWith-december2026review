@@ -3869,7 +3869,6 @@ const dict: Dictionary = {
   "Out": "Fin",
   // Date on hold (178)
   "Who's free": "Quién está libre",
-  "Check who's free": "Ver quién está libre",
   "Tap a day to plan a rehearsal or a gig.": "Toca un día para organizar un ensayo o un concierto.",
   "See when everyone is free.": "Mira qué días están todos libres.",
   "No members to ask yet.": "Aún no hay miembros a quienes preguntar.",

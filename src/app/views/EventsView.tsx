@@ -1763,7 +1763,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
         </PillButton>}
         {whoBand && whoMembers.length >= 2 && (
           <PillButton variant="outline" size="sm" fullWidth={false} icon={<Users className="w-4 h-4 max-[340px]:hidden" />} onClick={() => openWho(pickedDay && pickedDay >= todayStr ? pickedDay : todayStr)} data-testid="open-who-is-free">
-            {t("Check who's free")}
+            {t("Who's free")}
           </PillButton>
         )}
     </div>
