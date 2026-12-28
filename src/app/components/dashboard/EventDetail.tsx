@@ -1661,7 +1661,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({
       resolvedMembers.filter((m) => m.userId).map((m) => ({ id: m.userId as string, name: m.name })),
     );
   }, [bands, selectedBand, event.band_id, resolvedMembers, t]);
-  // Who is the stage manager: admins name a member (or keep it to themselves); the member named is told.
+  // Who runs playback: admins name a member (or keep it to themselves); the member named is told.
   const stageChoices = useMemo(() => {
     const roster = (bands ?? []).find((b) => b.id === event.band_id) ?? (selectedBand?.id === event.band_id ? selectedBand : undefined);
     return stageManagerChoices(
@@ -5462,7 +5462,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({
           force={
             wedgeCount.forceable && !wedgeCount.available
               ? {
-                  reason: liveSong?.backingTrack ? t('This song is played with a backing track: the track starts the band.') : t('The stage manager is playing this song.'),
+                  reason: liveSong?.backingTrack ? t('This song is played with a backing track: the track starts the band.') : t('Playback is running this song.'),
                   start: wedgeCount.start,
                 }
               : null
